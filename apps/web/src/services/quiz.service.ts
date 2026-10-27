@@ -302,12 +302,17 @@ export class QuizService extends BaseApiService {
     answer: AnswerRecord,
     studyTime: number,
     nextQuestionId: string | null,
+    selfAssessment?: boolean,
   ): Promise<AnswerRecord> {
     const response = await this.post<AnswerRecord>(
       `quizzes/${quizId}/answer/`,
       {
         question_id: answer.question,
-        selected_answers: answer.selected_answers,
+        selected_answers:
+          typeof selfAssessment === "boolean" ? [] : answer.selected_answers,
+        ...(typeof selfAssessment === "boolean"
+          ? { self_assessment: selfAssessment }
+          : {}),
         study_time: studyTime,
         next_question: nextQuestionId,
       },
