@@ -235,7 +235,9 @@ export function useQuizLogic({
     );
     nextQuestionRef.current = nextQ;
 
-    saveAnswer(quizId, newAnswer, studyTime, nextQ?.id ?? null);
+    saveAnswer(quizId, newAnswer, studyTime, nextQ?.id ?? null, {
+      skipped: true,
+    });
 
     continuity.sendAnswerChecked(nextQ, newAnswer);
     continuity.sendQuestionUpdate(nextQ, []);
@@ -267,7 +269,9 @@ export function useQuizLogic({
     );
     nextQuestionRef.current = nextQ;
 
-    saveAnswer(quizId, record, studyTime, nextQ?.id ?? null, knew);
+    saveAnswer(quizId, record, studyTime, nextQ?.id ?? null, {
+      selfAssessment: knew,
+    });
 
     continuity.sendAnswerChecked(nextQ, record);
     continuity.sendQuestionUpdate(nextQ, []);
