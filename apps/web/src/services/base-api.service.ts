@@ -392,6 +392,16 @@ export class BaseApiService {
   }
 
   /**
+   * POST a multipart form with several fields
+   */
+  protected async postForm<T>(
+    url: string,
+    formData: FormData,
+  ): Promise<ApiResponse<T>> {
+    return this.makeRequest<T>(url, { method: "POST", body: formData });
+  }
+
+  /**
    * Generic Upload request (POST with FormData)
    */
   protected async uploadFile<T>(
