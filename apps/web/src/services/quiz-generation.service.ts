@@ -50,10 +50,12 @@ export interface QuizGenerationJob {
   progress: number;
   calls_done: number;
   calls_total: number;
+  files_done: number;
+  files_total: number;
   question_count: number;
   difficulty: QuizGenerationDifficulty;
   model: string | null;
-  pdf_name: string;
+  files: { name: string; size: number }[];
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
@@ -66,11 +68,14 @@ export interface QuizGenerationJob {
 }
 
 export interface StartQuizGenerationInput {
-  pdf: File;
+  pdfs: File[];
   questionCount: number;
   difficulty: QuizGenerationDifficulty;
   model?: string;
 }
+
+/** Limits enforced by the backend. */
+export const MAX_PDF_FILES = 5;
 
 export const ACTIVE_GENERATION_STATUSES: ReadonlySet<QuizGenerationStatus> =
   new Set(["queued", "running"]);
@@ -81,7 +86,9 @@ export const ACTIVE_GENERATION_STATUSES: ReadonlySet<QuizGenerationStatus> =
 export class QuizGenerationService extends BaseApiService {
   async start(input: StartQuizGenerationInput): Promise<QuizGenerationJob> {
     const form = new FormData();
-    form.append("pdf_file", input.pdf);
+    for (const pdf of input.pdfs) {
+      form.append("pdf_files", pdf);
+    }
     form.append("question_count", input.questionCount.toString());
     form.append("difficulty", input.difficulty);
     if (input.model !== undefined && input.model !== "") {

@@ -23,6 +23,7 @@ import type {
 } from "@/services/quiz-generation.service";
 import {
   ACTIVE_GENERATION_STATUSES,
+  MAX_PDF_FILES,
   getQuizGenerationService,
 } from "@/services/quiz-generation.service";
 
@@ -30,7 +31,7 @@ const POLL_INTERVAL_MS = 1000;
 
 const STAGE_LABELS: Record<QuizGenerationStage, string> = {
   queued: "Czeka w kolejce",
-  reading_pdf: "Czytanie PDF",
+  reading_pdf: "Czytanie plików PDF",
   checking_quota: "Sprawdzanie limitów AI",
   generating: "Generowanie pytań",
   finishing: "Składanie quizu",
@@ -43,7 +44,7 @@ function errorMessage(error: unknown): string {
 }
 
 export function QuizGenerationLabClient() {
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [questionCount, setQuestionCount] = useState(10);
   const [difficulty, setDifficulty] =
     useState<QuizGenerationDifficulty>("medium");
@@ -121,7 +122,7 @@ export function QuizGenerationLabClient() {
   }, [jobId, isActive]);
 
   const start = async () => {
-    if (file === null) {
+    if (files.length === 0) {
       return;
     }
     setSubmitting(true);
@@ -130,7 +131,7 @@ export function QuizGenerationLabClient() {
     try {
       setJob(
         await getQuizGenerationService().start({
-          pdf: file,
+          pdfs: files,
           questionCount,
           difficulty,
           model,
@@ -182,16 +183,30 @@ export function QuizGenerationLabClient() {
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <div className="flex flex-col gap-2">
-            <Label htmlFor="pdf">Plik PDF (maks. 10 MB)</Label>
+            <Label htmlFor="pdf">
+              Pliki PDF (do {MAX_PDF_FILES}, każdy maks. 10 MB, razem 25 MB)
+            </Label>
             <Input
               id="pdf"
               type="file"
+              multiple
               accept="application/pdf,.pdf"
               disabled={isActive}
               onChange={(event) => {
-                setFile(event.target.files?.[0] ?? null);
+                setFiles(
+                  [...(event.target.files ?? [])].slice(0, MAX_PDF_FILES),
+                );
               }}
             />
+            {files.length === 0 ? null : (
+              <ul className="text-muted-foreground list-disc pl-5 text-sm">
+                {files.map((item) => (
+                  <li key={`${item.name}-${item.size.toString()}`}>
+                    {item.name} ({(item.size / 1024 / 1024).toFixed(1)} MB)
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="flex flex-col gap-2">
@@ -245,7 +260,7 @@ export function QuizGenerationLabClient() {
             </div>
           </div>
           <Button
-            disabled={file === null || isActive || submitting}
+            disabled={files.length === 0 || isActive || submitting}
             onClick={() => void start()}
           >
             {submitting ? "Wysyłanie…" : "Generuj"}
@@ -264,7 +279,8 @@ export function QuizGenerationLabClient() {
               <Badge variant="outline">{job.status}</Badge>
             </CardTitle>
             <CardDescription>
-              {job.pdf_name} · {job.question_count} pytań · {job.difficulty}
+              {job.files.map((item) => item.name).join(", ")} ·{" "}
+              {job.question_count} pytań · {job.difficulty}
               {job.model === null ? "" : ` · ${job.model}`}
             </CardDescription>
           </CardHeader>
@@ -272,6 +288,9 @@ export function QuizGenerationLabClient() {
             <Progress value={job.progress} />
             <p className="text-muted-foreground text-sm">
               {job.progress}%
+              {job.files_total > 1
+                ? ` · pliki: ${job.files_done.toString()}/${job.files_total.toString()}`
+                : ""}
               {job.calls_total > 0
                 ? ` · wywołania modelu: ${job.calls_done.toString()}/${job.calls_total.toString()}`
                 : ""}
