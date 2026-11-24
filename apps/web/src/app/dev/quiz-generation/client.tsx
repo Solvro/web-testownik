@@ -63,7 +63,8 @@ export function QuizGenerationLabClient() {
     void getUserService()
       .getAIModels()
       .then((response) => {
-        setModels(response.models.filter((item) => item.provider === "openai"));
+        // Quiz generation calls OpenAI and Anthropic; the backend refuses a provider without a key.
+        setModels(response.models.filter((item) => item.provider !== "xai"));
       })
       .catch(() => {
         setModels([]);
