@@ -1,220 +1,323 @@
 "use client";
 
-import type { QuizMetadata } from "@testownik/core/quiz/types";
+import { useDraggable } from "@dnd-kit/react";
+import { AccessLevel } from "@testownik/core/quiz/types";
 import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
   DownloadIcon,
+  EllipsisVerticalIcon,
+  FileArchiveIcon,
+  FileXIcon,
+  FolderInputIcon,
+  GlobeIcon,
+  Link2Icon,
+  LockIcon,
+  NotepadTextIcon,
   PencilIcon,
   SearchIcon,
   ShareIcon,
   TrashIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { ViewTransition, useState } from "react";
-import type { MouseEvent } from "react";
+import { useRouter } from "next/navigation";
+import type { ComponentProps, ReactNode } from "react";
+import { ViewTransition, use, useState } from "react";
 
-import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
-function shouldShowOpenLoading(event: MouseEvent<HTMLAnchorElement>): boolean {
-  const target = event.currentTarget.getAttribute("target");
+import {
+  LibraryScopeContext,
+  getLibraryQuizStatus,
+  isCardClick,
+} from "./library-quiz";
+import type { LibraryQuiz } from "./library-quiz";
+
+const dateFormat = new Intl.DateTimeFormat("pl-PL", { dateStyle: "medium" });
+
+const VISIBILITY_LABELS: Record<
+  AccessLevel,
+  { icon: ReactNode; label: string }
+> = {
+  [AccessLevel.PRIVATE]: { icon: <LockIcon />, label: "Prywatne" },
+  [AccessLevel.SHARED]: { icon: <Link2Icon />, label: "Udostępnione" },
+  [AccessLevel.UNLISTED]: { icon: <LockIcon />, label: "Prywatne" },
+  [AccessLevel.PUBLIC]: { icon: <GlobeIcon />, label: "Publiczne" },
+};
+
+function QuizCardSubtitle({ quiz }: { quiz: LibraryQuiz }) {
+  const status = getLibraryQuizStatus(quiz);
+  const statusDate =
+    status === "deleted"
+      ? quiz.deleted_at
+      : status === "archived"
+        ? quiz.archived_at
+        : null;
+  if (statusDate != null) {
+    return (
+      <CardDescription className="truncate">
+        {dateFormat.format(new Date(statusDate))}
+      </CardDescription>
+    );
+  }
+
+  let content: { icon: ReactNode; label: string } | null = null;
+  if (quiz.visibility !== undefined) {
+    content = VISIBILITY_LABELS[quiz.visibility];
+  }
+
+  if (content === null) {
+    return quiz.description == null || quiz.description === "" ? null : (
+      <CardDescription className="truncate">{quiz.description}</CardDescription>
+    );
+  }
 
   return (
-    !event.defaultPrevented &&
-    event.button === 0 &&
-    !event.metaKey &&
-    !event.ctrlKey &&
-    !event.shiftKey &&
-    !event.altKey &&
-    (target == null || target === "" || target === "_self")
+    <CardDescription className="flex gap-1 [&_svg]:size-5 [&_svg]:shrink-0">
+      {content.icon}
+      <span className="truncate">{content.label}</span>
+    </CardDescription>
   );
 }
 
-export interface QuizCardProps extends React.ComponentProps<typeof Card> {
-  quiz: QuizMetadata;
+export interface QuizCardProps extends ComponentProps<typeof Card> {
+  quiz: LibraryQuiz;
   showEdit?: boolean;
   showShare?: boolean;
   showDownload?: boolean;
-  showDelete?: boolean;
   showSearch?: boolean;
-  onEditPath?: (quiz: QuizMetadata) => string;
-  onOpenPath?: (quiz: QuizMetadata) => string;
-  onSearchPath?: (quiz: QuizMetadata) => string;
-  onShare?: (quiz: QuizMetadata) => void;
-  onDelete?: (quiz: QuizMetadata) => void;
-  onDownload?: (quiz: QuizMetadata) => void;
+  showArchive?: boolean;
+  showMove?: boolean;
+  showRestore?: boolean;
+  showDelete?: boolean;
+  /** Trash quizzes cannot be opened, the API refuses them. */
+  canOpen?: boolean;
+  deleteLabel?: string;
+  onEditPath?: (quiz: LibraryQuiz) => string;
+  onOpenPath?: (quiz: LibraryQuiz) => string;
+  onSearchPath?: (quiz: LibraryQuiz) => string;
+  onShare?: (quiz: LibraryQuiz) => void;
+  onDownload?: (quiz: LibraryQuiz) => void;
+  onArchive?: (quiz: LibraryQuiz) => void;
+  onMove?: (quiz: LibraryQuiz) => void;
+  onRestore?: (quiz: LibraryQuiz) => void;
+  onDelete?: (quiz: LibraryQuiz) => void;
+  isDraggable?: boolean;
 }
 
 export function QuizCard({
   quiz,
-  showEdit,
-  showShare,
+  showEdit = false,
+  showShare = false,
   showDownload = true,
-  showDelete,
-  showSearch,
+  showSearch = false,
+  showArchive = false,
+  showMove = false,
+  showRestore = false,
+  showDelete = false,
+  canOpen = true,
+  deleteLabel = "Usuń quiz",
   onEditPath = (q) => `/edit-quiz/${q.id}`,
   onOpenPath = (q) => `/quiz/${q.id}`,
   onSearchPath = (q) => `/search-in-quiz/${q.id}`,
   onShare,
-  onDelete,
   onDownload,
+  onArchive,
+  onMove,
+  onRestore,
+  onDelete,
+  isDraggable = false,
   className,
   ...props
 }: QuizCardProps) {
+  const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
+  const scope = use(LibraryScopeContext);
+  const status = getLibraryQuizStatus(quiz);
+
+  const { ref, isDragging } = useDraggable({
+    id: `quiz-${quiz.id}`,
+    disabled: !isDraggable || isLoading,
+    data: { type: "quiz", quizId: quiz.id },
+  });
+
+  const open = () => {
+    if (!canOpen || isDragging || isLoading) {
+      return;
+    }
+    setIsLoading(true);
+    // Lets the card take the `quiz-open-` name before the page transition.
+    setTimeout(() => {
+      router.push(onOpenPath(quiz));
+    }, 0);
+  };
+
+  const hasMenu =
+    showEdit ||
+    showShare ||
+    showDownload ||
+    showSearch ||
+    showArchive ||
+    showMove ||
+    showRestore ||
+    showDelete;
 
   return (
-    <ViewTransition name={`quiz-open-${quiz.id}`}>
-      <Card className={cn("flex h-full flex-col", className)} {...props}>
-        <CardHeader>
-          <CardTitle className="overflow-hidden text-wrap wrap-break-word">
-            {quiz.title}
-          </CardTitle>
-          {quiz.description ? (
-            <CardDescription className="overflow-hidden text-wrap wrap-break-word">
-              {quiz.description}
-            </CardDescription>
-          ) : null}
-        </CardHeader>
-        <CardFooter className="mt-auto flex items-center justify-between">
-          <ViewTransition name={`quiz-action-${quiz.id}`} default="h-full">
-            {isLoading ? (
-              <div className="relative -left-1 -my-1 inline-flex h-10 overflow-hidden rounded-md border-none p-1">
-                <span className="absolute -inset-full animate-[spin_2s_linear_infinite] bg-[conic-gradient(from_90deg_at_50%_50%,var(--card)_40%,var(--primary)_45%,var(--primary)_59%,var(--card)_60%)] dark:bg-[conic-gradient(from_90deg_at_50%_50%,var(--card)_40%,var(--primary)_45%,var(--primary)_59%,var(--card)_60%)]" />
-                <span
-                  className={buttonVariants({ size: "sm", className: "z-1" })}
-                >
-                  Otwórz
-                </span>
+    <ViewTransition
+      name={isLoading ? `quiz-open-${quiz.id}` : `quiz-${scope}-${quiz.id}`}
+    >
+      <div
+        ref={ref}
+        className={cn(
+          "h-full w-full",
+          (isDragging || isLoading) && "opacity-50",
+        )}
+      >
+        <Card
+          variant="gradient"
+          role={canOpen ? "link" : undefined}
+          tabIndex={canOpen ? 0 : undefined}
+          aria-label={canOpen ? `Otwórz quiz ${quiz.title}` : undefined}
+          className={cn(
+            "relative flex h-full flex-row justify-between gap-0 px-6 py-5 transition-all select-none",
+            canOpen && "cursor-pointer",
+            isLoading
+              ? "pointer-events-none"
+              : canOpen &&
+                  "hover:ring-ring focus-visible:ring-ring hover:ring-2 focus-visible:ring-2 focus-visible:outline-none",
+            className,
+          )}
+          onClick={(event) => {
+            if (isCardClick(event)) {
+              open();
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.target === event.currentTarget && event.key === "Enter") {
+              open();
+            }
+          }}
+          {...props}
+        >
+          {isLoading ? (
+            <>
+              <div className="pointer-events-none absolute inset-0 z-20">
+                <svg className="absolute inset-0 h-full w-full rounded-xl">
+                  <rect
+                    x="1.5"
+                    y="1.5"
+                    width="calc(100% - 3px)"
+                    height="calc(100% - 3px)"
+                    rx="12"
+                    pathLength="100"
+                    className="stroke-primary animate-card-loop fill-none stroke-[3px] [stroke-dasharray:30_70]"
+                  />
+                </svg>
               </div>
-            ) : (
-              <Button
-                size="sm"
-                disabled={isLoading}
-                nativeButton={false}
-                variant="default"
-                render={(rendererProps) => (
-                  <Link
-                    {...rendererProps}
-                    href={onOpenPath(quiz)}
-                    onClick={(event) => {
-                      if (shouldShowOpenLoading(event)) {
-                        setIsLoading(true);
-                      }
-                    }}
-                  >
-                    Otwórz
-                  </Link>
-                )}
-              ></Button>
-            )}
-          </ViewTransition>
-          <div className="flex gap-1 opacity-80">
-            {Boolean(showEdit) && (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      variant="outline"
-                      size="icon-sm"
-                      aria-label="Edytuj quiz"
-                      nativeButton={false}
-                      render={(rendererProps) => (
-                        <Link {...rendererProps} href={onEditPath(quiz)}>
-                          <PencilIcon />
-                        </Link>
-                      )}
-                    ></Button>
-                  }
-                ></TooltipTrigger>
-                <TooltipContent>Edytuj quiz</TooltipContent>
-              </Tooltip>
-            )}
-            {Boolean(showShare) && (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      variant="outline"
-                      size="icon-sm"
-                      onClick={() => onShare?.(quiz)}
-                      aria-label="Udostępnij quiz"
-                    >
-                      <ShareIcon />
-                    </Button>
-                  }
-                ></TooltipTrigger>
-                <TooltipContent>Udostępnij quiz</TooltipContent>
-              </Tooltip>
-            )}
-            {showDownload ? (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      variant="outline"
-                      size="icon-sm"
-                      onClick={() => onDownload?.(quiz)}
-                      aria-label="Pobierz quiz"
-                    >
-                      <DownloadIcon />
-                    </Button>
-                  }
-                ></TooltipTrigger>
-                <TooltipContent>Pobierz quiz</TooltipContent>
-              </Tooltip>
-            ) : null}
-            {Boolean(showSearch) && (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      variant="outline"
-                      size="icon-sm"
-                      aria-label="Szukaj w quizie"
-                      nativeButton={false}
-                      render={(rendererProps) => (
-                        <Link {...rendererProps} href={onSearchPath(quiz)}>
-                          <SearchIcon />
-                        </Link>
-                      )}
-                    ></Button>
-                  }
-                ></TooltipTrigger>
-                <TooltipContent>Szukaj w quizie</TooltipContent>
-              </Tooltip>
-            )}
-            {Boolean(showDelete) && (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      variant="outline"
-                      size="icon-sm"
-                      onClick={() => onDelete?.(quiz)}
-                      aria-label="Usuń quiz"
-                    >
-                      <TrashIcon />
-                    </Button>
-                  }
-                ></TooltipTrigger>
-                <TooltipContent>Usuń quiz</TooltipContent>
-              </Tooltip>
-            )}
+              <div className="bg-background/20 pointer-events-none absolute inset-0 z-10 rounded-xl backdrop-blur-[0.5px]" />
+            </>
+          ) : null}
+
+          <div className="flex min-w-0 flex-1 gap-2">
+            <div className="bg-accent flex aspect-square size-14 shrink-0 items-center justify-center rounded-lg">
+              {status === "archived" ? (
+                <FileArchiveIcon className="text-muted-foreground size-9" />
+              ) : status === "deleted" ? (
+                <FileXIcon className="text-muted-foreground size-9" />
+              ) : (
+                <NotepadTextIcon className="text-muted-foreground size-9" />
+              )}
+            </div>
+            <CardHeader className="flex min-w-0 flex-1 flex-col justify-center gap-0! p-0">
+              <CardTitle className="w-full truncate">{quiz.title}</CardTitle>
+              <QuizCardSubtitle quiz={quiz} />
+            </CardHeader>
           </div>
-        </CardFooter>
-      </Card>
+
+          {hasMenu ? (
+            <div className="flex items-center" data-card-menu>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  aria-label="Więcej opcji"
+                  className="data-popup-open:bg-ring flex h-10 cursor-pointer items-center rounded-md"
+                >
+                  <EllipsisVerticalIcon />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="w-full">
+                  {showEdit ? (
+                    <DropdownMenuItem
+                      render={
+                        <Link href={onEditPath(quiz)}>
+                          <PencilIcon />
+                          Edytuj quiz
+                        </Link>
+                      }
+                    ></DropdownMenuItem>
+                  ) : null}
+                  {showShare ? (
+                    <DropdownMenuItem onClick={() => onShare?.(quiz)}>
+                      <ShareIcon />
+                      Udostępnij
+                    </DropdownMenuItem>
+                  ) : null}
+                  {showDownload ? (
+                    <DropdownMenuItem onClick={() => onDownload?.(quiz)}>
+                      <DownloadIcon />
+                      Pobierz
+                    </DropdownMenuItem>
+                  ) : null}
+                  {showMove ? (
+                    <DropdownMenuItem onClick={() => onMove?.(quiz)}>
+                      <FolderInputIcon />
+                      Przenieś do…
+                    </DropdownMenuItem>
+                  ) : null}
+                  {showArchive ? (
+                    <DropdownMenuItem onClick={() => onArchive?.(quiz)}>
+                      <ArchiveIcon />
+                      Archiwizuj
+                    </DropdownMenuItem>
+                  ) : null}
+                  {showRestore ? (
+                    <DropdownMenuItem onClick={() => onRestore?.(quiz)}>
+                      <ArchiveRestoreIcon />
+                      Przywróć
+                    </DropdownMenuItem>
+                  ) : null}
+                  {showSearch ? (
+                    <DropdownMenuItem
+                      render={
+                        <Link href={onSearchPath(quiz)}>
+                          <SearchIcon />
+                          Szukaj w quizie
+                        </Link>
+                      }
+                    ></DropdownMenuItem>
+                  ) : null}
+                  {showDelete ? (
+                    <DropdownMenuItem onClick={() => onDelete?.(quiz)}>
+                      <TrashIcon />
+                      {deleteLabel}
+                    </DropdownMenuItem>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          ) : null}
+        </Card>
+      </div>
     </ViewTransition>
   );
 }
