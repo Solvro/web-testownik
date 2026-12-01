@@ -1,5 +1,6 @@
 "use client";
 
+import { buildFolderOptions } from "@testownik/core/quiz/folders";
 import {
   CheckIcon,
   CopyIcon,
@@ -13,6 +14,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
 import { MonacoEditor } from "@/components/monaco-editor";
+import { FolderSelect } from "@/components/quiz/folder-select";
 import { QuizPreviewDialog } from "@/components/quiz/quiz-preview-dialog";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import {
@@ -44,6 +46,7 @@ import { Progress } from "@/components/ui/progress";
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { useUserFolders } from "@/hooks/use-folders";
 import type { UploadType } from "@/lib/import-quiz";
 import { useImportQuiz } from "@/lib/import-quiz";
 
@@ -92,7 +95,22 @@ const handleDragLeave = (event: React.DragEvent<HTMLDivElement>) => {
   event.stopPropagation();
 };
 
-function ImportQuizPageContent(): React.JSX.Element {
+function ImportQuizPageContent({
+  initialFolderId,
+}: {
+  initialFolderId: string | null;
+}): React.JSX.Element {
+  const [folderChoice, setFolderChoice] = useState(initialFolderId);
+  const { data: folders } = useUserFolders();
+  // Only a regular folder of the user's; anything else imports into the root.
+  const targetFolderId =
+    folderChoice !== null &&
+    buildFolderOptions(folders ?? []).some(
+      (option) => option.folder.id === folderChoice,
+    )
+      ? folderChoice
+      : null;
+
   // States and functions extracted lib/import-quiz.ts
   const {
     // States
@@ -126,7 +144,7 @@ function ImportQuizPageContent(): React.JSX.Element {
     setLegacyContent,
     uploadProgress,
     isUploading,
-  } = useImportQuiz();
+  } = useImportQuiz({ targetFolderId });
 
   const router = useRouter();
 
@@ -432,6 +450,16 @@ function ImportQuizPageContent(): React.JSX.Element {
             </TabsContent>
           </Tabs>
 
+          <div className="space-y-2">
+            <Label htmlFor="import-target-folder">Folder docelowy</Label>
+            <FolderSelect
+              id="import-target-folder"
+              value={targetFolderId}
+              onChange={setFolderChoice}
+              disabled={loading}
+            />
+          </div>
+
           <div className="text-center">
             <Button onClick={handleImport} disabled={loading}>
               {loading ? (
@@ -706,6 +734,10 @@ function ImportQuizPageContent(): React.JSX.Element {
   );
 }
 
-export function ImportQuizPageClient() {
-  return <ImportQuizPageContent />;
+export function ImportQuizPageClient({
+  initialFolderId = null,
+}: {
+  initialFolderId?: string | null;
+}) {
+  return <ImportQuizPageContent initialFolderId={initialFolderId} />;
 }

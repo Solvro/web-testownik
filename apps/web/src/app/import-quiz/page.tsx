@@ -6,6 +6,15 @@ export const metadata: Metadata = {
   title: "Importuj quiz",
 };
 
-export default function ImportQuizPage() {
-  return <ImportQuizPageClient />;
+export default async function ImportQuizPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ folderId?: string | string[] }>;
+}) {
+  const { folderId } = await searchParams;
+  return (
+    <ImportQuizPageClient
+      initialFolderId={typeof folderId === "string" ? folderId : null}
+    />
+  );
 }
