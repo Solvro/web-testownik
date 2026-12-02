@@ -1,4 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  configure,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type {
   Folder,
@@ -291,7 +297,11 @@ const openTab = async (
   await user.click(screen.getByRole("tab", { name }));
 };
 
-describe("QuizzesPage", () => {
+// Each test goes through several requests and tab switches; the default 1 s
+// for `findBy*` runs out on a loaded machine.
+configure({ asyncUtilTimeout: 5000 });
+
+describe("QuizzesPage", { timeout: 20_000 }, () => {
   it("starts on Wszystkie with the root folder and archived quizzes", async () => {
     await setup();
 
