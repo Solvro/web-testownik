@@ -1,5 +1,5 @@
 import { SendIcon, Trash2Icon } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -9,40 +9,41 @@ import { Textarea } from "@/components/ui/textarea";
 import { getQuizService } from "@/services";
 import type { CommentItem } from "@/services/types";
 
-interface QuizCommentsSectionProps {
+interface CommentsSectionProps {
   quizId: string;
   questionId?: string;
   isOpen: boolean;
+  comments: CommentItem[];
+  loading: boolean;
+  onCommentsChange: () => Promise<void>;
 }
 
-export function QuizCommentsSection({
+export function CommentsSection({
   quizId,
   questionId,
   isOpen,
-}: QuizCommentsSectionProps) {
-  const [comments, setComments] = useState<CommentItem[]>([]);
-  const [loading, setLoading] = useState(false);
+  comments,
+  loading,
+  onCommentsChange,
+}: CommentsSectionProps) {
+  const [activeTab, setActiveTab] = useState<"question" | "quiz">(
+    questionId === undefined ? "quiz" : "question",
+  );
   const [newContent, setNewContent] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [hasLoaded, setHasLoaded] = useState(false);
 
-  const fetchComments = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await getQuizService().getComments(quizId, questionId);
-      setComments(data);
-      setHasLoaded(true);
-    } catch (error) {
-      console.error("Error fetching comments:", error);
-      toast.error("Wystąpił błąd podczas pobierania komentarzy.");
-    } finally {
-      setLoading(false);
-    }
-  }, [quizId, questionId]);
+  const effectiveScope = questionId === undefined ? "quiz" : activeTab;
+  const targetQuestionId =
+    effectiveScope === "question" ? questionId : undefined;
 
-  if (isOpen && !hasLoaded && !loading) {
-    void fetchComments();
-  }
+  const quizComments = comments.filter((comment) => comment.question == null);
+  const questionComments =
+    questionId === undefined
+      ? []
+      : comments.filter((comment) => comment.question === questionId);
+
+  const visibleComments =
+    effectiveScope === "quiz" ? quizComments : questionComments;
 
   const handlePostComment = async () => {
     if (!newContent.trim()) {
@@ -53,12 +54,12 @@ export function QuizCommentsSection({
     try {
       await getQuizService().createComment({
         quiz: quizId,
-        question: questionId,
+        question: targetQuestionId,
         content: newContent.trim(),
       });
       setNewContent("");
       toast.success("Komentarz został dodany.");
-      await fetchComments();
+      await onCommentsChange();
     } catch (error) {
       console.error("Error posting comment:", error);
       toast.error("Wystąpił błąd podczas dodawania komentarza.");
@@ -71,18 +72,12 @@ export function QuizCommentsSection({
     try {
       await getQuizService().deleteComment(commentId);
       toast.success("Komentarz został usunięty.");
-      await fetchComments();
+      await onCommentsChange();
     } catch (error) {
       console.error("Error deleting comment:", error);
       toast.error("Wystąpił błąd podczas usuwania komentarza.");
     }
   };
-
-  const filteredComments = comments.filter((comment) => {
-    return questionId === undefined
-      ? comment.question === null
-      : comment.question === questionId;
-  });
 
   if (!isOpen) {
     return null;
@@ -90,25 +85,51 @@ export function QuizCommentsSection({
 
   return (
     <Card className="mt-4">
-      <CardHeader className="pb-3">
+      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
         <CardTitle className="text-base">
-          {questionId === undefined
+          {effectiveScope === "quiz"
             ? "Komentarze do quizu"
             : "Dyskusja do pytania"}
         </CardTitle>
+        {questionId !== undefined && (
+          <div className="bg-muted flex gap-1 rounded-lg p-1">
+            <Button
+              type="button"
+              variant={effectiveScope === "question" ? "secondary" : "ghost"}
+              size="sm"
+              className="h-7 px-2.5 text-xs"
+              onClick={() => {
+                setActiveTab("question");
+              }}
+            >
+              Pytanie
+            </Button>
+            <Button
+              type="button"
+              variant={effectiveScope === "quiz" ? "secondary" : "ghost"}
+              size="sm"
+              className="h-7 px-2.5 text-xs"
+              onClick={() => {
+                setActiveTab("quiz");
+              }}
+            >
+              Quiz
+            </Button>
+          </div>
+        )}
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="max-h-64 space-y-3 overflow-y-auto pr-1">
-          {loading && !hasLoaded ? (
+          {loading ? (
             <p className="text-muted-foreground py-4 text-center text-sm">
               Ładowanie komentarzy...
             </p>
-          ) : filteredComments.length === 0 ? (
+          ) : visibleComments.length === 0 ? (
             <p className="text-muted-foreground py-4 text-center text-sm">
               Brak komentarzy.
             </p>
           ) : (
-            filteredComments.map((comment) => (
+            visibleComments.map((comment) => (
               <div
                 key={comment.id}
                 className="bg-muted/30 rounded-lg border p-3 text-sm"
@@ -150,7 +171,6 @@ export function QuizCommentsSection({
             ))
           )}
         </div>
-
         <div className="space-y-2 border-t pt-3">
           <Label htmlFor="inline-comment-textarea" className="text-xs">
             Napisz komentarz
@@ -165,9 +185,19 @@ export function QuizCommentsSection({
               }}
               onKeyDown={(event_) => {
                 event_.stopPropagation();
+                if (
+                  event_.key === "Enter" &&
+                  !event_.shiftKey &&
+                  !event_.nativeEvent.isComposing
+                ) {
+                  event_.preventDefault();
+                  if (!isSubmitting && newContent.trim()) {
+                    void handlePostComment();
+                  }
+                }
               }}
               placeholder={
-                questionId === undefined
+                effectiveScope === "quiz"
                   ? "Podziel się opinią o quizie..."
                   : "Skomentuj to pytanie..."
               }

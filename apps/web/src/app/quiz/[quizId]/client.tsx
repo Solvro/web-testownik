@@ -16,6 +16,7 @@ import { AiChat } from "@/components/ai/ai-chat";
 import type { AnswerHint } from "@/components/ai/ai-explain-card";
 import { AiExplanationCard, AiHintCard } from "@/components/ai/ai-explain-card";
 import { BrainrotCard } from "@/components/quiz/brainrot-card";
+import { CommentsContainer } from "@/components/quiz/comments-container";
 import { ContinuityDialog } from "@/components/quiz/continuity-dialog";
 import { ExternalImageContext } from "@/components/quiz/external-image-context";
 import { ExternalImageWarning } from "@/components/quiz/external-image-warning";
@@ -119,6 +120,18 @@ function QuizPageContent({ quizId }: { quizId: string }): React.JSX.Element {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [showAiExplain, setShowAiExplain] = useState(false);
   const [answerHints, setAnswerHints] = useState<AnswerHint[]>([]);
+  const [manualCommentsToggle, setManualCommentsToggle] = useState<{
+    questionId: string | undefined;
+    isOpen: boolean;
+  } | null>(null);
+
+  const canComment = checkPermission(PermissionAction.COMMENT_QUIZ);
+  const currentQuestionId = currentQuestion?.id;
+  const activeCommentsToggle =
+    manualCommentsToggle?.questionId === currentQuestionId
+      ? manualCommentsToggle
+      : undefined;
+  const isCommentsOpen = activeCommentsToggle?.isOpen;
 
   const hasAiAccess = checkPermission(PermissionAction.AI_FEATURES);
   const showAi =
@@ -351,7 +364,32 @@ function QuizPageContent({ quizId }: { quizId: string }): React.JSX.Element {
                 isChatOpen={isChatOpen}
                 aiDisabled={!showAi}
                 questionChecked={questionChecked}
+                isCommentsOpen={isCommentsOpen ?? false}
+                onToggleComments={() => {
+                  setManualCommentsToggle((previous) => {
+                    const previousForQuestion =
+                      previous?.questionId === currentQuestionId
+                        ? previous
+                        : undefined;
+                    return {
+                      questionId: currentQuestionId,
+                      isOpen: previousForQuestion?.isOpen !== true,
+                    };
+                  });
+                }}
                 onQuestionDeleted={onQuestionDeleted}
+              />
+              <CommentsContainer
+                quizId={quiz.id}
+                questionId={currentQuestionId}
+                enabled={canComment}
+                isOpen={isCommentsOpen}
+                onOpenChange={(nextOpen) => {
+                  setManualCommentsToggle({
+                    questionId: currentQuestionId,
+                    isOpen: nextOpen,
+                  });
+                }}
               />
               {showAi && showAiExplain && currentQuestion != null ? (
                 questionChecked ? (
