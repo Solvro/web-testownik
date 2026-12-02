@@ -28,7 +28,7 @@ import {
   SettingsIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 import { startTransition, useContext, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -162,6 +162,7 @@ interface QuizzesPageContentProps {
 function QuizzesPageContent({ userId }: QuizzesPageContentProps) {
   const { checkPermission } = useContext(AppContext);
   const queryClient = useQueryClient();
+  const router = useRouter();
   const searchParameters = useSearchParams();
   const actions = useLibraryActions();
   const canSearchInQuizzes = checkPermission(PermissionAction.SEARCH_IN_QUIZ);
@@ -324,13 +325,9 @@ function QuizzesPageContent({ userId }: QuizzesPageContentProps) {
       next.set("folderId", parameters.folderId);
     }
     const query = next.toString();
-    // Shallow update: a router.push remounts the page per search params, and
-    // the old tree's cards would clash with the new ones' transition names.
-    window.history.pushState(
-      null,
-      "",
-      query === "" ? "/quizzes" : `/quizzes?${query}`,
-    );
+    router.push(query === "" ? "/quizzes" : `/quizzes?${query}`, {
+      scroll: false,
+    });
   };
 
   const openFolder = (folderId: string | null) => {

@@ -174,10 +174,14 @@ export function QuizCard({
     showRestore ||
     showDelete;
 
+  const transitionName = isLoading
+    ? `quiz-open-${quiz.id}`
+    : `quiz-${scope}-${quiz.id}`;
+
   return (
-    <ViewTransition
-      name={isLoading ? `quiz-open-${quiz.id}` : `quiz-${scope}-${quiz.id}`}
-    >
+    // Keyed by name: React only forgets a name when its ViewTransition
+    // unmounts, so renaming one in place leaves the old name taken.
+    <ViewTransition key={transitionName} name={transitionName}>
       <div
         ref={ref}
         className={cn(
