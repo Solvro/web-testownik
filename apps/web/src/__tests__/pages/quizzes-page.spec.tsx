@@ -239,6 +239,11 @@ const requests: string[] = [];
 
 beforeEach(() => {
   navigation.reset();
+  vi.spyOn(window.history, "pushState").mockImplementation(
+    (_data, _unused, url) => {
+      navigation.navigate(String(url));
+    },
+  );
   viewTransitions.mounted.clear();
   viewTransitions.duplicates.clear();
   requests.length = 0;

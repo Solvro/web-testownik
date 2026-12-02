@@ -28,7 +28,7 @@ import {
   SettingsIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 import { startTransition, useContext, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -97,6 +97,12 @@ type TabKey = (typeof TABS)[number];
 const isTabKey = (value: unknown): value is TabKey =>
   typeof value === "string" && (TABS as readonly string[]).includes(value);
 
+const uniqueById = (quizzes: LibraryQuiz[]) =>
+  quizzes.filter(
+    (quiz, index) =>
+      quizzes.findIndex((other) => other.id === quiz.id) === index,
+  );
+
 type DialogState =
   | { type: null }
   | { type: "share"; quiz: QuizBase }
@@ -156,7 +162,6 @@ interface QuizzesPageContentProps {
 function QuizzesPageContent({ userId }: QuizzesPageContentProps) {
   const { checkPermission } = useContext(AppContext);
   const queryClient = useQueryClient();
-  const router = useRouter();
   const searchParameters = useSearchParams();
   const actions = useLibraryActions();
   const canSearchInQuizzes = checkPermission(PermissionAction.SEARCH_IN_QUIZ);
@@ -225,7 +230,7 @@ function QuizzesPageContent({ userId }: QuizzesPageContentProps) {
 
   const prepareQuizzes = (quizzes: LibraryQuiz[]) =>
     sortLibraryQuizzes(
-      quizzes.filter((quiz) => matches(quiz.title)),
+      uniqueById(quizzes).filter((quiz) => matches(quiz.title)),
       sortKey,
     );
 
@@ -253,7 +258,10 @@ function QuizzesPageContent({ userId }: QuizzesPageContentProps) {
   // "Wszystkie" also lists the archive at the top level, as in the PR.
   const allQuizzes = isInSubfolder
     ? libraryQuizzes
-    : sortLibraryQuizzes([...libraryQuizzes, ...archivedQuizzes], sortKey);
+    : sortLibraryQuizzes(
+        uniqueById([...archivedQuizzes, ...libraryQuizzes]),
+        sortKey,
+      );
   // Searching a folder tab looks through the whole tab, not the open folder.
   const isTabSearch = isFolderTab && isFilterActive;
   const searchFolders = sortLibraryFolders(
@@ -277,10 +285,12 @@ function QuizzesPageContent({ userId }: QuizzesPageContentProps) {
     sortKey,
   );
   const searchQuizzes = (key: "all" | "library") =>
-    prepareQuizzes([
-      ...(userQuizzesQuery.data ?? []),
-      ...(key === "all" ? archivedQuizzes : []),
-    ]);
+    prepareQuizzes(
+      uniqueById([
+        ...(key === "all" ? archivedQuizzes : []),
+        ...(userQuizzesQuery.data ?? []),
+      ]),
+    );
 
   const publicQuizzes = prepareQuizzes(
     (userQuizzesQuery.data ?? []).filter(
@@ -314,9 +324,13 @@ function QuizzesPageContent({ userId }: QuizzesPageContentProps) {
       next.set("folderId", parameters.folderId);
     }
     const query = next.toString();
-    router.push(query === "" ? "/quizzes" : `/quizzes?${query}`, {
-      scroll: false,
-    });
+    // Shallow update: a router.push remounts the page per search params, and
+    // the old tree's cards would clash with the new ones' transition names.
+    window.history.pushState(
+      null,
+      "",
+      query === "" ? "/quizzes" : `/quizzes?${query}`,
+    );
   };
 
   const openFolder = (folderId: string | null) => {
