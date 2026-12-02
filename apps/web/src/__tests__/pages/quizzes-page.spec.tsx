@@ -411,8 +411,17 @@ describe("QuizzesPage", { timeout: 20_000 }, () => {
 
   it("restores a quiz from the trash", async () => {
     const { user } = await setup();
+    // Let the page settle first; switching tabs mid-load is flaky on CI.
+    await screen.findByText("Algebra");
     await openTab(user, /ostatnio usunięte/i);
-    const title = await screen.findByText("Usunięty quiz");
+    await waitFor(() => {
+      expect(
+        screen.getByRole("tab", { name: /ostatnio usunięte/i }),
+      ).toHaveAttribute("aria-selected", "true");
+    });
+    const title = await within(screen.getByRole("tabpanel")).findByText(
+      "Usunięty quiz",
+    );
     const card = title.closest("[data-slot=card]");
     expect(card).not.toBeNull();
 
