@@ -239,11 +239,6 @@ const requests: string[] = [];
 
 beforeEach(() => {
   navigation.reset();
-  vi.spyOn(window.history, "pushState").mockImplementation(
-    (_data, _unused, url) => {
-      navigation.navigate(String(url));
-    },
-  );
   viewTransitions.mounted.clear();
   viewTransitions.duplicates.clear();
   requests.length = 0;
@@ -336,9 +331,8 @@ describe("QuizzesPage", () => {
     expect(within(archived).getByText(createdLabel)).toBeInTheDocument();
 
     await openTab(user, /ostatnio usunięte/i);
-    const deleted = (await screen.findByText("Usunięty quiz")).closest(
-      "[data-slot=card]",
-    );
+    const deletedTitle = await screen.findByText("Usunięty quiz");
+    const deleted = deletedTitle.closest("[data-slot=card]");
     expect(
       within(deleted as HTMLElement).getByText(createdLabel),
     ).toBeInTheDocument();
