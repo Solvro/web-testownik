@@ -23,6 +23,7 @@
     "@atlaskit/pragmatic-drag-and-drop": "^1.7.7",
     "@atlaskit/pragmatic-drag-and-drop-hitbox": "^2.2.0",
     "@base-ui/react": "^1.2.0",
+    "@dnd-kit/react": "^0.4.0",
     "@formbricks/js": "^4.3.0",
     "@iconify/react": "^6.0.2",
     "@lobehub/icons": "^5.10.0",

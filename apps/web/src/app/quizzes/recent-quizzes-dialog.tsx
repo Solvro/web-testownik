@@ -24,6 +24,11 @@ import {
 } from "@/components/ui/empty";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { useLastUsedQuizzes } from "@/hooks/use-quizzes";
 
 const SKELETON_WIDTHS = ["w-2/3", "w-1/2", "w-3/4", "w-2/5", "w-3/5"];
@@ -37,18 +42,24 @@ export function RecentQuizzesDialog({ userId }: RecentQuizzesDialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger
-        render={
-          <Button
-            variant="outline"
-            aria-label="Ostatnio używane"
-            className="max-sm:size-10 max-sm:px-0"
-          >
-            <ClockIcon />
-            <span className="hidden sm:inline">Ostatnio używane</span>
-          </Button>
-        }
-      />
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <DialogTrigger
+              render={
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label="Ostatnio używane"
+                >
+                  <ClockIcon />
+                </Button>
+              }
+            />
+          }
+        />
+        <TooltipContent>Ostatnio używane</TooltipContent>
+      </Tooltip>
       <DialogContent className="flex flex-col gap-3 sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Ostatnio używane</DialogTitle>
