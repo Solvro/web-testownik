@@ -10,11 +10,17 @@ const localStorageShim: Storage = {
   get length() {
     return localStorageValues.size;
   },
-  clear: () => localStorageValues.clear(),
+  clear: () => {
+    localStorageValues.clear();
+  },
   getItem: (key) => localStorageValues.get(key) ?? null,
   key: (index) => [...localStorageValues.keys()][index] ?? null,
-  removeItem: (key) => localStorageValues.delete(key),
-  setItem: (key, value) => localStorageValues.set(key, String(value)),
+  removeItem: (key) => {
+    localStorageValues.delete(key);
+  },
+  setItem: (key, value) => {
+    localStorageValues.set(key, value);
+  },
 };
 
 beforeEach(() => {
