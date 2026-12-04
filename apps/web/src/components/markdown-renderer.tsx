@@ -1,6 +1,7 @@
 import "katex/dist/katex.min.css";
 import Markdown from "react-markdown";
 import rehypeKatex from "rehype-katex";
+import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 
 import { cn } from "@/lib/utils";
@@ -10,12 +11,17 @@ interface MarkdownRendererProps {
   className?: string;
   /** When false the text shows as typed, with its line breaks. */
   enabled?: boolean;
+  /** Quiz text preserves each line; articles use standard Markdown blocks. */
+  preserveLineBreaks?: boolean;
+  githubFlavored?: boolean;
 }
 
 export function MarkdownRenderer({
   children,
   className,
   enabled = true,
+  preserveLineBreaks = true,
+  githubFlavored = false,
 }: MarkdownRendererProps) {
   if (!enabled) {
     return (
@@ -29,8 +35,11 @@ export function MarkdownRenderer({
         className,
       )}
     >
-      <Markdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
-        {children?.replaceAll("\n", "  \n")}
+      <Markdown
+        remarkPlugins={githubFlavored ? [remarkMath, remarkGfm] : [remarkMath]}
+        rehypePlugins={[rehypeKatex]}
+      >
+        {preserveLineBreaks ? children?.replaceAll("\n", "  \n") : children}
       </Markdown>
     </div>
   );

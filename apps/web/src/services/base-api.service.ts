@@ -6,6 +6,16 @@ import type { ApiError, ApiResponse } from "./types";
 // Abort refresh attempts if they exceed this duration
 const REFRESH_TOKEN_TIMEOUT_MS = 10_000; // 10s
 
+export class ApiRequestError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+  ) {
+    super(message);
+    this.name = "ApiRequestError";
+  }
+}
+
 /**
  * Base API service class that provides common functionality for API calls.
  * Uses cookies for token storage to support SSR.
@@ -138,12 +148,15 @@ export class BaseApiService {
   private async makeRequest<T>(
     url: string,
     options: RequestInit = {},
+    authenticated = true,
   ): Promise<ApiResponse<T>> {
     const fullURL = this.buildURL(url);
 
     // Ensure token is fresh (or refreshed early) before building headers
-    await this.ensureFreshToken();
-    let headers = this.getAuthHeaders();
+    if (authenticated) {
+      await this.ensureFreshToken();
+    }
+    let headers = authenticated ? this.getAuthHeaders() : this.defaultHeaders;
 
     // Check if body is FormData to avoid setting Content-Type
     const isFormData = (options.body as unknown) instanceof FormData;
@@ -162,7 +175,7 @@ export class BaseApiService {
 
       await this.checkMaintenance(response);
 
-      if (response.status === 401) {
+      if (authenticated && response.status === 401) {
         const refreshed = await this.queueTokenRefresh();
         if (refreshed) {
           headers = this.getAuthHeaders();
@@ -212,7 +225,10 @@ export class BaseApiService {
           errorDetail.length > 0
             ? errorDetail
             : response.statusText || "Request failed";
-        throw new Error(`${message} (${response.status.toString()})`);
+        throw new ApiRequestError(
+          `${message} (${response.status.toString()})`,
+          response.status,
+        );
       }
 
       if (response.status === 204) {
@@ -223,6 +239,9 @@ export class BaseApiService {
       const data = (await response.json()) as T;
       return this.handleResponse(response, data);
     } catch (error) {
+      if (error instanceof ApiRequestError) {
+        throw error;
+      }
       // Network failures can mean the user is offline; only HTTP 503 triggers maintenance.
       const apiError = this.handleError(error);
       throw new Error(apiError.message);
@@ -343,6 +362,19 @@ export class BaseApiService {
   ): Promise<ApiResponse<T>> {
     const fullURL = this.buildURL(url, parameters);
     return this.makeRequest<T>(fullURL, { method: "GET" });
+  }
+
+  /** Read public content without sending credentials or refreshing a session. */
+  protected async getPublic<T>(
+    url: string,
+    parameters?: Record<string, unknown>,
+  ): Promise<ApiResponse<T>> {
+    const fullURL = this.buildURL(url, parameters);
+    return this.makeRequest<T>(
+      fullURL,
+      { method: "GET", credentials: "omit", cache: "no-store" },
+      false,
+    );
   }
 
   /**
