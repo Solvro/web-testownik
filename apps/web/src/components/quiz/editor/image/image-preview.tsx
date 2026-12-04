@@ -105,7 +105,7 @@ export function ImagePreview({
             }
           }}
           className={cn(
-            "focus-visible:ring-ring relative inline-flex w-auto max-w-full cursor-pointer overflow-hidden rounded-lg border transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent focus-visible:outline-none",
+            "focus-visible:ring-ring bg-muted/35 relative inline-flex w-auto max-w-full cursor-pointer items-center justify-center overflow-hidden rounded-lg border bg-[linear-gradient(to_right,color-mix(in_oklab,var(--border)_45%,transparent)_1px,transparent_1px),linear-gradient(to_bottom,color-mix(in_oklab,var(--border)_45%,transparent)_1px,transparent_1px)] bg-[size:12px_12px] transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent focus-visible:outline-none",
             heightClass,
             isDragOver
               ? "border-primary bg-primary/10 ring-primary/50 ring-2"
@@ -137,7 +137,7 @@ export function ImagePreview({
               width={targetWidth}
               height={targetHeight}
               className={cn(
-                "bg-muted/10 h-auto w-auto max-w-full object-contain",
+                "h-auto w-auto max-w-full scale-[1.02] object-contain",
                 heightClass,
               )}
               draggable={false}
@@ -149,7 +149,7 @@ export function ImagePreview({
               src={image}
               alt="Podgląd zdjęcia"
               className={cn(
-                "bg-muted/10 h-auto w-auto max-w-full object-contain",
+                "h-auto w-auto max-w-full scale-[1.02] object-contain",
                 heightClass,
               )}
               draggable={false}

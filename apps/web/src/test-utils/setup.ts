@@ -1,9 +1,25 @@
 /* eslint-disable @typescript-eslint/no-empty-function */
 import "@testing-library/jest-dom/vitest";
 import React from "react";
-import { afterAll, afterEach, beforeAll, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, vi } from "vitest";
 
 import { server } from "./mocks/server";
+
+const localStorageValues = new Map<string, string>();
+const localStorageShim: Storage = {
+  get length() {
+    return localStorageValues.size;
+  },
+  clear: () => localStorageValues.clear(),
+  getItem: (key) => localStorageValues.get(key) ?? null,
+  key: (index) => [...localStorageValues.keys()][index] ?? null,
+  removeItem: (key) => localStorageValues.delete(key),
+  setItem: (key, value) => localStorageValues.set(key, String(value)),
+};
+
+beforeEach(() => {
+  vi.stubGlobal("localStorage", localStorageShim);
+});
 
 process.env.NEXT_PUBLIC_API_URL = "http://test.local";
 
