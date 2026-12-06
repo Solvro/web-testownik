@@ -40,6 +40,8 @@ export function GuestAlertClient({
   if (
     user?.account_type !== ACCOUNT_TYPE.GUEST ||
     isHidden ||
+    // `/` only renders the landing, which keeps app notices out of its hero.
+    pathname === "/" ||
     pathname === "/login" ||
     // The authorize page explains that guests have to sign in.
     pathname.startsWith("/oauth/")
