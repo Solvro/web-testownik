@@ -34,13 +34,13 @@ const installationGuides = [
     title: "Android - Chrome",
     steps: [
       "Otwórz Testownik w Chrome.",
-      "Stuknij menu z trzema kropkami (⋮).",
+      "Stuknij menu z trzema kropkami.",
       "Wybierz „Zainstaluj aplikację” lub „Dodaj do ekranu głównego”, zależnie od wersji Chrome.",
       "Jeśli pojawi się wybór, stuknij „Zainstaluj” i postępuj zgodnie z instrukcjami na ekranie.",
     ],
   },
   {
-    title: "Komputer - Chrome",
+    title: "Komputer (Windows, macOS, Linux) - Chrome",
     steps: [
       "Otwórz Testownik w Chrome.",
       "Kliknij ikonę instalacji po prawej stronie paska adresu albo otwórz menu z trzema kropkami, wybierz „Przesyłaj, zapisuj i udostępniaj”, a następnie „Zainstaluj Testownik Solvro…”.",
@@ -48,7 +48,7 @@ const installationGuides = [
     ],
   },
   {
-    title: "Komputer - Microsoft Edge",
+    title: "Komputer (Windows, macOS, Linux) - Microsoft Edge",
     steps: [
       "Otwórz Testownik w Edge.",
       "Kliknij ikonę instalacji w pasku adresu albo otwórz menu z trzema kropkami, wybierz „Aplikacje”, a następnie „Zainstaluj Testownik Solvro”.",
