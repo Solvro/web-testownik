@@ -73,6 +73,19 @@ export function NavLinks({ variant = "desktop", onNavigate }: NavLinksProps) {
         >
           Oceny
         </Link>
+
+        <Link
+          href="/news"
+          onClick={onNavigate}
+          className={
+            pathname === "/news" || pathname.startsWith("/news/")
+              ? "text-foreground text-left font-medium"
+              : "text-muted-foreground hover:text-foreground text-left transition-colors"
+          }
+        >
+          Co nowego
+        </Link>
+
         <Button
           variant="ghost"
           onClick={() => {
@@ -94,6 +107,15 @@ export function NavLinks({ variant = "desktop", onNavigate }: NavLinksProps) {
             >
               Ustawienia AI
             </Link>
+            <a
+              href={`${API_URL}/admin/blog/blogpost/`}
+              target="_blank"
+              onClick={onNavigate}
+              className="text-muted-foreground hover:text-foreground transition-colors"
+              rel="noreferrer"
+            >
+              Posty
+            </a>
             <a
               href={`${API_URL}/admin/`}
               target="_blank"
@@ -139,6 +161,18 @@ export function NavLinks({ variant = "desktop", onNavigate }: NavLinksProps) {
           </NavigationMenuItem>
           <NavigationMenuItem>
             <NavigationMenuLink
+              data-active={
+                pathname === "/news" || pathname.startsWith("/news/")
+              }
+              // eslint-disable-next-line jsx-a11y/anchor-has-content
+              render={<Link href="/news" />}
+              className={navigationMenuTriggerStyle()}
+            >
+              Co nowego
+            </NavigationMenuLink>
+          </NavigationMenuItem>
+          <NavigationMenuItem>
+            <NavigationMenuLink
               data-active={showReportDialog}
               onClick={() => {
                 setShowReportDialog(true);
@@ -175,6 +209,21 @@ export function NavLinks({ variant = "desktop", onNavigate }: NavLinksProps) {
                       render={<Link href="/admin/ai" />}
                     >
                       Ustawienia AI
+                    </NavigationMenuLink>
+                  </li>
+                  <li>
+                    <NavigationMenuLink
+                      closeOnClick
+                      render={
+                        // eslint-disable-next-line jsx-a11y/anchor-has-content
+                        <a
+                          href={`${API_URL}/admin/blog/blogpost/`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        />
+                      }
+                    >
+                      Posty
                     </NavigationMenuLink>
                   </li>
                   <li>

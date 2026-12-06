@@ -530,7 +530,7 @@ export function QuestionEditor({
                         <ImagePreview
                           {...imageProps}
                           size="medium"
-                          className="mt-2"
+                          className="my-2"
                           onFileDrop={(file) => {
                             void onUpload(file);
                           }}
