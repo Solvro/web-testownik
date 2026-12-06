@@ -109,14 +109,6 @@ function fillWordmarks(clone: HTMLElement): void {
 
 // Reveal effects that have not run yet on the live page are shown finished.
 
-export function finishPerkCounters(clone: HTMLElement): void {
-  for (const counter of clone.querySelectorAll<HTMLElement>(
-    "[data-perk-count]",
-  )) {
-    counter.textContent = counter.dataset.perkCount ?? "";
-  }
-}
-
 export function finishTimelineReveal(clone: HTMLElement): void {
   for (const event of clone.querySelectorAll<HTMLElement>(
     "[data-timeline-revealed]",
@@ -173,7 +165,6 @@ function buildClonePeek(
   neutralizeTree(clone);
   dropUncloneableMedia(clone);
   fillWordmarks(clone);
-  finishPerkCounters(clone);
   finishTimelineReveal(clone);
   clone.style.position = "relative";
   clone.style.inset = "auto";

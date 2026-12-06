@@ -107,7 +107,7 @@ export function Finale({
       <footer
         className={cn(
           monoLabelVariants({ size: "xs" }),
-          "relative mt-16 flex w-full flex-col justify-between gap-4 sm:flex-row",
+          "relative mt-16 flex w-full flex-col justify-between gap-4 sm:flex-row sm:items-center",
         )}
       >
         <span>TESTOWNIK © {new Date().getFullYear()}</span>
