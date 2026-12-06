@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { inferChoiceType } from "@testownik/core/quiz/question";
 import type { Answer, Question, Quiz } from "@testownik/core/quiz/types";
 import JSZip from "jszip";
@@ -7,6 +8,8 @@ import { toast } from "sonner";
 
 import { validateLegacyQuiz } from "@/components/quiz/helpers/legacy-quiz-validation";
 import { validateQuiz } from "@/components/quiz/helpers/quiz-validation";
+import { invalidateLibrary } from "@/hooks/use-folders";
+import { getFolderErrorMessage } from "@/lib/folder-errors";
 import {
   migrateLegacyQuiz,
   normalizeQuestionTypeFields,
@@ -428,7 +431,14 @@ export const extractImagesToUpload = (
   return imagesToUpload;
 };
 
-export const useImportQuiz = () => {
+interface UseImportQuizOptions {
+  /** Folder to put the imported quiz in; `null` keeps it in the root folder. */
+  targetFolderId?: string | null;
+}
+
+export const useImportQuiz = ({
+  targetFolderId = null,
+}: UseImportQuizOptions = {}) => {
   const [uploadType, setUploadType] = useState<UploadType>("legacy");
   const [fileNameInput, setFileNameInput] = useState<string | null>(null);
   const [fileNameLegacy, setFileNameLegacy] = useState<string | null>(null);
@@ -445,6 +455,7 @@ export const useImportQuiz = () => {
   const monacoEditorRef = useRef<JsonCodeEditor | null>(null);
   const [legacyContent, setLegacyContent] = useState<string>("");
   const [quiz, setQuiz] = useState<Quiz | null>(null);
+  const queryClient = useQueryClient();
 
   const [uploadProgress, setUploadProgress] = useState<{
     current: number;
@@ -749,6 +760,23 @@ export const useImportQuiz = () => {
     }
   };
 
+  /** New quizzes always land in the root folder, so move it afterwards. */
+  const finishImport = async (created: Quiz) => {
+    if (targetFolderId !== null) {
+      try {
+        await getQuizService().moveQuizToFolder(created.id, targetFolderId);
+      } catch (moveError) {
+        toast.warning(
+          `Quiz zaimportowano do folderu głównego. ${getFolderErrorMessage(
+            moveError,
+            "Nie udało się przenieść go do wybranego folderu.",
+          )}`,
+        );
+      }
+    }
+    void invalidateLibrary(queryClient);
+  };
+
   const setErrorAndNotify = (message: string, detail?: string | null) => {
     setError(message);
     setErrorDetail(detail ?? null);
@@ -762,6 +790,7 @@ export const useImportQuiz = () => {
       const { id, ...rest } = data;
       const result = await getQuizService().createQuiz(rest);
 
+      await finishImport(result);
       setQuiz(result);
       setErrorDetail(null);
     } catch (importError) {
@@ -1034,6 +1063,7 @@ export const useImportQuiz = () => {
           };
 
           const importedQuiz = await getQuizService().createQuiz(quizData);
+          await finishImport(importedQuiz);
           setQuiz(importedQuiz);
         } catch (error_) {
           setErrorAndNotify(

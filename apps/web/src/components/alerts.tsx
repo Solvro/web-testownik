@@ -147,9 +147,14 @@ export function Alerts({
   const [dismissedIds, setDismissedIds] = useState<string[]>(readDismissedIds);
 
   useEffect(() => {
-    if (error !== null) {
-      console.error(error);
+    if (error === null) {
+      return;
     }
+    if (error instanceof TypeError) {
+      console.warn("Solvro Alerts: network request failed", error);
+      return;
+    }
+    console.error(error);
   }, [error]);
 
   const dismissAlert = (id: string) => {

@@ -16,6 +16,10 @@ const ALLOWED_QUIZ_KEYS = [
   "maintainer", // Backward compatibility for older exports
   "comment",
   "can_edit",
+  // Read-only on the API; accepted so a quiz copied from it still imports.
+  "folder",
+  "archived_at",
+  "deleted_at",
 ];
 
 const ALLOWED_QUESTION_KEYS = [

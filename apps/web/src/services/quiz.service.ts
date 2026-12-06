@@ -153,14 +153,34 @@ export class QuizService extends BaseApiService {
   }
 
   /**
-   * Delete a quiz
+   * Move a quiz to the trash, or delete it for good if it is already there.
    */
   async deleteQuiz(quizId: string): Promise<void> {
     await this.delete(`quizzes/${quizId}/`);
   }
 
+  /**
+   * Move a quiz out of the trash back to the root folder.
+   */
   async restoreQuiz(quizId: string): Promise<void> {
     await this.post<{ status: string }>(`quizzes/${quizId}/restore/`);
+  }
+
+  /**
+   * Move a quiz into one of the user's folders; `null` is the root folder.
+   * Moving into the archive or trash folder archives or deletes it.
+   */
+  async moveQuizToFolder(
+    quizId: string,
+    folderId: string | null,
+  ): Promise<void> {
+    await this.post<{ status: string }>(`quizzes/${quizId}/move/`, {
+      folder_id: folderId,
+    });
+  }
+
+  async archiveQuiz(quizId: string): Promise<void> {
+    await this.post<{ status: string }>(`quizzes/${quizId}/move-to-archive/`);
   }
 
   /**

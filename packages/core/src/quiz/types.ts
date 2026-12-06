@@ -10,6 +10,62 @@ export interface QuizBase {
   is_anonymous: boolean;
   version: number;
   can_edit?: boolean;
+  folder?: Folder;
+  archived_at?: string | null;
+  deleted_at?: string | null;
+}
+
+export const FOLDER_TYPES = ["regular", "archive", "trash"] as const;
+
+export type FolderType = (typeof FOLDER_TYPES)[number];
+
+export interface Folder {
+  id: string;
+  name: string;
+  created_at: string;
+  parent: string | null;
+  quizzes: string[];
+  subfolders: string[];
+  folder_type: FolderType;
+}
+
+export interface FolderCreate {
+  name: string;
+  parent?: string | null;
+}
+
+export type FolderUpdate = Partial<FolderCreate>;
+
+export interface LibraryPathEntry {
+  id: string;
+  name: string;
+}
+
+interface LibraryItemBase {
+  id: string;
+  name: string;
+  can_edit: boolean;
+  created_at: string;
+}
+
+export interface LibraryFolderItem extends LibraryItemBase {
+  type: "folder";
+  owner: User;
+}
+
+export interface LibraryQuizItem extends LibraryItemBase {
+  type: "quiz";
+  description: string | null;
+  owner: User | null;
+  archived_at: string | null;
+  deleted_at: string | null;
+}
+
+export type LibraryItem = LibraryFolderItem | LibraryQuizItem;
+
+export interface Library {
+  path: LibraryPathEntry[];
+  items: LibraryItem[];
 }
 
 export interface QuizMetadata extends QuizBase {
