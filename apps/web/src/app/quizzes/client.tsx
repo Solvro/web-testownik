@@ -13,6 +13,7 @@ import { toast } from "sonner";
 
 import { AppContext } from "@/app-context";
 import { Loader } from "@/components/loader";
+import { quizSortComparators } from "@/components/quiz/helpers/quiz-sort";
 import { QuizCard } from "@/components/quiz/quiz-card";
 import { QuizSort } from "@/components/quiz/quiz-sort";
 import { ShareQuizDialog } from "@/components/quiz/share-quiz-dialog/share-quiz-dialog";
@@ -83,11 +84,6 @@ function QuizzesPageContent({ userId }: QuizzesPageContentProps) {
   const loading = isLoadingUserQuizzes || isLoadingSharedQuizzes;
   const error = userQuizzesError ?? sharedQuizzesError;
 
-  const emptyComparator = (
-    _a: QuizMetadata | SharedQuiz,
-    _b: QuizMetadata | SharedQuiz,
-  ) => 0;
-
   const [currentDialog, setCurrentDialog] = useState<{
     type: "share" | "delete" | null;
     quiz: QuizMetadata | null;
@@ -95,7 +91,7 @@ function QuizzesPageContent({ userId }: QuizzesPageContentProps) {
   const [quizRegex, setQuizRegex] = useState<RegExp>(/.*/);
   const [quizComparator, setQuizComparator] = useState<
     (a: QuizMetadata | SharedQuiz, b: QuizMetadata | SharedQuiz) => number
-  >(() => emptyComparator);
+  >(() => quizSortComparators.lastUsed);
 
   const sortedUserQuizzes: QuizMetadata[] =
     userQuizzes.toSorted(quizComparator);
@@ -132,9 +128,10 @@ function QuizzesPageContent({ userId }: QuizzesPageContentProps) {
 
     try {
       await getQuizService().deleteQuiz(quiz.id);
-      void queryClient.invalidateQueries({
-        queryKey: ["user-quizzes"],
-      });
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["user-quizzes"] }),
+        queryClient.invalidateQueries({ queryKey: ["last-used-quizzes"] }),
+      ]);
       toast.success(`Quiz "${quiz.title}" został usunięty.`);
     } catch {
       toast.error("Nie udało się usunąć quizu.");
@@ -197,7 +194,7 @@ function QuizzesPageContent({ userId }: QuizzesPageContentProps) {
 
   const handleResetFilters = () => {
     startTransition(() => {
-      setQuizComparator(() => emptyComparator);
+      setQuizComparator(() => quizSortComparators.lastUsed);
       setQuizRegex(/.*/);
       setResetFiltersTrigger((n) => n + 1);
     });

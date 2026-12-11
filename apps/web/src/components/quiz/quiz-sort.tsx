@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 import { ViewTransition, useState } from "react";
 
+import type { QuizComparator } from "@/components/quiz/helpers/quiz-sort";
+import { quizSortComparators } from "@/components/quiz/helpers/quiz-sort";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -32,10 +34,7 @@ import {
 interface Option {
   label: string;
   icon: React.ReactNode;
-  comparator: (
-    a: QuizMetadata | SharedQuiz,
-    b: QuizMetadata | SharedQuiz,
-  ) => number;
+  comparator: QuizComparator;
 }
 
 interface QuizSortProps {
@@ -49,78 +48,31 @@ interface QuizSortProps {
   onResetFilters: () => void;
 }
 
-const defaultComparator = (
-  _a: QuizMetadata | SharedQuiz,
-  _b: QuizMetadata | SharedQuiz,
-): number => {
-  return 0;
-};
-
-const getTitle = (quiz: QuizMetadata | SharedQuiz): string => {
-  return "quiz" in quiz ? quiz.quiz.title : quiz.title;
-};
-
-const getCreationDate = (quiz: QuizMetadata | SharedQuiz): Date => {
-  const dateString = "quiz" in quiz ? quiz.quiz.created_at : quiz.created_at;
-  return new Date(dateString);
-};
-
-const getLastUsedDate = (quiz: QuizMetadata | SharedQuiz): Date => {
-  const dateString: string | null =
-    "quiz" in quiz ? quiz.quiz.last_used_at : quiz.last_used_at;
-  return new Date(dateString ?? 0); // Return earliest date if last_used_at is null
-};
-
 const sortingOptions: Record<string, Option> = {
   ascending: {
     label: "A → Z",
     icon: <ArrowDownAZIcon />,
-    comparator: (
-      a: QuizMetadata | SharedQuiz,
-      b: QuizMetadata | SharedQuiz,
-    ): number => {
-      return getTitle(a).localeCompare(getTitle(b));
-    },
+    comparator: quizSortComparators.ascending,
   },
   descending: {
     label: "Z → A",
     icon: <ArrowDownZAIcon />,
-    comparator: (
-      a: QuizMetadata | SharedQuiz,
-      b: QuizMetadata | SharedQuiz,
-    ): number => {
-      return getTitle(b).localeCompare(getTitle(a));
-    },
+    comparator: quizSortComparators.descending,
   },
   lastest: {
     label: "Najnowsze",
     icon: <CalendarArrowDownIcon />,
-    comparator: (
-      a: QuizMetadata | SharedQuiz,
-      b: QuizMetadata | SharedQuiz,
-    ): number => {
-      return getCreationDate(b).getTime() - getCreationDate(a).getTime();
-    },
+    comparator: quizSortComparators.latest,
   },
   oldest: {
     label: "Najstarsze",
     icon: <CalendarArrowUpIcon />,
-    comparator: (
-      a: QuizMetadata | SharedQuiz,
-      b: QuizMetadata | SharedQuiz,
-    ): number => {
-      return getCreationDate(a).getTime() - getCreationDate(b).getTime();
-    },
+    comparator: quizSortComparators.oldest,
   },
   lastUsed: {
     label: "Ostatnio używane",
     icon: <HistoryIcon />,
-    comparator: (
-      a: QuizMetadata | SharedQuiz,
-      b: QuizMetadata | SharedQuiz,
-    ): number => {
-      return getLastUsedDate(b).getTime() - getLastUsedDate(a).getTime();
-    },
+    comparator: quizSortComparators.lastUsed,
   },
 };
 
@@ -138,10 +90,10 @@ export function QuizSort({
     selectedOption !== sortingOptions.lastUsed || searchValue !== "";
 
   const handleClearFilters = () => {
-    setSelectedOption(null);
+    setSelectedOption(sortingOptions.lastUsed);
     setSearchValue("");
     onNameFilterChange("");
-    onSortChange(defaultComparator);
+    onSortChange(quizSortComparators.lastUsed);
   };
 
   return (
