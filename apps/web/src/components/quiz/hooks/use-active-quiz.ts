@@ -14,7 +14,7 @@ import type {
   QuizSession,
   QuizWithUserProgress,
 } from "@testownik/core/quiz/types";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   INITIAL_CLIENT_STATE,
@@ -26,6 +26,22 @@ import type { ClientState } from "./types";
 
 export function useActiveQuiz(quizId: string) {
   const queryClient = useQueryClient();
+
+  const invalidateQuizLists = () => {
+    void Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["user-quizzes"] }),
+      queryClient.invalidateQueries({ queryKey: ["shared-quizzes"] }),
+      queryClient.invalidateQueries({ queryKey: ["last-used-quizzes"] }),
+    ]);
+  };
+
+  useEffect(() => {
+    void Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["user-quizzes"] }),
+      queryClient.invalidateQueries({ queryKey: ["shared-quizzes"] }),
+      queryClient.invalidateQueries({ queryKey: ["last-used-quizzes"] }),
+    ]);
+  }, [quizId, queryClient]);
 
   const { data: quiz } = useSuspenseQuery<QuizWithUserProgress>({
     queryKey: quizDetailQueryKey(quizId),
@@ -231,6 +247,7 @@ export function useActiveQuiz(quizId: string) {
       applyLoadedProgress,
       resetProgress,
       replaceCurrentQuestionAfterDeletion,
+      invalidateQuizLists,
     },
   };
 }
