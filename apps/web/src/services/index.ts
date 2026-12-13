@@ -1,5 +1,6 @@
 import { API_URL } from "@/lib/api";
 
+import { BlogService } from "./blog.service";
 import { ImageService } from "./image.service";
 import { QuizService } from "./quiz.service";
 import { UserService } from "./user.service";
@@ -13,6 +14,7 @@ export class ServiceRegistry {
   private userService: UserService;
   private imageService: ImageService;
   private wrappedService: WrappedService;
+  private blogService: BlogService;
 
   constructor(
     baseURL: string,
@@ -20,6 +22,7 @@ export class ServiceRegistry {
     accessToken?: string,
   ) {
     this.quizService = new QuizService(baseURL, defaultHeaders, accessToken);
+    this.blogService = new BlogService(baseURL);
     this.userService = new UserService(baseURL, defaultHeaders, accessToken);
     this.imageService = new ImageService(baseURL, defaultHeaders, accessToken);
     this.wrappedService = new WrappedService(
@@ -55,6 +58,10 @@ export class ServiceRegistry {
    */
   get wrapped(): WrappedService {
     return this.wrappedService;
+  }
+
+  get blog(): BlogService {
+    return this.blogService;
   }
 }
 
@@ -108,4 +115,8 @@ export function getImageService(): ImageService {
  */
 export function getWrappedService(): WrappedService {
   return getServices().wrapped;
+}
+
+export function getBlogService(): BlogService {
+  return getServices().blog;
 }

@@ -15,6 +15,11 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 0.9,
     },
     {
+      url: `${env.NEXT_PUBLIC_SITE_URL}/news`,
+      changeFrequency: "daily",
+      priority: 0.8,
+    },
+    {
       url: `${env.NEXT_PUBLIC_SITE_URL}/login`,
       changeFrequency: "monthly",
       priority: 0.5,

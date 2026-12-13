@@ -13,6 +13,7 @@ const GUEST_EXCLUDED_ROUTES = [
   "/login-otp",
   "/privacy-policy",
   "/terms",
+  "/news",
   "/wrapped",
 ];
 
