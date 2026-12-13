@@ -36,6 +36,7 @@ import { matchesQuery } from "@/components/quiz/editor/question-summary";
 import {
   canMutate,
   canRestore,
+  countDroppedAnswers,
   createQuestion,
   questionIssue,
   quizToFormData,
@@ -858,22 +859,29 @@ function BulkActions({
     if (!canMutate(form)) {
       return;
     }
-    const previous = rememberQuestionTypes(form.getFieldValue("questions"));
+    const before = form.getFieldValue("questions");
+    const previous = rememberQuestionTypes(before);
     form.setFieldValue("questions", (questions) =>
       questions.map((question) => withQuestionType(question, type)),
     );
     revalidate(form);
-    const conflicts = form
-      .getFieldValue("questions")
-      .filter((question) => questionIssue(question) === "conflict").length;
+    const after = form.getFieldValue("questions");
+    const conflicts = after.filter(
+      (question) => questionIssue(question) === "conflict",
+    ).length;
+    const dropped = after.reduce(
+      (count, question, index) =>
+        count + countDroppedAnswers(before[index], question),
+      0,
+    );
     toast(
       `Ustawiono typ „${QUESTION_TYPE_LABELS[type]}” we wszystkich pytaniach`,
       {
         description:
           conflicts > 0
             ? `${String(conflicts)} ${plural(conflicts, "pytanie ma", "pytania mają", "pytań ma")} kilka poprawnych odpowiedzi. Popraw je przed zapisem.`
-            : type === "true_false"
-              ? "Każde pytanie ma teraz dwie odpowiedzi: prawdę i fałsz."
+            : dropped > 0
+              ? `Usunięto ${String(dropped)} ${plural(dropped, "odpowiedź", "odpowiedzi", "odpowiedzi")}, które nie pasują do tego typu.`
               : undefined,
         duration: 10_000,
         action: {

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { createAnswer, createQuestion } from "./quiz-editor-factories";
 import {
+  countDroppedAnswers,
   questionIssue,
   rememberQuestionTypes,
   restoreQuestionTypes,
@@ -75,13 +76,49 @@ describe("withQuestionType", () => {
     expect(single.answers.map((answer) => answer.text)).toEqual(["Tak", ""]);
   });
 
-  it("accepts every answer of an open question and drops images", () => {
-    const question = choice("multiple_choice", [0]);
-    question.answers[1].image_url = "https://example.com/a.png";
+  it("keeps the correct answer as a true/false label", () => {
+    const trueFalse = withQuestionType(
+      choice("single_choice", [2]),
+      "true_false",
+    );
+    expect(
+      trueFalse.answers.map(({ text, is_correct }) => [text, is_correct]),
+    ).toEqual([
+      ["a", false],
+      ["c", true],
+    ]);
+  });
+
+  it("accepts only the correct answers in an open question", () => {
+    const question = choice("multiple_choice", [0, 2]);
+    question.answers[2].image_url = "https://example.com/a.png";
     const open = withQuestionType(question, "open");
-    expect(open.answers.every((answer) => answer.is_correct)).toBe(true);
-    expect(open.answers[1].image_url).toBeNull();
+    expect(
+      open.answers.map(({ text, order, is_correct, image_url }) => [
+        text,
+        order,
+        is_correct,
+        image_url,
+      ]),
+    ).toEqual([
+      ["a", 1, true, null],
+      ["c", 2, true, null],
+    ]);
     expect(questionIssue(open)).toBeNull();
+    expect(countDroppedAnswers(question, open)).toBe(1);
+  });
+
+  it("accepts every answer when none was marked as correct yet", () => {
+    const open = withQuestionType(choice("single_choice", []), "open");
+    expect(open.answers.map((answer) => answer.text)).toEqual(["a", "b", "c"]);
+    expect(open.answers.every((answer) => answer.is_correct)).toBe(true);
+  });
+
+  it("does not count default labels as dropped answers", () => {
+    const trueFalse = createQuestion(1, "true_false");
+    expect(
+      countDroppedAnswers(trueFalse, withQuestionType(trueFalse, "open")),
+    ).toBe(0);
   });
 });
 

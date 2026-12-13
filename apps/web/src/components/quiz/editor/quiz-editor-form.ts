@@ -269,13 +269,41 @@ function renumberAnswers(answers: AnswerFormData[]) {
   );
 }
 
+/** Two of the answers, in their order: a correct and a wrong one if any. */
+function twoAnswers(answers: AnswerFormData[]) {
+  const correct = answers.find((answer) => answer.is_correct);
+  const wrong = answers.find((answer) => !answer.is_correct);
+  return answers.length <= 2 || correct === undefined || wrong === undefined
+    ? answers.slice(0, 2)
+    : answers.filter((answer) => answer === correct || answer === wrong);
+}
+
+/** How many written answers a type change removed, default labels aside. */
+export function countDroppedAnswers(
+  before: QuestionFormData,
+  after: QuestionFormData,
+) {
+  const kept = new Set(after.answers.map((answer) => answer.id));
+  const defaultLabels = new Set<string>(
+    before.type === "true_false" ? TRUE_FALSE_LABELS : [],
+  );
+  return before.answers.filter(
+    (answer) =>
+      !kept.has(answer.id) &&
+      !defaultLabels.has(answer.text.trim()) &&
+      (answer.text.trim() !== "" || hasImage(answer)),
+  ).length;
+}
+
 /**
  * Sets the question type and fits the answers to it. Between the choice types
  * the answers are left as they are: a single-choice question with several
- * correct ones shows as a conflict until it is fixed. True/false keeps the
- * first two answers as its labels, or starts with the default ones when they
- * are empty; leaving it drops the default labels, which mean nothing
- * elsewhere. An open question accepts every answer and drops their images.
+ * correct ones shows as a conflict until it is fixed. True/false keeps two
+ * answers as its labels, the correct one among them, or starts with the
+ * default ones when they are empty; leaving it drops the default labels,
+ * which mean nothing elsewhere. An open question keeps the correct answers,
+ * without images, since all it holds is accepted; when none was marked yet, it
+ * keeps them all.
  */
 export function withQuestionType(
   question: QuestionFormData,
@@ -289,7 +317,7 @@ export function withQuestionType(
     type,
   };
   if (type === "true_false") {
-    const kept = question.answers.slice(0, 2);
+    const kept = twoAnswers(question.answers);
     const labels = createTrueFalseAnswers();
     const answers =
       kept.length === 2 && kept.some((answer) => answer.text.trim() !== "")
@@ -317,10 +345,12 @@ export function withQuestionType(
         )
       : question.answers;
   if (type === "open") {
+    const marked = kept.filter((answer) => answer.is_correct);
+    const accepted = marked.length === 0 ? kept : marked;
     return {
       ...changed,
       answers: renumberAnswers(
-        kept.length === 0 ? [createAnswer(1)] : kept,
+        accepted.length === 0 ? [createAnswer(1)] : accepted,
       ).map((answer) => ({
         ...answer,
         is_correct: true,

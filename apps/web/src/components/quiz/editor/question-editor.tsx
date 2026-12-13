@@ -53,14 +53,18 @@ import {
 import { useQuestionHistory } from "./question-history";
 import {
   canMutate,
+  countDroppedAnswers,
   createAnswer,
   fitAnswerToType,
   hasImage,
   picksOneAnswer,
+  rememberQuestionTypes,
+  restoreQuestionTypes,
   updateQuestion,
   withQuestionType,
 } from "./quiz-editor-form";
 import type { QuizEditorForm } from "./quiz-editor-form";
+import { plural } from "./version-history";
 import { imageUpdates, useEditorImage } from "./use-editor-image";
 
 /**
@@ -149,8 +153,39 @@ export function QuestionEditor({
   };
 
   function setType(type: QuestionType) {
+    const find = () =>
+      form.getFieldValue("questions").find((item) => item.id === questionId);
+    const before = find();
     updateQuestion(form, questionId, (latest) =>
       withQuestionType(latest, type),
+    );
+    const after = find();
+    if (before === undefined || after === undefined) {
+      return;
+    }
+    const dropped = countDroppedAnswers(before, after);
+    if (dropped === 0) {
+      return;
+    }
+    const previous = rememberQuestionTypes([before]);
+    toast(
+      `Zmiana typu usunęła ${String(dropped)} ${plural(dropped, "odpowiedź", "odpowiedzi", "odpowiedzi")}`,
+      {
+        duration: 10_000,
+        action: {
+          label: "Cofnij",
+          onClick: () => {
+            if (!canMutate(form)) {
+              return;
+            }
+            updateQuestion(
+              form,
+              questionId,
+              (current) => restoreQuestionTypes([current], previous)[0],
+            );
+          },
+        },
+      },
     );
   }
 
@@ -683,7 +718,7 @@ export function QuestionEditor({
                 {trueFalse
                   ? "Pierwsza odpowiedź oznacza prawdę, druga fałsz."
                   : question.open_matching === "similar"
-                    ? "Zaliczane są też odpowiedzi z drobnymi literówkami."
+                    ? "Zaliczane są też odpowiedzi z drobnymi literówkami, więc podobne słowa, np. hipotermia i hipertermia, też przejdą. Liczby i znaki muszą się zgadzać."
                     : "Zaliczana jest tylko dokładna odpowiedź."}
               </p>
             ) : null}
