@@ -4,7 +4,7 @@ import { getQuestionAnsweredCount } from "@testownik/core/quiz/session";
 import type { AnswerRecord, Question } from "@testownik/core/quiz/types";
 import { CheckIcon, ChevronDownIcon, SparklesIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { PointerEvent as ReactPointerEvent } from "react";
+import type { PointerEvent as ReactPointerEvent, RefObject } from "react";
 
 import { AiExplanationCard } from "@/components/ai/ai-explain-card";
 import { ImageLoad } from "@/components/image-load";
@@ -55,12 +55,15 @@ export function FlashcardCard({
   question,
   answers,
   ai,
+  groupRef,
   onGrade,
 }: {
   question: Question;
   answers: AnswerRecord[];
   /** Offers an AI explanation on the back; null when AI is off. */
   ai: { defaultModel: string | null } | null;
+  /** The card itself, which can take the focus. */
+  groupRef?: RefObject<HTMLDivElement | null>;
   onGrade: (knew: boolean) => void;
 }) {
   const [flipped, setFlipped] = useState(false);
@@ -314,8 +317,16 @@ export function FlashcardCard({
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
-      // A held key must not grade card after card.
-      if (event.repeat || isInputElement(target) || isModalOpen()) {
+      // A held key must not grade card after card, and Alt with an arrow
+      // belongs to the browser's history.
+      if (
+        event.repeat ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        isInputElement(target) ||
+        isModalOpen()
+      ) {
         return;
       }
       const onButton = target.tagName.toLowerCase() === "button";
@@ -382,9 +393,11 @@ export function FlashcardCard({
       >
         <div className="perspective-distant">
           <div
+            ref={groupRef}
             role="group"
+            tabIndex={-1}
             aria-label={`Fiszka: pytanie ${String(question.order)}, ${flipped ? "odpowiedź" : "pytanie"}`}
-            className="grid cursor-grab transition-transform duration-500 transform-3d *:col-start-1 *:row-start-1 active:cursor-grabbing"
+            className="grid cursor-grab transition-transform duration-500 outline-none transform-3d *:col-start-1 *:row-start-1 active:cursor-grabbing"
             style={{ transform: flipped ? "rotateY(180deg)" : "rotateY(0deg)" }}
           >
             <section
@@ -555,6 +568,15 @@ export function FlashcardCard({
         </span>
       </div>
 
+      {/* Turning the card moves no focus, so the answer is announced. */}
+      <p role="status" className="sr-only">
+        {flipped
+          ? correct.length === 0
+            ? "To pytanie nie ma oznaczonej poprawnej odpowiedzi."
+            : `Odpowiedź: ${correct.map((answer) => answer.text || "zdjęcie").join("; ")}`
+          : ""}
+      </p>
+
       {ai !== null && showAiExplanation && flipped ? (
         <div className="mt-4">
           <AiExplanationCard
@@ -584,6 +606,19 @@ export function FlashcardCard({
           <XIcon />
           Nie umiem
           <Kbd className="hidden sm:inline-flex">1</Kbd>
+        </Button>
+        {/* A tap or Space flips the card; this is for screen readers, which
+            take both, and shows only once focused. */}
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          className="sr-only focus-visible:not-sr-only focus-visible:h-10 focus-visible:px-4"
+          disabled={leaving}
+          onClick={flip}
+          aria-keyshortcuts="Space"
+        >
+          {flipped ? "Pokaż pytanie" : "Pokaż odpowiedź"}
         </Button>
         <Button
           type="button"

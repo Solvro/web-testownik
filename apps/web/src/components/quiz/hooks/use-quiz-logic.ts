@@ -6,6 +6,7 @@ import {
 } from "@testownik/core/quiz/session";
 import type { AnswerRecord, Question } from "@testownik/core/quiz/types";
 import { useContext, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { AppContext } from "@/app-context";
 import { PermissionAction } from "@/lib/auth/permissions";
@@ -109,13 +110,22 @@ export function useQuizLogic({
 
   // Saves an answer in the background, after which the quiz lists, sorted by
   // last use, are out of date.
+  // A failed save is only reported, not repeated: the server may
+  // have stored the answer and would count it twice.
   const saveAnswer = (
     ...parameters: Parameters<ReturnType<typeof getQuizService>["recordAnswer"]>
   ) => {
-    void getQuizService()
+    getQuizService()
       .recordAnswer(...parameters)
       .then(() => {
         sessionActions.invalidateQuizLists();
+      })
+      .catch((error: unknown) => {
+        console.error("Failed to save an answer:", error);
+        toast.error("Nie udało się zapisać odpowiedzi.", {
+          id: "answer-not-saved",
+          description: "Może jej brakować w historii i statystykach.",
+        });
       });
   };
 
@@ -248,13 +258,17 @@ export function useQuizLogic({
   // A flashcard has no answer to check: the learner's own grade is recorded
   // and the next card follows at once. A grade for a card which is no
   // longer current, such as one finishing its swipe after a peer moved on,
-  // is dropped.
+  // is dropped. When a peer has already answered the question, its record
+  // stands and the card only makes room for the next one.
   const gradeSelf = (knew: boolean, questionId?: string) => {
     if (
       currentQuestionRef.current == null ||
-      questionChecked ||
       (questionId !== undefined && currentQuestionRef.current.id !== questionId)
     ) {
+      return;
+    }
+    if (questionChecked) {
+      advanceToNext();
       return;
     }
 

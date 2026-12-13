@@ -170,6 +170,7 @@ function QuizPageContent({ quizId }: { quizId: string }): React.JSX.Element {
     },
     questionChecked,
     isHistoryQuestion,
+    isTyping: currentQuestion?.type === "open" && !isHistoryQuestion,
     togglePreviousQuestion: () => {
       handleQuizActivity(togglePreviousQuestion);
     },
