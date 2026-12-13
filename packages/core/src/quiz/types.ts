@@ -60,11 +60,6 @@ export type OpenMatching = (typeof OPEN_MATCHINGS)[number];
 /** Default labels of the two answers of a new true/false question. */
 export const TRUE_FALSE_LABELS = ["Prawda", "Fałsz"] as const;
 
-/** How a quiz is studied: answered as a quiz, or flipped as flashcards. */
-export const STUDY_MODES = ["quiz", "flashcards"] as const;
-
-export type StudyMode = (typeof STUDY_MODES)[number];
-
 export interface Question {
   id: string;
   order: number;

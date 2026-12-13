@@ -9,6 +9,7 @@ import { validateLegacyQuiz } from "@/components/quiz/helpers/legacy-quiz-valida
 import { validateQuiz } from "@/components/quiz/helpers/quiz-validation";
 import {
   migrateLegacyQuiz,
+  normalizeAnswerOrder,
   normalizeQuestionTypeFields,
 } from "@/lib/migration";
 import { getImageService, getQuizService } from "@/services";
@@ -50,6 +51,20 @@ function txtQuestionTypeFields(answers: Answer[], isTrueFalse: boolean) {
     type: isTrueFalse ? ("true_false" as const) : inferChoiceType(answers),
     open_matching: "exact" as const,
   };
+}
+
+/** Whether the questions carry the older `question` field for their text. */
+function isLegacyFormat(data: unknown): boolean {
+  const questions = (data as { questions?: unknown } | null)?.questions;
+  return (
+    Array.isArray(questions) &&
+    questions.some(
+      (question: unknown) =>
+        typeof question === "object" &&
+        question !== null &&
+        "question" in question,
+    )
+  );
 }
 
 export type UploadType = "file" | "json" | "legacy";
@@ -859,19 +874,26 @@ export const useImportQuiz = () => {
         ...quizData,
         questions: quizData.questions.map((q, qIndex) => {
           const { image: qImage, multiple, shuffle_answers, ...qRest } = q;
+          const typeFields = normalizeQuestionTypeFields({
+            ...qRest,
+            multiple,
+          });
           return {
             ...qRest,
             image_url: q.image_url ?? qImage,
             order: q.order ?? qIndex + 1,
-            answers: q.answers.map((a, aIndex) => {
-              const { image: aImage, ...aRest } = a;
-              return {
-                ...aRest,
-                image_url: a.image_url ?? aImage,
-                order: a.order ?? aIndex + 1,
-              };
-            }),
-            ...normalizeQuestionTypeFields({ ...qRest, multiple }),
+            answers: normalizeAnswerOrder(
+              typeFields.type,
+              q.answers.map((a, aIndex) => {
+                const { image: aImage, ...aRest } = a;
+                return {
+                  ...aRest,
+                  image_url: a.image_url ?? aImage,
+                  order: a.order ?? aIndex + 1,
+                };
+              }),
+            ),
+            ...typeFields,
           };
         }),
       } as Quiz;
@@ -892,7 +914,10 @@ export const useImportQuiz = () => {
       return;
     }
 
-    setErrorAndNotify(`Nieprawidłowy format quizu. ${validationError}`);
+    // Each format reports against its own fields.
+    setErrorAndNotify(
+      `Nieprawidłowy format quizu. ${isLegacyFormat(data) ? legacyError : validationError}`,
+    );
   };
 
   const handleSkipImages = () => {

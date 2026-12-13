@@ -1,5 +1,7 @@
 import { isQuestionType } from "@testownik/core/quiz/question";
 
+import { correctAnswersError } from "./correct-answers";
+
 const ALLOWED_QUIZ_KEYS = [
   "id",
   "title",
@@ -204,6 +206,17 @@ export const validateQuiz = (input: unknown): string | null => {
           questionIndex + 1,
         )} musi mieć prawidłową kolejność (order).`;
       }
+    }
+
+    const correctError = correctAnswersError(
+      q.type,
+      (q.answers as Record<string, unknown>[]).map(
+        (answer) => answer.is_correct === true,
+      ),
+      questionIndex + 1,
+    );
+    if (correctError !== null) {
+      return correctError;
     }
   }
 

@@ -610,6 +610,7 @@ describe("TXT question type mapping", () => {
   test.each([
     ["X10", "single_choice"],
     ["X11", "multiple_choice"],
+    ["X00", "multiple_choice"],
     ["QQ10", "single_choice"],
     ["QQ11", "multiple_choice"],
   ])("infers the choice type for %s", (template, type) => {
@@ -630,6 +631,7 @@ describe("JSON legacy question type mapping", () => {
     [false, 2, "multiple_choice"],
     [undefined, 2, "multiple_choice"],
     [undefined, 1, "single_choice"],
+    [false, 0, "multiple_choice"],
   ])(
     "maps multiple=%s with %s correct answers to %s",
     (multiple, count, type) => {
@@ -708,6 +710,19 @@ describe.each([
       const emptyQuiz = quiz({ type: "open" });
       emptyQuiz.questions[0].answers = [];
       expect(validate(emptyQuiz)).toContain("przynajmniej jedną");
+    });
+    test.each([
+      ["true_false", [true, true], "nr 1 typu Prawda/Fałsz"],
+      ["true_false", [false, false], "nr 1 typu Prawda/Fałsz"],
+      ["open", [true, false], "pytania otwartego nr 1"],
+    ])("names the %s question marked %j", (type, correct, message) => {
+      const marked = quiz({ type });
+      const [answer] = marked.questions[0].answers;
+      marked.questions[0].answers = correct.map((isCorrect) => ({
+        ...answer,
+        [correctKey]: isCorrect,
+      }));
+      expect(validate(marked)).toContain(message);
     });
     test("rejects images on open answers", () => {
       expect(
@@ -790,6 +805,71 @@ test.each([true, false, "obsolete", null])(
     }
   },
 );
+
+test("JSON import gives true/false answers the orders 1 and 2", async () => {
+  let payload: { questions: { answers: unknown[] }[] } | undefined;
+  server.use(
+    http.post("*/quizzes/", async ({ request }) => {
+      payload = (await request.json()) as typeof payload;
+      return HttpResponse.json({ id: "imported", ...payload });
+    }),
+  );
+  const { result } = renderHook(() => useImportQuiz());
+  act(() => {
+    result.current.handleUploadTypeChange("json");
+  });
+  result.current.monacoEditorRef.current = {
+    getValue: () =>
+      JSON.stringify({
+        title: "Orders",
+        questions: [
+          {
+            text: "Question",
+            type: "true_false",
+            answers: [
+              { text: "Fałsz", is_correct: true, order: 1 },
+              { text: "Prawda", is_correct: false, order: 0 },
+            ],
+          },
+        ],
+      }),
+  };
+  await act(async () => {
+    await result.current.handleImport();
+  });
+  expect(result.current.error).toBeNull();
+  expect(payload?.questions[0].answers).toMatchObject([
+    { text: "Prawda", is_correct: false, order: 1 },
+    { text: "Fałsz", is_correct: true, order: 2 },
+  ]);
+});
+
+test("a rejected legacy file is described by its own format", async () => {
+  const { result } = renderHook(() => useImportQuiz());
+  act(() => {
+    result.current.handleUploadTypeChange("json");
+  });
+  result.current.monacoEditorRef.current = {
+    getValue: () =>
+      JSON.stringify({
+        title: "Legacy quiz",
+        questions: [
+          {
+            question: "Question",
+            type: "true_false",
+            answers: [
+              { answer: "Prawda", correct: true },
+              { answer: "Fałsz", correct: true },
+            ],
+          },
+        ],
+      }),
+  };
+  await act(async () => {
+    await result.current.handleImport();
+  });
+  expect(result.current.error).toContain("dokładnie jedną poprawną odpowiedź");
+});
 
 test("legacy JSON import strips the obsolete shuffle setting", async () => {
   let payload: { questions: Record<string, unknown>[] } | undefined;

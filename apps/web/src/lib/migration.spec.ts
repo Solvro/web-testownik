@@ -259,6 +259,16 @@ describe("normalizeQuestionTypeFields", () => {
     ).toEqual({ type: "open", open_matching: "similar" });
   });
 
+  it.each([
+    [[], "multiple_choice"],
+    [one, "single_choice"],
+    [two, "multiple_choice"],
+  ])("fits explicit single choice to %j", (answers, type) => {
+    expect(
+      normalizeQuestionTypeFields({ type: "single_choice", answers }).type,
+    ).toBe(type);
+  });
+
   it("maps the legacy multiple flag to multiple choice", () => {
     expect(
       normalizeQuestionTypeFields({ multiple: true, answers: one }).type,

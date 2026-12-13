@@ -1,5 +1,7 @@
 import { isQuestionType } from "@testownik/core/quiz/question";
 
+import { correctAnswersError } from "./correct-answers";
+
 const ALLOWED_LEGACY_QUIZ_KEYS = [
   "id",
   "title",
@@ -153,6 +155,17 @@ export const validateLegacyQuiz = (input: unknown): string | null => {
           questionIndex + 1,
         )} ma nieprawidłowe pole "correct" – oczekiwano wartości logicznej (true/false).`;
       }
+    }
+
+    const correctError = correctAnswersError(
+      q.type,
+      (q.answers as Record<string, unknown>[]).map(
+        (answer) => answer.correct === true,
+      ),
+      questionIndex + 1,
+    );
+    if (correctError !== null) {
+      return correctError;
     }
   }
 

@@ -195,15 +195,18 @@ function toQuestionDraft(
     is_correct: answer.is_correct ?? false,
   }));
 
+  // Without a correct answer the draft is unfinished, which single choice shows.
+  const inferredType = answers.some((answer) => answer.is_correct)
+    ? inferChoiceType(answers)
+    : "single_choice";
+
   return {
     id: questionId,
     order: 1,
     text: question.text ?? "",
     explanation: question.explanation ?? "",
     ...DEFAULT_QUESTION_TYPE_FIELDS,
-    type: isQuestionType(question.type)
-      ? question.type
-      : inferChoiceType(answers),
+    type: isQuestionType(question.type) ? question.type : inferredType,
     open_matching:
       question.open_matching ?? DEFAULT_QUESTION_TYPE_FIELDS.open_matching,
     is_ai_generated: true,
