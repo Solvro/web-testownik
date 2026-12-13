@@ -7,16 +7,16 @@ export const DEFAULT_QUESTION_TYPE_FIELDS = {
 } as const satisfies Pick<Question, "type" | "open_matching">;
 
 /**
- * The choice type implied by the correct answers: multiple choice when more
- * than one is correct. For content without an explicit type, such as legacy
- * files and AI output.
+ * The choice type implied by the correct answers: single choice when exactly
+ * one is correct, which the API requires of it, otherwise multiple choice. For
+ * content without an explicit type, such as legacy files and AI output.
  */
 export function inferChoiceType(
   answers: { is_correct: boolean }[],
 ): QuestionType {
-  return answers.filter((answer) => answer.is_correct).length > 1
-    ? "multiple_choice"
-    : "single_choice";
+  return answers.filter((answer) => answer.is_correct).length === 1
+    ? "single_choice"
+    : "multiple_choice";
 }
 
 /**

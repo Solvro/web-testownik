@@ -8,6 +8,11 @@ interface Options {
   isHistoryQuestion: boolean;
   questionChecked: boolean;
   togglePreviousQuestion: () => void;
+  /**
+   * The question is answered by typing. Until it is checked, letters and
+   * Backspace belong to the answer, also when its field has lost the focus.
+   */
+  isTyping?: boolean;
 }
 
 export function useKeyShortcuts({
@@ -16,11 +21,18 @@ export function useKeyShortcuts({
   isHistoryQuestion,
   questionChecked,
   togglePreviousQuestion,
+  isTyping = false,
 }: Options) {
   useEffect(() => {
     const handleKeyPress = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
-      if (isInputElement(target)) {
+      if (
+        isInputElement(target) ||
+        event.repeat ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey
+      ) {
         return;
       }
 
@@ -28,8 +40,17 @@ export function useKeyShortcuts({
       const isHandledKey =
         key === "enter" || key === "s" || key === "a" || key === "backspace";
 
-      if (!isHandledKey || isModalOpen()) {
+      if (
+        !isHandledKey ||
+        (isTyping && !questionChecked && key !== "enter") ||
+        isModalOpen()
+      ) {
         return;
+      }
+      // The next question may focus its answer field at once, and the letter
+      // would then be typed into it.
+      if (key !== "enter") {
+        event.preventDefault();
       }
 
       const tagName = target.tagName.toLowerCase();
@@ -77,5 +98,6 @@ export function useKeyShortcuts({
     isHistoryQuestion,
     togglePreviousQuestion,
     questionChecked,
+    isTyping,
   ]);
 }

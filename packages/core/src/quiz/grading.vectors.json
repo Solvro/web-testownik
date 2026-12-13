@@ -1,0 +1,350 @@
+[
+  {
+    "mode": "exact",
+    "expected": "Warszawa",
+    "typed": "  warszawa ",
+    "match": true
+  },
+  {
+    "mode": "exact",
+    "expected": "Warszawa",
+    "typed": "Warszwa",
+    "match": false
+  },
+  {
+    "mode": "exact",
+    "expected": "Prawda",
+    "typed": "prawda",
+    "match": true
+  },
+  {
+    "mode": "exact",
+    "expected": "a b  c",
+    "typed": "a  b c",
+    "match": true
+  },
+  {
+    "mode": "exact",
+    "expected": "2,5",
+    "typed": "2.5",
+    "match": false
+  },
+  {
+    "mode": "exact",
+    "expected": "Łódź",
+    "typed": "łódź",
+    "match": true
+  },
+  {
+    "mode": "exact",
+    "expected": "Łódź",
+    "typed": "lodz",
+    "match": false
+  },
+  {
+    "mode": "exact",
+    "expected": "",
+    "typed": "",
+    "match": true
+  },
+  {
+    "mode": "exact",
+    "expected": "abc",
+    "typed": "",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "Warszawa",
+    "typed": "Warszwa",
+    "match": true
+  },
+  {
+    "mode": "similar",
+    "expected": "Warszawa",
+    "typed": "Wrszwa",
+    "match": true
+  },
+  {
+    "mode": "similar",
+    "expected": "Warszawa",
+    "typed": "Krakow",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "łódź",
+    "typed": "lodz",
+    "match": true
+  },
+  {
+    "mode": "similar",
+    "expected": "Łódź",
+    "typed": "Lodz",
+    "match": true
+  },
+  {
+    "mode": "similar",
+    "expected": "kot",
+    "typed": "kod",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "kot",
+    "typed": "kot",
+    "match": true
+  },
+  {
+    "mode": "similar",
+    "expected": "kot",
+    "typed": "KOT.",
+    "match": true
+  },
+  {
+    "mode": "similar",
+    "expected": "e-mail",
+    "typed": "email",
+    "match": true
+  },
+  {
+    "mode": "similar",
+    "expected": "fotosynteza",
+    "typed": "fotosytneza",
+    "match": true
+  },
+  {
+    "mode": "similar",
+    "expected": "fotosynteza",
+    "typed": "fotsyntza",
+    "match": true
+  },
+  {
+    "mode": "similar",
+    "expected": "fotosynteza",
+    "typed": "fotsntza",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "Zjednoczone Królestwo Wielkiej Brytanii",
+    "typed": "zjednoczone krolestwo wielkiej brytani",
+    "match": true
+  },
+  {
+    "mode": "similar",
+    "expected": "2,5",
+    "typed": "25",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "",
+    "typed": "abc",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "abc",
+    "typed": "",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "Mitochondrium",
+    "typed": "mitohondrium",
+    "match": true
+  },
+  {
+    "mode": "similar",
+    "expected": "DNA",
+    "typed": "RNA",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "żółw",
+    "typed": "zolw",
+    "match": true
+  },
+  {
+    "mode": "similar",
+    "expected": "Jan Kochanowski",
+    "typed": "Jan  Kochanowski",
+    "match": true
+  },
+  {
+    "mode": "similar",
+    "expected": "Jan Kochanowski",
+    "typed": "Kochanowski",
+    "match": false
+  },
+  {
+    "mode": "exact",
+    "expected": "Warszawa",
+    "typed": "﻿Warszawa",
+    "match": true
+  },
+  {
+    "mode": "similar",
+    "expected": "𐐨𐐩b",
+    "typed": "𐐨𐐩a",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "abcdefgh",
+    "typed": "abcdefghijk",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "2,5",
+    "typed": "2.5",
+    "match": true
+  },
+  {
+    "mode": "similar",
+    "expected": "1945",
+    "typed": "1946",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "1000",
+    "typed": "100",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "1 września 1939",
+    "typed": "1 wrzesna 1939",
+    "match": true
+  },
+  {
+    "mode": "similar",
+    "expected": "1 września 1939",
+    "typed": "2 września 1939",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "10 000 zł",
+    "typed": "10000 zl",
+    "match": true
+  },
+  {
+    "mode": "similar",
+    "expected": "1, 2, 3",
+    "typed": "1,2,3",
+    "match": true
+  },
+  {
+    "mode": "similar",
+    "expected": "12:30",
+    "typed": "12:40",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "-5",
+    "typed": "5",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "-5",
+    "typed": "−5",
+    "match": true
+  },
+  {
+    "mode": "similar",
+    "expected": "x",
+    "typed": "-x",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "COVID-19",
+    "typed": "covid 19",
+    "match": true
+  },
+  {
+    "mode": "similar",
+    "expected": "C++",
+    "typed": "C#",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "x>5",
+    "typed": "x<5",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "≠",
+    "typed": "=",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "50%",
+    "typed": "50",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "10²",
+    "typed": "102",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "m²",
+    "typed": "m2",
+    "match": true
+  },
+  {
+    "mode": "similar",
+    "expected": "10⁻³",
+    "typed": "10^3",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "H₂SO₄",
+    "typed": "h2so4",
+    "match": true
+  },
+  {
+    "mode": "similar",
+    "expected": "H2SO4",
+    "typed": "H2SO3",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "+",
+    "typed": "-",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "+",
+    "typed": " ",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "?",
+    "typed": "!",
+    "match": false
+  },
+  {
+    "mode": "similar",
+    "expected": "?",
+    "typed": "?",
+    "match": true
+  }
+]

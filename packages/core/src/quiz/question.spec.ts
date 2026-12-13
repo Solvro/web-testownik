@@ -6,7 +6,8 @@ const one = [{ is_correct: true }, { is_correct: false }];
 const two = [{ is_correct: true }, { is_correct: true }];
 
 describe("inferChoiceType", () => {
-  it("is multiple choice only for several correct answers", () => {
+  it("is single choice only for exactly one correct answer", () => {
+    expect(inferChoiceType([{ is_correct: false }])).toBe("multiple_choice");
     expect(inferChoiceType(one)).toBe("single_choice");
     expect(inferChoiceType(two)).toBe("multiple_choice");
   });

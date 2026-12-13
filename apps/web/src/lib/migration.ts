@@ -9,9 +9,9 @@ import { AccessLevel } from "@testownik/core/quiz/types";
 import type { LegacyQuiz } from "@/types/quiz-legacy";
 
 /**
- * Normalize type fields from current JSON or legacy exports/local storage: an
- * explicit `type` wins, then the legacy `multiple` flag, then the correct
- * answers decide.
+ * Normalize type fields from current JSON or legacy exports/local storage.
+ * Single choice without exactly one correct answer, which older quizzes hold
+ * and the API rejects, becomes multiple choice.
  */
 export function normalizeQuestionTypeFields(question: {
   type?: unknown;
@@ -19,18 +19,29 @@ export function normalizeQuestionTypeFields(question: {
   multiple?: unknown;
   answers: { is_correct: boolean }[];
 }): Pick<Question, "type" | "open_matching"> {
-  const type = isQuestionType(question.type)
-    ? question.type
-    : typeof question.multiple === "boolean"
-      ? question.multiple
+  const type =
+    isQuestionType(question.type) && question.type !== "single_choice"
+      ? question.type
+      : question.type !== "single_choice" && question.multiple === true
         ? "multiple_choice"
-        : "single_choice"
-      : inferChoiceType(question.answers);
+        : inferChoiceType(question.answers);
   return {
     ...DEFAULT_QUESTION_TYPE_FIELDS,
     type,
     open_matching: question.open_matching === "similar" ? "similar" : "exact",
   };
+}
+
+/** True/false answers take the orders 1 and 2, the only ones the API accepts. */
+export function normalizeAnswerOrder<T extends { order: number }>(
+  type: Question["type"],
+  answers: T[],
+): T[] {
+  return type === "true_false"
+    ? answers
+        .toSorted((a, b) => a.order - b.order)
+        .map((answer, index) => ({ ...answer, order: index + 1 }))
+    : answers;
 }
 
 /**

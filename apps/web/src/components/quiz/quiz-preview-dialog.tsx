@@ -1,11 +1,12 @@
 import type { Quiz } from "@testownik/core/quiz/types";
-import { CheckIcon, XIcon } from "lucide-react";
+import { CheckIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
 import { ImageLoad } from "@/components/image-load";
 import { MarkdownRenderer } from "@/components/markdown-renderer";
 import { ShareQuizDialog } from "@/components/quiz/share-quiz-dialog/share-quiz-dialog";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -23,6 +24,8 @@ interface QuizPreviewDialogProps {
   onOpenChange: (open: boolean) => void;
   quiz: Quiz | null;
   type: "created" | "imported"; // To distinguish between created and imported quizzes
+  /** What the user should know about the result, such as skipped questions. */
+  notice?: string | null;
 }
 
 export function QuizPreviewDialog({
@@ -30,6 +33,7 @@ export function QuizPreviewDialog({
   onOpenChange,
   quiz,
   type,
+  notice = null,
 }: QuizPreviewDialogProps) {
   const [showShareDialog, setShowShareDialog] = useState(false);
 
@@ -67,6 +71,14 @@ export function QuizPreviewDialog({
               )}
             </DialogDescription>
           </DialogHeader>
+          {notice === null ? null : (
+            <Alert>
+              <TriangleAlertIcon />
+              <AlertDescription className="wrap-anywhere">
+                {notice}
+              </AlertDescription>
+            </Alert>
+          )}
           <div className="space-y-2">
             <h5 className="text-muted-foreground text-sm font-semibold tracking-wide uppercase">
               Pytania{" "}
