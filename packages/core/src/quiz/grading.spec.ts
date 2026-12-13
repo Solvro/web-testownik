@@ -4,7 +4,7 @@ import {
   editDistance,
   gradeResponse,
   matchesOpenAnswer,
-  simplifyAnswerText,
+  splitAnswerText,
   typoAllowance,
 } from "./grading";
 import type { GradableQuestion } from "./grading";
@@ -78,12 +78,21 @@ describe("typoAllowance", () => {
   });
 });
 
-describe("simplifyAnswerText", () => {
-  it("drops diacritics, punctuation and symbols", () => {
-    expect(simplifyAnswerText("  Zażółć, gęślą — jaźń! ")).toBe(
-      "zazolc gesla jazn",
-    );
-    expect(simplifyAnswerText("H₂O")).toBe("h2o");
+describe("splitAnswerText", () => {
+  it("drops diacritics and punctuation from the words", () => {
+    expect(splitAnswerText("  Zażółć, gęślą — jaźń! ")).toEqual({
+      words: ["zazolc gesla jazn"],
+      marks: [],
+    });
+  });
+
+  it("keeps numbers, signs and operators apart from the words", () => {
+    expect(splitAnswerText("H₂O")).toEqual({ words: ["h", "o"], marks: ["2"] });
+    expect(splitAnswerText("x = -2,5")).toEqual({
+      words: ["x", "", "", ""],
+      marks: ["=", "-", "2.5"],
+    });
+    expect(splitAnswerText("12.05.1935").marks).toEqual(["12", "05", "1935"]);
   });
 });
 

@@ -1,5 +1,5 @@
 import { DotLottieReact } from "@lottiefiles/dotlottie-react";
-import { gradeResponse } from "@testownik/core/quiz/grading";
+import { gradeResponse, typedResponse } from "@testownik/core/quiz/grading";
 import { getQuestionAnsweredCount } from "@testownik/core/quiz/session";
 import type { AnswerRecord, Question } from "@testownik/core/quiz/types";
 import { RotateCcwIcon, SparklesIcon, Undo2 } from "lucide-react";
@@ -295,7 +295,7 @@ export function QuestionCard({
         {open ? (
           <OpenAnswer
             question={question}
-            response={selectedAnswers[0] ?? ""}
+            response={typedResponse(selectedAnswers)}
             checked={questionChecked}
             graded={wasCorrect}
             onChange={(response) => {
@@ -312,7 +312,7 @@ export function QuestionCard({
             answerHints={answerHints}
           />
         )}
-        <div className="mt-4 min-h-5 text-sm">
+        <div className="mt-4 min-h-5 text-sm" role="status">
           {status === null ? null : (
             <p
               className={

@@ -1,3 +1,4 @@
+import { gradeResponse, typedResponse } from "@testownik/core/quiz/grading";
 import type { AnswerRecord, Quiz } from "@testownik/core/quiz/types";
 import React from "react";
 
@@ -60,6 +61,7 @@ export function QuizHistoryDialog({
                   if (question == null) {
                     return null;
                   }
+                  const typed = typedResponse(answer.selected_answers);
 
                   return (
                     <AccordionItem
@@ -100,13 +102,12 @@ export function QuizHistoryDialog({
                         />
                         {answer.selected_answers.length === 0 ? (
                           <p className="text-muted-foreground mb-2 text-sm italic">
-                            {answer.was_correct
+                            {answer.was_correct && !gradeResponse(question, [])
                               ? "Fiszka oceniona jako znana"
                               : "Bez odpowiedzi"}
                           </p>
                         ) : null}
-                        {question.type === "open" &&
-                        answer.selected_answers.length > 0 ? (
+                        {question.type === "open" && typed !== "" ? (
                           <p
                             className={cn(
                               "mb-2 text-sm",
@@ -115,7 +116,7 @@ export function QuizHistoryDialog({
                                 : "text-red-600 dark:text-red-400",
                             )}
                           >
-                            Wpisano: {answer.selected_answers[0]}
+                            Wpisano: {typed}
                           </p>
                         ) : null}
                         {question.answers.map((ans) => {

@@ -19,18 +19,114 @@ export function normalizeAnswerText(text: string) {
   return text.normalize("NFC").replaceAll(/\s+/g, " ").trim().toLowerCase();
 }
 
+/** An answer as the similar comparison sees it; see `splitAnswerText`. */
+export interface SplitAnswer {
+  /** The words around the marks, always one more than there are marks. */
+  words: string[];
+  /** The numbers, signs and operators, in order. */
+  marks: string[];
+}
+
+const DIGIT = /^[0-9]$/;
+const LETTER = /^\p{L}$/u;
+const WORD = /^[\p{L}\p{N}]$/u;
+const OPERATOR = /^(?:[\p{Sm}*/#%\u2030]|\u0338)$/u;
+
 /**
- * The text as the similar comparison sees it: without diacritics, punctuation
- * and symbols, so that `Łódź` and `lodz` are the same.
+ * Splits an answer into words, where typos are forgiven, and marks, which must
+ * be the same: `Łódź` and `lodz` are equal words, but 1945 is never 1946, -5
+ * never 5 and `C++` never `C#`.
+ *
+ * Words lose their diacritics and the punctuation which carries no meaning.
+ * A comma and a dot both separate decimals; numbers with several of them, such
+ * as a date or a list, are taken apart. Spaces between thousands are dropped.
+ * A minus is a sign only in front of a number, a lone letter, a bracket, a
+ * root or infinity, so the hyphen of `e-mail` is not one.
  */
-export function simplifyAnswerText(text: string) {
-  return normalizeAnswerText(text)
-    .replaceAll("ł", "l")
-    .normalize("NFKD")
-    .replaceAll(/\p{M}/gu, "")
-    .replaceAll(/[^\p{L}\p{N} ]/gu, "")
-    .replaceAll(/\s+/g, " ")
-    .trim();
+export function splitAnswerText(text: string): SplitAnswer {
+  // Single characters are compared, so code points are what is needed.
+  const characters = [
+    // eslint-disable-next-line @typescript-eslint/no-misused-spread
+    ...normalizeAnswerText(text)
+      .replaceAll("ł", "l")
+      // An exponent is a number of its own: 10² is not 102.
+      .replaceAll(/[\u00B2\u00B3\u00B9\u2070-\u207E]+/g, "^$&")
+      .normalize("NFKD")
+      .replaceAll(/[\u2010-\u2015\u2212]/g, "-")
+      .replaceAll(/[\u00B7\u00D7\u2219\u22C5]/g, "*")
+      .replaceAll(/[\u00F7\u2044\u2215]/g, "/")
+      // The stroke of ≠ is a combining mark too, but it changes the meaning.
+      .replaceAll(/(?!\u0338)\p{M}/gu, ""),
+  ];
+  const at = (index: number) => characters[index] ?? "";
+  const digitsFrom = (index: number) => {
+    let end = index;
+    while (DIGIT.test(at(end))) {
+      end++;
+    }
+    return end;
+  };
+
+  const words: string[] = [];
+  const marks: string[] = [];
+  let word = "";
+  const addMark = (mark: string) => {
+    words.push(word);
+    word = "";
+    marks.push(mark);
+  };
+
+  let index = 0;
+  while (index < characters.length) {
+    const character = at(index);
+    if (DIGIT.test(character)) {
+      let end = digitsFrom(index);
+      let digits = characters.slice(index, end).join("");
+      if (digits.length <= 3) {
+        while (at(end) === " " && digitsFrom(end + 1) === end + 4) {
+          digits += characters.slice(end + 1, end + 4).join("");
+          end += 4;
+        }
+      }
+      const parts = [digits];
+      while (
+        (at(end) === "." || at(end) === ",") &&
+        digitsFrom(end + 1) > end + 1
+      ) {
+        const next = digitsFrom(end + 1);
+        parts.push(characters.slice(end + 1, next).join(""));
+        end = next;
+      }
+      for (const part of parts.length === 2 ? [parts.join(".")] : parts) {
+        addMark(part);
+      }
+      index = end;
+      continue;
+    }
+    if (character === "-") {
+      const next = at(index + 1);
+      const signs =
+        DIGIT.test(next) ||
+        next === "(" ||
+        next === "√" ||
+        next === "∞" ||
+        (LETTER.test(next) && !LETTER.test(at(index + 2)));
+      if (signs && !WORD.test(at(index - 1)) && at(index - 1) !== ")") {
+        addMark("-");
+      }
+    } else if (OPERATOR.test(character)) {
+      addMark(character);
+    } else if (character === " " || WORD.test(character)) {
+      word += character;
+    }
+    index++;
+  }
+  words.push(word);
+
+  return {
+    words: words.map((part) => part.replaceAll(/\s+/g, " ").trim()),
+    marks,
+  };
 }
 
 /** How many typos the similar comparison forgives in an answer of `length`. */
@@ -90,33 +186,54 @@ export function editDistance(a: string, b: string) {
 /** Beyond this many code points the similar comparison only checks equality. */
 const LONG_ANSWER = 512;
 
+/** Whether `typed` is `expected`, give or take a few typos in its words. */
+function matchesSimilar(typed: SplitAnswer, expected: SplitAnswer) {
+  if (
+    typed.marks.length !== expected.marks.length ||
+    typed.marks.some((mark, index) => mark !== expected.marks[index])
+  ) {
+    return false;
+  }
+  const typedLength = codePoints(typed.words.join(""));
+  const expectedLength = codePoints(expected.words.join(""));
+  // Nothing to compare, as for an answer of punctuation alone.
+  if (expectedLength === 0 && expected.marks.length === 0) {
+    return false;
+  }
+  // Long texts are compared as they are: the distance is quadratic.
+  if (typedLength > LONG_ANSWER || expectedLength > LONG_ANSWER) {
+    return typed.words.every((word, index) => word === expected.words[index]);
+  }
+  let allowance = typoAllowance(expectedLength);
+  if (Math.abs(typedLength - expectedLength) > allowance) {
+    return false;
+  }
+  for (const [index, word] of typed.words.entries()) {
+    allowance -= editDistance(word, expected.words[index]);
+    if (allowance < 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Whether `typed` matches one of the `accepted` answers under `matching`. */
 export function matchesOpenAnswer(
   typed: string,
   accepted: string[],
   matching: OpenMatching,
 ) {
-  if (matching === "exact") {
-    const normalized = normalizeAnswerText(typed);
-    return accepted.some(
-      (answer) => normalizeAnswerText(answer) === normalized,
-    );
+  const normalized = normalizeAnswerText(typed);
+  if (accepted.some((answer) => normalizeAnswerText(answer) === normalized)) {
+    return true;
   }
-  const simplified = simplifyAnswerText(typed);
-  const typedLength = codePoints(simplified);
-  return accepted.some((answer) => {
-    const expected = simplifyAnswerText(answer);
-    const expectedLength = codePoints(expected);
-    // Long texts are compared as they are: the distance is quadratic.
-    if (typedLength > LONG_ANSWER || expectedLength > LONG_ANSWER) {
-      return simplified === expected;
-    }
-    const allowance = typoAllowance(expectedLength);
-    return (
-      Math.abs(typedLength - expectedLength) <= allowance &&
-      editDistance(simplified, expected) <= allowance
-    );
-  });
+  if (matching === "exact") {
+    return false;
+  }
+  const split = splitAnswerText(typed);
+  return accepted.some((answer) =>
+    matchesSimilar(split, splitAnswerText(answer)),
+  );
 }
 
 /** The length in code points, like the backend's Python strings. */
@@ -133,6 +250,17 @@ export function correctAnswerIds(question: GradableQuestion) {
   return question.answers
     .filter((answer) => answer.is_correct)
     .map((answer) => answer.id);
+}
+
+const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+
+/**
+ * The text typed into an open question, or "" when there is none. A response
+ * from before the question became open holds answer IDs, which are not text.
+ */
+export function typedResponse(response: string[]) {
+  const typed = response.at(0) ?? "";
+  return UUID.test(typed) ? "" : typed;
 }
 
 /** The accepted answers of an open question. */
