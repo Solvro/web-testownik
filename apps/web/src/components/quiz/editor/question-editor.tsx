@@ -64,8 +64,8 @@ import {
   withQuestionType,
 } from "./quiz-editor-form";
 import type { QuizEditorForm } from "./quiz-editor-form";
-import { plural } from "./version-history";
 import { imageUpdates, useEditorImage } from "./use-editor-image";
+import { plural } from "./version-history";
 
 /**
  * A borderless field which shows its edges on hover and while its text field
