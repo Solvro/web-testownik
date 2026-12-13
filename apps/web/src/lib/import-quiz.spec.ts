@@ -13,6 +13,7 @@ import { server } from "@/test-utils/mocks/server";
 
 import {
   countDataUrlImages,
+  describeSkippedFiles,
   extractImagesToUpload,
   parseQuestion,
   uploadDataUrlImages,
@@ -608,7 +609,7 @@ describe("TXT question type mapping", () => {
   );
 
   test.each([
-    ["X10", "single_choice"],
+    ["X10", "multiple_choice"],
     ["X11", "multiple_choice"],
     ["X00", "multiple_choice"],
     ["QQ10", "single_choice"],
@@ -621,6 +622,22 @@ describe("TXT question type mapping", () => {
       type,
       open_matching: "exact",
     });
+  });
+});
+
+describe("describeSkippedFiles", () => {
+  test("says nothing when every file was read", () => {
+    expect(describeSkippedFiles([])).toBeNull();
+  });
+
+  test("names the first files and counts the rest", () => {
+    const skipped = Array.from({ length: 7 }, (_, index) => ({
+      name: `${String(index + 1)}.txt`,
+      hasGaps: false,
+    }));
+    expect(describeSkippedFiles(skipped)).toBe(
+      "Pominięto 7 plików: 1.txt, 2.txt, 3.txt, 4.txt, 5.txt i jeszcze 2.",
+    );
   });
 });
 

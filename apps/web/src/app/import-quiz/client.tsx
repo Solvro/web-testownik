@@ -109,6 +109,7 @@ function ImportQuizPageContent(): React.JSX.Element {
     quizTitle,
     quizDescription,
     quiz,
+    skippedNotice,
     monacoEditorRef,
     legacyContent,
 
@@ -504,6 +505,7 @@ function ImportQuizPageContent(): React.JSX.Element {
         }}
         quiz={quiz}
         type="imported"
+        notice={skippedNotice}
       />
       {uploadType === "json" || uploadType === "file" ? (
         <Dialog>
