@@ -75,15 +75,6 @@ function isRedirect(value: unknown): value is { redirect_url: string } {
   );
 }
 
-function isError(value: unknown): value is { error: string } {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    "error" in value &&
-    typeof (value as { error?: unknown }).error === "string"
-  );
-}
-
 function redirectTo(url: string | null) {
   if (url === null) {
     return;
@@ -102,17 +93,10 @@ export function OAuthAuthorizeClient({
   const [uncheckedScopes, setUncheckedScopes] = useState<string[]>([]);
   const authorizationQuery = useQuery({
     queryKey: ["oauth-authorization", authorizationParameters],
-    queryFn: async () => {
-      const details = await oauthAuthorizationService.getAuthorizationDetails(
+    queryFn: async () =>
+      oauthAuthorizationService.getAuthorizationDetails(
         authorizationParameters,
-      );
-
-      if (isError(details)) {
-        throw new Error(details.error);
-      }
-
-      return details;
-    },
+      ),
     retry: false,
     refetchOnWindowFocus: false,
   });

@@ -1,7 +1,8 @@
+import { ApiError } from "@/lib/api-error";
 import { isTokenExpired } from "@/lib/auth/jwt-utils";
 import { AUTH_COOKIE_NAMES, deleteCookie, getCookie } from "@/lib/cookies";
 
-import type { ApiError, ApiResponse } from "./types";
+import type { ApiResponse } from "./types";
 
 // Abort refresh attempts if they exceed this duration
 const REFRESH_TOKEN_TIMEOUT_MS = 10_000; // 10s
@@ -28,22 +29,6 @@ export class BaseApiService {
       data,
       status: response.status,
       message: response.statusText,
-    };
-  }
-
-  /**
-   * Handle API errors and convert to ApiError
-   */
-  protected handleError(_error: unknown): ApiError {
-    if (_error instanceof Error) {
-      return {
-        message: _error.message,
-        code: "REQUEST_FAILED",
-      };
-    }
-    return {
-      message: "An error occurred",
-      code: "UNKNOWN_ERROR",
     };
   }
 
@@ -157,76 +142,33 @@ export class BaseApiService {
       },
     };
 
-    try {
-      let response = await fetch(fullURL, requestOptions);
+    let response = await fetch(fullURL, requestOptions);
+    await this.checkMaintenance(response);
 
-      await this.checkMaintenance(response);
-
-      if (response.status === 401) {
-        const refreshed = await this.queueTokenRefresh();
-        if (refreshed) {
-          headers = this.getAuthHeaders();
-          requestOptions.headers = {
-            ...(requestOptions.headers as Record<string, string>),
-            ...headers,
-          };
-          response = await fetch(fullURL, requestOptions);
-          await this.checkMaintenance(response);
-        }
+    if (response.status === 401) {
+      const refreshed = await this.queueTokenRefresh();
+      if (refreshed) {
+        headers = this.getAuthHeaders();
+        requestOptions.headers = {
+          ...(requestOptions.headers as Record<string, string>),
+          ...headers,
+        };
+        response = await fetch(fullURL, requestOptions);
+        await this.checkMaintenance(response);
       }
-
-      if (!response.ok) {
-        let errorDetail = "";
-        try {
-          const contentType = response.headers.get("content-type") ?? "";
-          if (contentType.includes("application/json")) {
-            const body = (await response.json()) as unknown;
-            if (body !== null && typeof body === "object") {
-              const maybeDetail = (body as { detail?: unknown }).detail;
-              const maybeMessage = (body as { message?: unknown }).message;
-              const fromArray =
-                Array.isArray(body) && body.length > 0
-                  ? (body[0] as unknown)
-                  : undefined;
-
-              const candidate = [maybeDetail, maybeMessage, fromArray].find(
-                (value) => typeof value === "string" && value.trim().length > 0,
-              ) as string | undefined;
-              errorDetail =
-                candidate === undefined
-                  ? JSON.stringify(body)
-                  : candidate.trim();
-            }
-          } else {
-            const rawText = await response.text();
-            const text = rawText.trim();
-            if (text.length > 0) {
-              errorDetail = text;
-            }
-          }
-        } catch {
-          // Ignore parsing errors and fall back to status text
-        }
-
-        const message =
-          errorDetail.length > 0
-            ? errorDetail
-            : response.statusText || "Request failed";
-        throw new Error(`${message} (${response.status.toString()})`);
-      }
-
-      if (response.status === 204) {
-        // No Content
-        return this.handleResponse(response, {} as T);
-      }
-
-      const data = (await response.json()) as T;
-      return this.handleResponse(response, data);
-    } catch (error) {
-      // Network failures can mean the user is offline; only HTTP 503 triggers maintenance.
-      const apiError = this.handleError(error);
-      throw new Error(apiError.message);
     }
+
+    if (!response.ok) {
+      throw await ApiError.fromResponse(response);
+    }
+
+    if (response.status === 204) {
+      // No Content
+      return this.handleResponse(response, {} as T);
+    }
+
+    const data = (await response.json()) as T;
+    return this.handleResponse(response, data);
   }
 
   private async queueTokenRefresh(): Promise<boolean> {
@@ -246,31 +188,11 @@ export class BaseApiService {
         );
         if (!response.ok) {
           if (response.status === 401) {
-            try {
-              const data = (await response.clone().json()) as {
-                code?: string;
-                ban_reason?: string | null;
-              };
-
-              if (data.code === "user_banned") {
-                this.clearAuthTokens();
-                if (typeof window !== "undefined") {
-                  const searchParameters = new URLSearchParams();
-                  searchParameters.set("error", "user_banned");
-                  if (
-                    data.ban_reason !== undefined &&
-                    data.ban_reason !== null
-                  ) {
-                    searchParameters.set("ban_reason", data.ban_reason);
-                  }
-                  window.location.href = `/?${searchParameters.toString()}`;
-                }
-                return false;
-              }
-            } catch (error) {
-              console.error(error);
-            }
+            const { banRedirect } = await ApiError.fromResponse(response);
             this.clearAuthTokens();
+            if (banRedirect !== null && typeof window !== "undefined") {
+              window.location.href = banRedirect;
+            }
           }
           return false;
         }

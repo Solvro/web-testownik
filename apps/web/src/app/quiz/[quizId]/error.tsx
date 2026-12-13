@@ -6,7 +6,6 @@ import {
   AlertCircleIcon,
   HomeIcon,
   LibraryIcon,
-  LockIcon,
   LogInIcon,
   RefreshCwIcon,
   RotateCcwIcon,
@@ -35,7 +34,10 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
+import { ApiError } from "@/lib/api-error";
 import { getQuizService } from "@/services";
+
+import { QuizAccessError } from "./quiz-access-error";
 
 export default function QuizError({
   error,
@@ -118,55 +120,9 @@ export default function QuizError({
     );
   }
 
-  if (error.message.includes("403") || error.message.includes("401")) {
-    const is401 = error.message.includes("401");
-    return (
-      <Empty className="border">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <LockIcon className="text-muted-foreground" />
-          </EmptyMedia>
-          <EmptyTitle>
-            {is401 ? "Wymagane logowanie" : "Brak dostępu"}
-          </EmptyTitle>
-          <EmptyDescription>
-            {isGuest
-              ? "Ten quiz nie jest dostępny dla gości, zaloguj się aby spróbować ponownie, lub skontaktuj się z twórcą quizu aby udostępnił go dla niezalogowanych użytkowników."
-              : is401
-                ? "Ten quiz jest dostępny tylko dla zalogowanych użytkowników."
-                : "Nie masz dostępu do tego quizu. Skontaktuj się z jego twórcą aby ustawić dostępność."}
-          </EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <div className="flex justify-center gap-2">
-            <Button
-              variant="outline"
-              nativeButton={false}
-              render={(props) => (
-                <Link {...props} href="/">
-                  <HomeIcon />
-                  Strona główna
-                </Link>
-              )}
-            ></Button>
-            {!isAuthenticated || isGuest ? (
-              <Button
-                nativeButton={false}
-                render={(props) => (
-                  <Link
-                    {...props}
-                    href={`/login?redirect=${encodeURIComponent(pathname)}`}
-                  >
-                    <LogInIcon />
-                    Zaloguj się
-                  </Link>
-                )}
-              ></Button>
-            ) : null}
-          </div>
-        </EmptyContent>
-      </Empty>
-    );
+  const status = error instanceof ApiError ? error.status : undefined;
+  if (status === 403 || status === 401) {
+    return <QuizAccessError status={status} />;
   }
 
   return (

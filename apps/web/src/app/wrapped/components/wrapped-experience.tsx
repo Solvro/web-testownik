@@ -11,6 +11,7 @@ import { AppContext } from "@/app-context";
 import Logo from "@/assets/logo.svg";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { ApiError } from "@/lib/api-error";
 import { PermissionAction } from "@/lib/auth/permissions";
 import { getWrappedService } from "@/services";
 
@@ -220,10 +221,7 @@ export function WrappedExperience({ mode }: { mode: "user" | "global" }) {
   }
 
   if (error !== null) {
-    const isUnavailable =
-      error instanceof Error &&
-      (error.message.includes("Wrapped is not available") ||
-        error.message.includes("(404)"));
+    const isUnavailable = error instanceof ApiError && error.status === 404;
 
     if (isUnavailable) {
       return (
