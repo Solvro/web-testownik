@@ -1,7 +1,6 @@
 import type { QuizMetadata, SharedQuiz } from "@testownik/core/quiz/types";
 import {
   ArrowDownAZIcon,
-  ArrowDownUpIcon,
   ArrowDownZAIcon,
   CalendarArrowDownIcon,
   CalendarArrowUpIcon,
@@ -48,7 +47,7 @@ interface QuizSortProps {
   onResetFilters: () => void;
 }
 
-const sortingOptions: Record<string, Option> = {
+const sortingOptions = {
   ascending: {
     label: "A → Z",
     icon: <ArrowDownAZIcon />,
@@ -59,7 +58,7 @@ const sortingOptions: Record<string, Option> = {
     icon: <ArrowDownZAIcon />,
     comparator: quizSortComparators.descending,
   },
-  lastest: {
+  latest: {
     label: "Najnowsze",
     icon: <CalendarArrowDownIcon />,
     comparator: quizSortComparators.latest,
@@ -74,14 +73,14 @@ const sortingOptions: Record<string, Option> = {
     icon: <HistoryIcon />,
     comparator: quizSortComparators.lastUsed,
   },
-};
+} satisfies Record<string, Option>;
 
 export function QuizSort({
   onSortChange,
   onNameFilterChange,
   onResetFilters,
 }: QuizSortProps) {
-  const [selectedOption, setSelectedOption] = useState<Option | null>(
+  const [selectedOption, setSelectedOption] = useState<Option>(
     sortingOptions.lastUsed,
   );
   const [searchValue, setSearchValue] = useState<string>("");
@@ -144,11 +143,7 @@ export function QuizSort({
                         size="icon"
                         aria-label="Sortuj quizy"
                       >
-                        {selectedOption === null ? (
-                          <ArrowDownUpIcon />
-                        ) : (
-                          selectedOption.icon
-                        )}
+                        {selectedOption.icon}
                       </Button>
                     }
                   ></DropdownMenuTrigger>

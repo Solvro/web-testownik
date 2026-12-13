@@ -187,4 +187,46 @@ describe("QuizzesPageClient", () => {
       expect(getRenderedQuizTitles()).toEqual(["Zeta", "Alpha"]);
     });
   });
+
+  it("escapes special regex characters when filtering quizzes by title", async () => {
+    const user = userEvent.setup();
+    const userQuizzes: QuizMetadata[] = [
+      makeQuiz({
+        id: "u-parens",
+        title: "Algorithms (2026)",
+        last_used_at: "2026-02-25T10:00:00.000Z",
+      }),
+      makeQuiz({
+        id: "u-plain",
+        title: "Databases",
+        last_used_at: "2026-02-20T10:00:00.000Z",
+      }),
+    ];
+
+    server.use(
+      http.get("*/quizzes/", () => HttpResponse.json(userQuizzes)),
+      http.get("*/shared-quizzes/", () => HttpResponse.json([])),
+    );
+
+    const token = await generateTestToken({
+      user_id: "user-1",
+      account_type: "student",
+    });
+
+    render(
+      <Providers accessToken={token}>
+        <TooltipProvider>
+          <QuizzesPageClient userId="user-1" />
+        </TooltipProvider>
+      </Providers>,
+    );
+
+    await screen.findByText("Algorithms (2026)");
+
+    await user.type(screen.getByPlaceholderText("Wyszukaj quiz"), "(");
+
+    await waitFor(() => {
+      expect(getRenderedQuizTitles()).toEqual(["Algorithms (2026)"]);
+    });
+  });
 });

@@ -184,9 +184,12 @@ function QuizzesPageContent({ userId }: QuizzesPageContentProps) {
   };
 
   const handleFilterQuizzes = (value: string) => {
-    value.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+    const escapedValue = value.replaceAll(
+      /[.*+?^${}()|[\]\\]/g,
+      String.raw`\$&`,
+    );
     startTransition(() => {
-      setQuizRegex(value ? new RegExp(value, "i") : /.*/);
+      setQuizRegex(escapedValue ? new RegExp(escapedValue, "i") : /.*/);
     });
   };
 

@@ -1,5 +1,6 @@
 import formbricks from "@formbricks/js";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import {
   deriveSettings,
   getAnswerCounts,
@@ -24,23 +25,23 @@ import { getQuizService } from "@/services";
 
 import type { ClientState } from "./types";
 
+function invalidateQuizListQueries(queryClient: QueryClient) {
+  void Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["user-quizzes"] }),
+    queryClient.invalidateQueries({ queryKey: ["shared-quizzes"] }),
+    queryClient.invalidateQueries({ queryKey: ["last-used-quizzes"] }),
+  ]);
+}
+
 export function useActiveQuiz(quizId: string) {
   const queryClient = useQueryClient();
 
   const invalidateQuizLists = () => {
-    void Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["user-quizzes"] }),
-      queryClient.invalidateQueries({ queryKey: ["shared-quizzes"] }),
-      queryClient.invalidateQueries({ queryKey: ["last-used-quizzes"] }),
-    ]);
+    invalidateQuizListQueries(queryClient);
   };
 
   useEffect(() => {
-    void Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["user-quizzes"] }),
-      queryClient.invalidateQueries({ queryKey: ["shared-quizzes"] }),
-      queryClient.invalidateQueries({ queryKey: ["last-used-quizzes"] }),
-    ]);
+    invalidateQuizListQueries(queryClient);
   }, [quizId, queryClient]);
 
   const { data: quiz } = useSuspenseQuery<QuizWithUserProgress>({
