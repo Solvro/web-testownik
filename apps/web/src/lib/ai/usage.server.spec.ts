@@ -103,20 +103,18 @@ describe("AI usage server pipeline", () => {
   });
 
   it.each(["ai_disabled", "account_disabled"])(
-    "keeps the %s denial across deployments",
+    "keeps the %s denial code",
     async (code) => {
-      for (const body of [
-        { code },
-        {
-          type: "client_error",
-          errors: [{ code, detail: "Denied", attr: null }],
-        },
-      ]) {
-        vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-          jsonResponse(body, 403),
-        );
-        await expect(checkQuota("user-1")).rejects.toMatchObject({ code });
-      }
+      vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        jsonResponse(
+          {
+            type: "client_error",
+            errors: [{ code, detail: "Denied", attr: null }],
+          },
+          403,
+        ),
+      );
+      await expect(checkQuota("user-1")).rejects.toMatchObject({ code });
     },
   );
 

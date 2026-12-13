@@ -161,14 +161,16 @@ describe("proxy auth", () => {
     },
   );
 
-  it.each([
-    { code: "user_banned", ban_reason: "spam" },
-    {
-      type: "client_error",
-      errors: [{ code: "user_banned", attr: null, detail: "spam" }],
-    },
-  ])("does not let caches keep the ban redirect", async (body) => {
-    stubRefresh(Response.json(body, { status: 401 }));
+  it("does not let caches keep the ban redirect", async () => {
+    stubRefresh(
+      Response.json(
+        {
+          type: "client_error",
+          errors: [{ code: "user_banned", attr: null, detail: "spam" }],
+        },
+        { status: 401 },
+      ),
+    );
     const response = await proxy(
       new NextRequest("http://localhost/quizzes", {
         headers: { cookie: expiredSession },

@@ -55,19 +55,23 @@ it("retains all validation errors without printing the JSON body", async () => {
   expect(error.message).toBe("questions.0.text: Required Check answers");
 });
 
-it("handles an old OTP ban and encodes the reason", async () => {
+it("encodes the ban reason in the redirect", async () => {
   const error = await ApiError.fromResponse(
     Response.json(
-      { error: "user_banned", ban_reason: "A & B", detail: "Banned" },
+      {
+        type: "client_error",
+        errors: [{ code: "user_banned", detail: "A & B", attr: null }],
+      },
       { status: 403 },
     ),
   );
   expect(error.banRedirect).toBe("/?error=user_banned&ban_reason=A+%26+B");
 });
 
-it("never displays HTML or malformed structured errors", async () => {
+it("never displays HTML or bodies outside the error envelope", async () => {
   for (const response of [
     new Response("<html>private</html>", { status: 502 }),
+    Response.json({ detail: "private" }, { status: 400 }),
     Response.json(
       { type: "server_error", errors: [{ detail: "private" }] },
       { status: 500 },
