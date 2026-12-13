@@ -1,10 +1,10 @@
-<!-- README template: docs/readme/template.md -->
+<!-- README template: Solvro/pm-testownik/docs/readme/template.md -->
 
 <p align="center">
   <a href="https://testownik.solvro.pl">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="./apps/web/src/assets/logo-full-dark.svg">
-      <img src="./apps/web/src/assets/logo-full.svg" width="285" alt="Testownik">
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Solvro/pm-testownik/main/docs/readme/logo-full-dark.svg">
+      <img src="https://raw.githubusercontent.com/Solvro/pm-testownik/main/docs/readme/logo-full.svg" width="285" alt="Testownik">
     </picture>
   </a>
 </p>
@@ -19,7 +19,7 @@
   <a href="https://github.com/Solvro/web-testownik/issues/new/choose">Report a problem</a>
 </p>
 
-## <img src="./docs/readme/terminal.svg" alt=""> Local setup
+## <img src="https://raw.githubusercontent.com/Solvro/pm-testownik/main/docs/readme/terminal.svg" alt=""> Local setup
 
 Use **Node.js 22** and **pnpm 10**. The exact pnpm version is set in [package.json](./package.json). Run all commands from the repository root.
 
@@ -42,12 +42,12 @@ pnpm dev
 
 Open [localhost:3000](http://localhost:3000).
 
-## <img src="./docs/readme/book-open.svg" alt=""> Project structure
+## <img src="https://raw.githubusercontent.com/Solvro/pm-testownik/main/docs/readme/book-open.svg" alt=""> Project structure
 
 - [`apps/web`](./apps/web) contains the Next.js app. The interface uses React, Tailwind CSS and shadcn/ui. TanStack Query fetches data from the API, and PeerJS syncs sessions between devices.
 - [`packages/core`](./packages/core) contains the TypeScript types, validation schemas and quiz logic published as the `@testownik/core` workspace package.
 
-## <img src="./docs/readme/list-checks.svg" alt=""> Useful commands
+## <img src="https://raw.githubusercontent.com/Solvro/pm-testownik/main/docs/readme/list-checks.svg" alt=""> Useful commands
 
 | Task                               | Command                          |
 | ---------------------------------- | -------------------------------- |
@@ -58,7 +58,7 @@ Open [localhost:3000](http://localhost:3000).
 | Format files                       | `pnpm format`                    |
 | Build and start the production app | `pnpm build` and `pnpm start`    |
 
-## <img src="./docs/readme/git-pull-request.svg" alt=""> Contributing
+## <img src="https://raw.githubusercontent.com/Solvro/pm-testownik/main/docs/readme/git-pull-request.svg" alt=""> Contributing
 
 1. [Report a bug, suggest an idea or ask a question](https://github.com/Solvro/web-testownik/issues/new/choose). If the problem only affects the API or database, [report it in the backend repository](https://github.com/Solvro/backend-testownik/issues/new).
 2. If you don't have write access, create a fork. Name your branch `type/number-description`, e.g. `fix/87-date-display`. Leave out the number if there is no issue.
@@ -85,6 +85,6 @@ Commit messages follow the format `type(scope): description`. The scope is optio
 </p>
 
 <p align="center">
-  <a href="https://solvro.pwr.edu.pl/"><img src="./docs/readme/powered-by-solvro.svg" alt="Powered by KN Solvro"></a><br>
+  <a href="https://solvro.pwr.edu.pl/"><img src="https://raw.githubusercontent.com/Solvro/pm-testownik/main/docs/readme/powered-by-solvro.svg" alt="Powered by KN Solvro"></a><br>
   Wrocław University of Science and Technology · <a href="mailto:testownik@solvro.pl">testownik@solvro.pl</a>
 </p>
