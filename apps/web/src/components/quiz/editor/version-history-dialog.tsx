@@ -13,7 +13,6 @@ import {
 import { useContext, useState } from "react";
 import { toast } from "sonner";
 
-import { ApiError } from "@/lib/api-error";
 import { AppContext } from "@/app-context";
 import { MarkdownRenderer } from "@/components/markdown-renderer";
 import { quizQueryKey } from "@/components/quiz/helpers/utils";
@@ -21,6 +20,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { ApiError } from "@/lib/api-error";
 import { moveRovingFocus } from "@/lib/roving-focus";
 import { cn } from "@/lib/utils";
 import { getQuizService } from "@/services";

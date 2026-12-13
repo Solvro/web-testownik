@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import { useContext, useState } from "react";
 import { toast } from "sonner";
 
-import { ApiError } from "@/lib/api-error";
 import { AppContext } from "@/app-context";
 import { quizDetailQueryKey } from "@/components/quiz/helpers/utils";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -31,6 +30,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { ApiError } from "@/lib/api-error";
 import { getUserService } from "@/services";
 
 interface ReportBugDialogProps {

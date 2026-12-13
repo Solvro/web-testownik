@@ -7,11 +7,11 @@ import Image from "next/image";
 import { useContext, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { ApiError } from "@/lib/api-error";
 import { AppContext } from "@/app-context";
 import Logo from "@/assets/logo.svg";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { ApiError } from "@/lib/api-error";
 import { PermissionAction } from "@/lib/auth/permissions";
 import { getWrappedService } from "@/services";
 

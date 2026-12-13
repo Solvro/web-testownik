@@ -1,9 +1,9 @@
 import type { AIUsageSummary } from "@testownik/core/ai/usage";
 import type { AccountLevel, AccountType } from "@testownik/core/user/types";
 
+import type { AiModelProvider } from "@/lib/ai/models";
 import type { ApiPage } from "@/services/types";
 import type { AIUsageScope } from "@/types/ai-chat";
-import type { AiModelProvider } from "@/lib/ai/models";
 
 export interface AIAdminPermissions {
   view_stats: boolean;

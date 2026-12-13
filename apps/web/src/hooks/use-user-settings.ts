@@ -7,8 +7,8 @@ import { DEFAULT_USER_SETTINGS } from "@testownik/core/user/types";
 import { useCallback, useRef } from "react";
 import { toast } from "sonner";
 
-import { ApiError } from "@/lib/api-error";
 import { quizDetailQueryKey } from "@/components/quiz/helpers/utils";
+import { ApiError } from "@/lib/api-error";
 import { servicesFor } from "@/services/client-services";
 
 export const userSettingsQueryKey = ["user-settings"] as const;

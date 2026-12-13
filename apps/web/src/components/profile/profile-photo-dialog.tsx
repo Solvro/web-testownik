@@ -7,7 +7,6 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { ApiError } from "@/lib/api-error";
 import { AccountLevelBadge } from "@/components/account-level-badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -19,6 +18,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useUpdateProfilePhoto } from "@/hooks/use-user-profile";
+import { ApiError } from "@/lib/api-error";
 import { PermissionAction, hasPermission } from "@/lib/auth/permissions";
 import {
   fetchProfileAvatar,

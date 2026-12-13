@@ -16,7 +16,6 @@ import { usePathname } from "next/navigation";
 import { useContext } from "react";
 import { toast } from "sonner";
 
-import { ApiError } from "@/lib/api-error";
 import { AppContext } from "@/app-context";
 import { quizDetailQueryKey } from "@/components/quiz/helpers/utils";
 import {
@@ -35,6 +34,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
+import { ApiError } from "@/lib/api-error";
 import { getQuizService } from "@/services";
 
 import { QuizAccessError } from "./quiz-access-error";

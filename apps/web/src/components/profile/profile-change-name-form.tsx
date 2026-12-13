@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { ApiError } from "@/lib/api-error";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,6 +19,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useUpdateUserProfile } from "@/hooks/use-user-profile";
+import { ApiError } from "@/lib/api-error";
 import { getInitials } from "@/lib/utils";
 import { getUserService } from "@/services";
 
