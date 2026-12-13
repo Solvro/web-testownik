@@ -7,6 +7,7 @@ import Image from "next/image";
 import { useContext, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { ApiError } from "@/lib/api-error";
 import { AppContext } from "@/app-context";
 import Logo from "@/assets/logo.svg";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -220,10 +221,7 @@ export function WrappedExperience({ mode }: { mode: "user" | "global" }) {
   }
 
   if (error !== null) {
-    const isUnavailable =
-      error instanceof Error &&
-      (error.message.includes("Wrapped is not available") ||
-        error.message.includes("(404)"));
+    const isUnavailable = error instanceof ApiError && error.status === 404;
 
     if (isUnavailable) {
       return (

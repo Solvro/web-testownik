@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { ApiError } from "@/lib/api-error";
 import { AccountLevelBadge } from "@/components/account-level-badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -135,9 +136,11 @@ export function ProfilePhotoDialog({
           ? await fetchProfileAvatar(selection)
           : selection;
       await mutation.mutateAsync(photo);
-    } catch {
+    } catch (error_) {
       setError(
-        "Nie udało się zapisać zdjęcia. Sprawdź połączenie lub wybierz inne zdjęcie i spróbuj ponownie.",
+        error_ instanceof ApiError && error_.status < 500
+          ? error_.message
+          : "Nie udało się zapisać zdjęcia. Sprawdź połączenie lub wybierz inne zdjęcie i spróbuj ponownie.",
       );
       setSaving(false);
       return;

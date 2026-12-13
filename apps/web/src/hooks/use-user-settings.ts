@@ -7,6 +7,7 @@ import { DEFAULT_USER_SETTINGS } from "@testownik/core/user/types";
 import { useCallback, useRef } from "react";
 import { toast } from "sonner";
 
+import { ApiError } from "@/lib/api-error";
 import { quizDetailQueryKey } from "@/components/quiz/helpers/utils";
 import { servicesFor } from "@/services/client-services";
 
@@ -59,7 +60,11 @@ export function useUpdateUserSettings({ quizId }: { quizId?: string } = {}) {
       }
 
       console.error("Error updating settings:", error);
-      toast.error("Wystąpił błąd podczas aktualizacji ustawień.");
+      toast.error(
+        error instanceof ApiError && error.status < 500
+          ? error.message
+          : "Wystąpił błąd podczas aktualizacji ustawień.",
+      );
 
       void queryClient.invalidateQueries({ queryKey: userSettingsQueryKey });
 

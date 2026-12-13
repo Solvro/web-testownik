@@ -13,6 +13,7 @@ import {
 import { useContext, useState } from "react";
 import { toast } from "sonner";
 
+import { ApiError } from "@/lib/api-error";
 import { AppContext } from "@/app-context";
 import { MarkdownRenderer } from "@/components/markdown-renderer";
 import { quizQueryKey } from "@/components/quiz/helpers/utils";
@@ -188,7 +189,8 @@ export function VersionHistoryDialog({
             <Alert variant="destructive">
               <AlertDescription>
                 {/* The API refuses non-editors with 403. */}
-                {versions.error.message.includes("(403)")
+                {versions.error instanceof ApiError &&
+                versions.error.status === 403
                   ? "Historię wersji widzą tylko osoby, które mogą edytować ten quiz."
                   : "Nie udało się wczytać historii wersji."}
               </AlertDescription>

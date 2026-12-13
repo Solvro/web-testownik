@@ -102,6 +102,52 @@ describe("AI usage server pipeline", () => {
     expect(retryBody).toMatchObject({ request_id: "request-2" });
   });
 
+  it.each(["ai_disabled", "account_disabled"])(
+    "keeps the %s denial across deployments",
+    async (code) => {
+      for (const body of [
+        { code },
+        {
+          type: "client_error",
+          errors: [{ code, detail: "Denied", attr: null }],
+        },
+      ]) {
+        vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+          jsonResponse(body, 403),
+        );
+        await expect(checkQuota("user-1")).rejects.toMatchObject({ code });
+      }
+    },
+  );
+
+  it.each([409, 429])(
+    "preserves quota decisions for %i and rejects generic errors",
+    async (status) => {
+      const decision = {
+        allowed: false,
+        exceeded_window: status === 409 ? "model_unavailable" : "weekly",
+        active_models: ["model"],
+      };
+      vi.spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(jsonResponse(decision, status))
+        .mockResolvedValueOnce(
+          jsonResponse(
+            {
+              type: "client_error",
+              errors: [
+                { code: "throttled", detail: "Retry later", attr: null },
+              ],
+            },
+            status,
+          ),
+        );
+      await expect(checkQuota("user-1")).resolves.toEqual(decision);
+      await expect(checkQuota("user-1")).rejects.toThrow(
+        "Invalid quota decision",
+      );
+    },
+  );
+
   it("sends the requested model and preserves the fallback grant contract", async () => {
     const quotaResult = {
       allowed: true,

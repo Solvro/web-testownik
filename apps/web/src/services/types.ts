@@ -46,10 +46,11 @@ export interface ApiResponse<T> {
   message?: string;
 }
 
-export interface ApiError {
-  message: string;
-  status?: number;
-  code?: string;
+export interface ApiPage<T> {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: T[];
 }
 
 // Storage keys for localStorage

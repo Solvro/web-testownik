@@ -1,6 +1,8 @@
 import type { AIUsageSummary } from "@testownik/core/ai/usage";
 import type { AccountLevel, AccountType } from "@testownik/core/user/types";
 
+import type { ApiPage } from "@/services/types";
+import type { AIUsageScope } from "@/types/ai-chat";
 import type { AiModelProvider } from "@/lib/ai/models";
 
 export interface AIAdminPermissions {
@@ -21,7 +23,16 @@ export interface AILimitsResetResult {
 }
 
 export interface AIAdminStats {
-  totals: Record<string, string | number | null>;
+  totals: {
+    credits: string;
+    input_tokens: number;
+    output_tokens: number;
+    cache_read_tokens: number;
+    cache_write_tokens: number;
+    events: number;
+    aborted: number;
+    errors: number;
+  };
   by_model: {
     model: string;
     label: string;
@@ -44,8 +55,8 @@ export interface AIAdminUser {
   id: string;
   email: string | null;
   name: string;
-  account_type: AccountType;
-  account_level: AccountLevel;
+  account_type: AccountType | null;
+  account_level: AccountLevel | null;
   has_override: boolean;
   usage: AIUsageSummary;
 }
@@ -83,7 +94,18 @@ export interface AIUserLimitOverride {
 
 export interface AIUsageEventRow {
   id: number;
-  scope: string;
+  user: string;
+  scope: AIUsageScope;
+  provider: string;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  conversation: string | null;
+  quiz: string | null;
+  request_id: string;
+  finish_reason: string;
+  latency_ms: number | null;
+  metadata: unknown;
+  quota_exempt: boolean;
   model: string;
   credits: string;
   input_tokens: number;
@@ -93,9 +115,4 @@ export interface AIUsageEventRow {
   created_at: string;
 }
 
-export interface AIUsageEventPage {
-  count: number;
-  next: string | null;
-  previous: string | null;
-  results: AIUsageEventRow[];
-}
+export type AIUsageEventPage = ApiPage<AIUsageEventRow>;

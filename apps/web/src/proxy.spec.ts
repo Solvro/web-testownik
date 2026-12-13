@@ -147,19 +147,36 @@ describe("proxy auth", () => {
     expect(response.headers.get("cache-control")).toBe("private, no-store");
   });
 
-  it("does not let caches keep the ban redirect", async () => {
-    stubRefresh(
-      Response.json(
-        { code: "user_banned", ban_reason: "spam" },
-        { status: 401 },
-      ),
-    );
+  it.each(["/auth/refresh", "/auth/login-otp", "/auth/login-link"])(
+    "lets %s handle its own credentials",
+    async (pathname) => {
+      const fetchMock = stubRefresh(new Response(null, { status: 401 }));
+      const response = await proxy(
+        new NextRequest(`http://localhost${pathname}`, {
+          headers: { cookie: expiredSession },
+        }),
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(response.headers.get("location")).toBeNull();
+    },
+  );
+
+  it.each([
+    { code: "user_banned", ban_reason: "spam" },
+    {
+      type: "client_error",
+      errors: [{ code: "user_banned", attr: null, detail: "spam" }],
+    },
+  ])("does not let caches keep the ban redirect", async (body) => {
+    stubRefresh(Response.json(body, { status: 401 }));
     const response = await proxy(
       new NextRequest("http://localhost/quizzes", {
         headers: { cookie: expiredSession },
       }),
     );
-    expect(response.headers.get("location")).toContain("error=user_banned");
+    expect(response.headers.get("location")).toContain(
+      "error=user_banned&ban_reason=spam",
+    );
     expect(response.headers.get("cache-control")).toBe("private, no-store");
   });
 });

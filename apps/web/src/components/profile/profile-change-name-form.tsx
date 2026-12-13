@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { ApiError } from "@/lib/api-error";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -78,7 +79,11 @@ export function ProfileChangeNameForm({
       });
     } catch (error_: unknown) {
       console.error("Failed to update profile name:", error_);
-      setError("Nie udało się zaktualizować nazwy profilu. Spróbuj ponownie.");
+      setError(
+        error_ instanceof ApiError && error_.status < 500
+          ? error_.message
+          : "Nie udało się zaktualizować nazwy profilu. Spróbuj ponownie.",
+      );
       setSaving(false);
       return;
     }
