@@ -172,6 +172,11 @@ function QuizPageContent({ quizId }: { quizId: string }): React.JSX.Element {
     togglePreviousQuestion: () => {
       handleQuizActivity(togglePreviousQuestion);
     },
+    toggleTimerPause: () => {
+      if (!isQuizFinished) {
+        timerStore.toggleManualPause();
+      }
+    },
   });
 
   useEffect(() => {
@@ -327,6 +332,7 @@ function QuizPageContent({ quizId }: { quizId: string }): React.JSX.Element {
                 masteredCount={masteredCount}
                 totalQuestions={totalQuestions}
                 timerStore={timerStore}
+                isQuizFinished={isQuizFinished}
                 resetProgress={resetProgress}
                 isFocusModeActive={isFocusModeActive}
                 toggleFocusMode={toggleFocusMode}
