@@ -101,12 +101,13 @@ export class BaseApiService {
   }
 
   /**
-   * Intercept 503 responses and halt execution
+   * Only explicit maintenance errors should block the entire app.
    */
-  private async checkMaintenance(response: Response): Promise<void> {
+  private async checkMaintenance(error: ApiError): Promise<void> {
     const runtimeWindow = (globalThis as { window?: Window | null }).window;
     if (
-      response.status === 503 &&
+      error.status === 503 &&
+      error.code === "maintenance" &&
       runtimeWindow !== undefined &&
       runtimeWindow !== null
     ) {
@@ -143,7 +144,6 @@ export class BaseApiService {
     };
 
     let response = await fetch(fullURL, requestOptions);
-    await this.checkMaintenance(response);
 
     if (response.status === 401) {
       const refreshed = await this.queueTokenRefresh();
@@ -154,12 +154,13 @@ export class BaseApiService {
           ...headers,
         };
         response = await fetch(fullURL, requestOptions);
-        await this.checkMaintenance(response);
       }
     }
 
     if (!response.ok) {
-      throw await ApiError.fromResponse(response);
+      const error = await ApiError.fromResponse(response);
+      await this.checkMaintenance(error);
+      throw error;
     }
 
     if (response.status === 204) {
