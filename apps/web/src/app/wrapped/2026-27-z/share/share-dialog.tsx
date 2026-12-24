@@ -97,7 +97,8 @@ export function ShareDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[94dvh] sm:max-w-2xl">
         <div className="grid gap-6 sm:grid-cols-[minmax(0,17rem)_1fr]">
-          <div className="grid aspect-9/16 max-h-[46dvh] place-items-center justify-self-center overflow-hidden rounded-md bg-[#e9eff6] text-[#14337a] ring-1 ring-black/10 sm:max-h-[70dvh]">
+          {/* Its size must not come from the image: Safari lays it out before the image has one. */}
+          <div className="relative grid aspect-9/16 h-[min(46dvh,30rem)] place-items-center justify-self-center overflow-hidden rounded-md bg-[#e9eff6] text-[#14337a] ring-1 ring-black/10 sm:h-[min(70dvh,30rem)]">
             {poster === null ? (
               failed ? (
                 <p className="p-6 text-center">
@@ -112,7 +113,7 @@ export function ShareDialog({
               <img
                 src={poster.url}
                 alt={posterDescription(semester, options)}
-                className="size-full"
+                className="absolute inset-0 size-full"
               />
             )}
           </div>
