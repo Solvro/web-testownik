@@ -20,6 +20,7 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/",
 }));
 
+vi.mock("next/image", () => ({ default: () => null }));
 vi.mock("./2025-26-l/fonts", () => ({ wrappedFontVariables: "" }));
 
 beforeEach(() => {
