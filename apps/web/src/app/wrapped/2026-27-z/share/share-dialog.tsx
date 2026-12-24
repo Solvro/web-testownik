@@ -73,18 +73,18 @@ function Choice({
   const poster = posters[value];
   const isAlone = kinds.length === 1;
   return (
-    <label className="group grid min-w-0 cursor-pointer content-start gap-2 text-center">
+    <label className="grid min-w-0 cursor-pointer content-start gap-2 text-center">
       <input
         type="radio"
         name="wrapped-poster"
-        className="sr-only"
+        className="peer sr-only"
         checked={kind === value}
         onChange={() => {
           setKind(value);
         }}
       />
       {/* Its size must not come from the image: Safari lays it out before the image has one. */}
-      <span className="group-has-checked:ring-primary relative mx-auto grid aspect-9/16 w-full max-w-[calc(min(38dvh,24rem)*9/16)] place-items-center overflow-hidden rounded-lg bg-[#e9eff6] text-[#14337a] ring-1 ring-black/15 group-has-checked:ring-3 group-has-focus-visible:outline-2 group-has-focus-visible:outline-offset-4 group-has-focus-visible:outline-current">
+      <span className="peer-checked:ring-primary relative mx-auto grid aspect-9/16 w-full max-w-[calc(min(38dvh,24rem)*9/16)] place-items-center overflow-hidden rounded-lg bg-[#e9eff6] text-[#14337a] ring-1 ring-black/15 peer-checked:ring-3 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-current">
         {poster === undefined ? (
           failed ? (
             <span className="p-4">Nie udało się utworzyć obrazka.</span>
