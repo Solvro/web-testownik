@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 
 import { env } from "@/env";
 import { API_URL } from "@/lib/api";
+import { ApiError } from "@/lib/api-error";
 import { AUTH_COOKIES } from "@/lib/auth";
 import { verifyAccessToken } from "@/lib/auth/server";
 import {
@@ -71,16 +72,9 @@ async function tryRefreshTokens(
     });
 
     if (!backendResponse.ok) {
-      const data = (await backendResponse.json()) as {
-        code?: string;
-        ban_reason?: string;
-      };
-
-      if (data.code === "user_banned") {
-        const url = new URL("/", redirectUrl);
-        url.searchParams.set("error", "user_banned");
-        url.searchParams.set("ban_reason", data.ban_reason ?? "Unknown reason");
-
+      const { banRedirect } = await ApiError.fromResponse(backendResponse);
+      if (banRedirect !== null) {
+        const url = new URL(banRedirect, redirectUrl);
         const response = authRedirect(url);
         response.cookies.delete({
           name: AUTH_COOKIES.ACCESS_TOKEN,
@@ -120,6 +114,9 @@ function nextWithDocumentShell(request: NextRequest): NextResponse {
 export async function proxy(request: NextRequest) {
   // The landing's device screens and static files never need the session.
   if (
+    ["/auth/refresh", "/auth/login-otp", "/auth/login-link"].includes(
+      request.nextUrl.pathname,
+    ) ||
     isBareDocumentPath(request.nextUrl.pathname) ||
     isPublicAssetPath(request.nextUrl.pathname)
   ) {

@@ -19,6 +19,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useUpdateUserProfile } from "@/hooks/use-user-profile";
+import { ApiError } from "@/lib/api-error";
 import { getInitials } from "@/lib/utils";
 import { getUserService } from "@/services";
 
@@ -78,7 +79,11 @@ export function ProfileChangeNameForm({
       });
     } catch (error_: unknown) {
       console.error("Failed to update profile name:", error_);
-      setError("Nie udało się zaktualizować nazwy profilu. Spróbuj ponownie.");
+      setError(
+        error_ instanceof ApiError && error_.status < 500
+          ? error_.message
+          : "Nie udało się zaktualizować nazwy profilu. Spróbuj ponownie.",
+      );
       setSaving(false);
       return;
     }

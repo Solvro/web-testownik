@@ -15,7 +15,6 @@ import { Hero } from "./sections/hero";
 import { LandingNav } from "./sections/landing-nav";
 import { NAV_HOVER_NONE } from "./sections/landing-nav-hover";
 import type { NavHover } from "./sections/landing-nav-hover";
-import { Perks } from "./sections/perks";
 import { ProductShowcase } from "./sections/product-showcase/product-showcase";
 import { Team } from "./sections/team";
 import { Timeline } from "./sections/timeline";
@@ -135,7 +134,6 @@ export function LandingPage({
         <Timeline blogPosts={blogPosts} />
       </div>
       <Team contributors={contributors} />
-      <Perks />
       <Finale
         isAuthenticated={isAuthenticated}
         isStarting={isStarting}

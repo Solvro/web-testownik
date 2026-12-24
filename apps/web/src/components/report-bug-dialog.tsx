@@ -30,6 +30,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { ApiError } from "@/lib/api-error";
 import { getUserService } from "@/services";
 
 interface ReportBugDialogProps {
@@ -145,6 +146,17 @@ export function ReportBugDialog({ open, onOpenChange }: ReportBugDialogProps) {
         toast.success("Dziękujemy za zgłoszenie!");
       })
       .catch((error: unknown) => {
+        if (error instanceof ApiError && error.type === "validation_error") {
+          setFormErrors(
+            Object.fromEntries(
+              error.errors.flatMap(({ attr, detail }) =>
+                attr === null ? [] : [[attr, detail]],
+              ),
+            ),
+          );
+          toast.error(error.message);
+          return;
+        }
         toast.error("Wystąpił błąd podczas wysyłania zgłoszenia!");
         console.error(error);
       })

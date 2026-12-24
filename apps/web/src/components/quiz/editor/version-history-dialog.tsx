@@ -20,6 +20,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { ApiError } from "@/lib/api-error";
 import { moveRovingFocus } from "@/lib/roving-focus";
 import { cn } from "@/lib/utils";
 import { getQuizService } from "@/services";
@@ -188,7 +189,8 @@ export function VersionHistoryDialog({
             <Alert variant="destructive">
               <AlertDescription>
                 {/* The API refuses non-editors with 403. */}
-                {versions.error.message.includes("(403)")
+                {versions.error instanceof ApiError &&
+                versions.error.status === 403
                   ? "Historię wersji widzą tylko osoby, które mogą edytować ten quiz."
                   : "Nie udało się wczytać historii wersji."}
               </AlertDescription>

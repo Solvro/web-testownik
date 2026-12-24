@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 
+import { ApiError } from "@/lib/api-error";
 import { deleteCookie, setCookie } from "@/lib/cookies";
-import { ApiRequestError } from "@/services/base-api.service";
 import { BlogService } from "@/services/blog.service";
 
 const service = new BlogService("http://test.local/api");
@@ -83,7 +83,7 @@ it.each([401, 404, 500])(
     vi.stubGlobal("fetch", fetchMock);
 
     const request = service.getPost("missing");
-    await expect(request).rejects.toBeInstanceOf(ApiRequestError);
+    await expect(request).rejects.toBeInstanceOf(ApiError);
     await expect(request).rejects.toMatchObject({ status });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   },

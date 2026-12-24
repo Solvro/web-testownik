@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ApiError } from "@/lib/api-error";
 import { OTP_EMAIL_STORAGE_KEY } from "@/lib/auth/constants";
 import { getUserService } from "@/services";
 
@@ -52,11 +53,14 @@ export function LoginOTPPageClient() {
       sessionStorage.setItem(OTP_EMAIL_STORAGE_KEY, email.trim());
       router.push("/login-otp/code");
     } catch (error_) {
-      const apiError = error_ as Error;
-      if (apiError.message.includes("404")) {
+      if (error_ instanceof ApiError && error_.status === 404) {
         setError("Nie znaleziono użytkownika o podanym adresie e-mail.");
       } else {
-        setError("Niezidentyfikowany błąd.");
+        setError(
+          error_ instanceof ApiError
+            ? error_.message
+            : "Niezidentyfikowany błąd.",
+        );
       }
       setSubmitting(false);
     }

@@ -51,9 +51,17 @@ export interface UserData extends Omit<User, "photo"> {
   hide_profile: boolean;
   account_type: AccountType;
   account_level: AccountLevel;
+  // The initial profile placeholder is built from JWT claims before the API responds.
+  account_level_details?: {
+    effective_level: AccountLevel;
+    permanent_level: AccountLevel;
+    expires_at: string | null;
+    next_level: AccountLevel | null;
+  };
 }
 
 export interface UserSettings {
+  sync_progress: boolean;
   initial_reoccurrences: number;
   wrong_answer_reoccurrences: number;
   max_question_reoccurrences: number | null;
@@ -84,6 +92,7 @@ export interface SettingsFormProps {
 }
 
 export const DEFAULT_USER_SETTINGS: UserSettings = {
+  sync_progress: true,
   initial_reoccurrences: 1,
   wrong_answer_reoccurrences: 1,
   max_question_reoccurrences: 5,

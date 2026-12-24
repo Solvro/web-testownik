@@ -20,14 +20,9 @@ export interface OAuthAuthorizationRedirect {
   redirect_url: string;
 }
 
-export interface OAuthAuthorizationError {
-  error: string;
-}
-
 export type OAuthAuthorizationDetails =
   | OAuthAuthorizationRequest
-  | OAuthAuthorizationRedirect
-  | OAuthAuthorizationError;
+  | OAuthAuthorizationRedirect;
 
 export class OAuthAuthorizationService extends BaseApiService {
   async getAuthorizationDetails(

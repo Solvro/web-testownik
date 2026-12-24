@@ -50,6 +50,12 @@ const emailProfile: UserData = {
   hide_profile: false,
   account_type: ACCOUNT_TYPE.EMAIL,
   account_level: "basic",
+  account_level_details: {
+    effective_level: "basic",
+    permanent_level: "basic",
+    expires_at: null,
+    next_level: null,
+  },
 };
 
 const studentProfile: UserData = {

@@ -127,12 +127,16 @@ export function useQuizLogic({
     nextQuestionRef.current = nextQuestion;
 
     if (!remote) {
-      void getQuizService().recordAnswer(
-        quizId,
-        newAnswer,
-        studyTime,
-        nextQuestionRef.current?.id ?? client.nextQuestionId,
-      );
+      void getQuizService()
+        .recordAnswer(
+          quizId,
+          newAnswer,
+          studyTime,
+          nextQuestionRef.current?.id ?? client.nextQuestionId,
+        )
+        .then(() => {
+          sessionActions.invalidateQuizLists();
+        });
     }
 
     if (!remote) {
@@ -186,12 +190,11 @@ export function useQuizLogic({
     );
     nextQuestionRef.current = nextQ;
 
-    void getQuizService().recordAnswer(
-      quizId,
-      newAnswer,
-      studyTime,
-      nextQ?.id ?? null,
-    );
+    void getQuizService()
+      .recordAnswer(quizId, newAnswer, studyTime, nextQ?.id ?? null)
+      .then(() => {
+        sessionActions.invalidateQuizLists();
+      });
 
     continuity.sendAnswerChecked(nextQ);
     continuity.sendQuestionUpdate(nextQ, []);
@@ -227,6 +230,7 @@ export function useQuizLogic({
   const resetProgress = async () => {
     const session = await getQuizService().deleteQuizProgress(quizId, quiz);
     sessionActions.resetProgress(session);
+    sessionActions.invalidateQuizLists();
     setTimer(0, Date.now());
     setHistoryQuestionId(null);
     continuity.sendResetProgress(session);
