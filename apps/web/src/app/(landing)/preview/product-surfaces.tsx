@@ -77,6 +77,7 @@ interface PreviewSurfaceProps {
 
 const PREVIEW_APP_CONTEXT = {
   isAuthenticated: true,
+  isSessionLoading: false,
   user: null,
   checkPermission: () => true,
 } satisfies AppContextType;

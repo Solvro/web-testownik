@@ -11,6 +11,10 @@ export function useSyncAuth(initialUser: JWTPayload | null) {
     initialUser !== null,
   );
   const [user, setUser] = useState<JWTPayload | null>(initialUser);
+  // Without a user from the server, the cookies decide on the first sync.
+  const [isSessionLoading, setIsSessionLoading] = useState(
+    initialUser === null,
+  );
   const isAuthenticatedRef = useRef(initialUser !== null);
   const userRef = useRef<JWTPayload | null>(initialUser);
 
@@ -33,6 +37,7 @@ export function useSyncAuth(initialUser: JWTPayload | null) {
     isAuthenticatedRef.current = true;
     userRef.current = payload;
 
+    setIsSessionLoading(false);
     setIsAuthenticated(true);
     setUser((previousUser) => {
       if (previousUser !== null && previousUser.user_id !== payload.user_id) {
@@ -47,6 +52,7 @@ export function useSyncAuth(initialUser: JWTPayload | null) {
     userRef.current = null;
     isAuthenticatedRef.current = false;
 
+    setIsSessionLoading(false);
     setUser(null);
     setIsAuthenticated((previousIsAuthenticated) => {
       if (previousIsAuthenticated) {
@@ -130,5 +136,5 @@ export function useSyncAuth(initialUser: JWTPayload | null) {
     };
   }, [syncAuthFromCookies]);
 
-  return { isAuthenticated, user };
+  return { isAuthenticated, isSessionLoading, user };
 }

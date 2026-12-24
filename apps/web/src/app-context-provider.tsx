@@ -19,7 +19,7 @@ export function AppContextProvider({
   children: ReactNode;
   initialUser: JWTPayload | null;
 }) {
-  const { isAuthenticated, user } = useSyncAuth(initialUser);
+  const { isAuthenticated, isSessionLoading, user } = useSyncAuth(initialUser);
   useAutoGuest(user);
   useGuestQuizMigration(user);
 
@@ -28,6 +28,7 @@ export function AppContextProvider({
 
   const context: AppContextType = {
     isAuthenticated,
+    isSessionLoading,
     user,
     checkPermission,
   };
