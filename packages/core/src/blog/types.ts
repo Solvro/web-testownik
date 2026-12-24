@@ -10,7 +10,15 @@ export interface BlogPostSummary {
   slug: string;
   /** Short summary for list views; may be empty. */
   excerpt: string;
-  /** ISO 8601. */
-  published_at: string | null;
+  /** ISO 8601. The API only returns posts that are already published. */
+  published_at: string;
   author_name: string | null;
+}
+
+/** A single post, `GET /api/blog/posts/{slug}/`. */
+export interface BlogPost extends BlogPostSummary {
+  /** Markdown with LaTeX. */
+  content: string;
+  created_at: string;
+  updated_at: string;
 }

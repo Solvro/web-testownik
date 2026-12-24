@@ -24,7 +24,6 @@ it("preserves limit/offset pagination and never refreshes an expired session", a
     expect.objectContaining({
       method: "GET",
       credentials: "omit",
-      cache: "no-store",
       headers: { "Content-Type": "application/json" },
     }),
   );
@@ -44,6 +43,26 @@ it("uses the backend's recent filter with an explicit pagination limit", async (
     "http://test.local/api/blog/posts/?recent=14&limit=10&offset=0",
     expect.anything(),
   );
+});
+
+it("builds the request options again for every request", async () => {
+  const page = { count: 0, next: null, previous: null, results: [] };
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(page))
+    .mockResolvedValueOnce(Response.json(page));
+  vi.stubGlobal("fetch", fetchMock);
+  const getOptions = vi.fn(() => ({ signal: AbortSignal.timeout(3000) }));
+  const cachedService = new BlogService("http://test.local/api", getOptions);
+
+  await cachedService.getPosts();
+  await cachedService.getPosts();
+
+  const signals = fetchMock.mock.calls.map(
+    ([, options]) => (options as RequestInit).signal,
+  );
+  expect(signals[0]).toBeInstanceOf(AbortSignal);
+  expect(signals[1]).not.toBe(signals[0]);
 });
 
 it("encodes the slug as one path segment", async () => {

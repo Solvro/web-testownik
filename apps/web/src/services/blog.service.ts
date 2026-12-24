@@ -1,33 +1,25 @@
+import type { BlogPost, BlogPostSummary } from "@testownik/core/blog/types";
+import type { ApiPaginatedResponse } from "@testownik/core/common";
+
 import { BaseApiService } from "./base-api.service";
 
-export interface BlogPostSummary {
-  id: string;
-  title: string;
-  slug: string;
-  excerpt: string;
-  published_at: string;
-  author_name: string | null;
-}
-
-export interface BlogPost extends BlogPostSummary {
-  content: string;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface BlogPostPage {
-  count: number;
-  next: string | null;
-  previous: string | null;
-  results: BlogPostSummary[];
-}
+export type BlogPostPage = ApiPaginatedResponse<BlogPostSummary>;
 
 export class BlogService extends BaseApiService {
+  /** `getRequestOptions` runs for every request, so it can hold a timeout. */
+  constructor(
+    baseURL: string,
+    private readonly getRequestOptions: () => RequestInit = () => ({}),
+  ) {
+    super(baseURL);
+  }
+
   async getPosts(limit = 10, offset = 0): Promise<BlogPostPage> {
-    const response = await this.getPublic<BlogPostPage>("blog/posts/", {
-      limit,
-      offset,
-    });
+    const response = await this.getPublic<BlogPostPage>(
+      "blog/posts/",
+      { limit, offset },
+      this.getRequestOptions(),
+    );
     return response.data;
   }
 
@@ -37,17 +29,19 @@ export class BlogService extends BaseApiService {
     limit = 10,
     offset = 0,
   ): Promise<BlogPostPage> {
-    const response = await this.getPublic<BlogPostPage>("blog/posts/", {
-      recent: days,
-      limit,
-      offset,
-    });
+    const response = await this.getPublic<BlogPostPage>(
+      "blog/posts/",
+      { recent: days, limit, offset },
+      this.getRequestOptions(),
+    );
     return response.data;
   }
 
   async getPost(slug: string): Promise<BlogPost> {
     const response = await this.getPublic<BlogPost>(
       `blog/posts/${encodeURIComponent(slug)}/`,
+      undefined,
+      this.getRequestOptions(),
     );
     return response.data;
   }

@@ -275,11 +275,12 @@ export class BaseApiService {
   protected async getPublic<T>(
     url: string,
     parameters?: Record<string, unknown>,
+    options: RequestInit = {},
   ): Promise<ApiResponse<T>> {
     const fullURL = this.buildURL(url, parameters);
     return this.makeRequest<T>(
       fullURL,
-      { method: "GET", credentials: "omit", cache: "no-store" },
+      { ...options, method: "GET", credentials: "omit" },
       false,
     );
   }
