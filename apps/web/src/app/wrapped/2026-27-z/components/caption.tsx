@@ -27,23 +27,27 @@ export function CaptionText({
             style={
               {
                 "--characters": Math.max(3, figure.length),
+                // Counting up must not move the unit.
+                minWidth: `${(figure.length * 0.58).toString()}em`,
               } as React.CSSProperties
             }
           >
             {figure}
           </span>
           {unit === undefined ? null : (
-            <span className="text-2xl leading-tight font-semibold">{unit}</span>
+            <span className="text-2xl leading-tight font-semibold lg:text-3xl">
+              {unit}
+            </span>
           )}
         </p>
       )}
-      <p className="max-w-[34ch] text-xl leading-snug font-medium text-pretty">
+      <p className="max-w-[34ch] text-xl leading-snug font-medium text-pretty lg:text-2xl">
         {text}
       </p>
       {note === undefined ? null : (
         <p
           className={cn(
-            "mt-2 max-w-[48ch] text-base leading-snug text-pretty",
+            "mt-2 max-w-[48ch] text-base leading-snug text-pretty lg:text-lg",
             noteClassName,
           )}
         >

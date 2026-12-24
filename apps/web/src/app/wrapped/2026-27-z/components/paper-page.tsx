@@ -60,7 +60,7 @@ export function PaperPage({
           <h1 className="text-4xl leading-none font-extrabold tracking-tight text-balance sm:text-6xl">
             Twój semestr w Testowniku
           </h1>
-          <p className="mt-3 text-lg text-(--ink-soft)">
+          <p className="mt-3 text-lg text-pretty text-(--ink-soft)">
             {semester.label}, {semester.dateRange}
           </p>
         </div>

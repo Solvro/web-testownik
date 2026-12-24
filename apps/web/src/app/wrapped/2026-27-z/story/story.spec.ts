@@ -15,7 +15,7 @@ import { createSemester, rankBand, weekTotal } from "./semester";
 
 const text = (value: string) => value.replaceAll("\u00A0", " ");
 
-const day = (value: string) => new Date(`${value}T00:00:00Z`);
+const utc = (value: string) => new Date(`${value}T00:00:00Z`);
 const answersNote = (name: keyof typeof people) =>
   text(createCaption("answers", createSemester(people[name])).note ?? "");
 
@@ -40,13 +40,15 @@ describe("Polish numbers", () => {
   });
 
   it("writes ranges of days", () => {
-    expect(formatDays(day("2027-01-14"), day("2027-01-20"))).toBe(
+    expect(text(formatDays(utc("2027-01-14"), utc("2027-01-20")))).toBe(
       "14–20 stycznia",
     );
-    expect(formatDays(day("2026-12-31"), day("2027-01-06"))).toBe(
+    expect(text(formatDays(utc("2026-12-31"), utc("2027-01-06")))).toBe(
       "31 grudnia – 6 stycznia",
     );
-    expect(formatDays(day("2027-02-28"), day("2027-02-28"))).toBe("28 lutego");
+    expect(text(formatDays(utc("2027-02-28"), utc("2027-02-28")))).toBe(
+      "28 lutego",
+    );
   });
 });
 
@@ -61,7 +63,7 @@ describe("how far the light got", () => {
     [3000, "ponad dwa razy dalej", ["sun", "voyager"]],
     [7205, "ponad 5 razy dalej", ["sun", "voyager"]],
   ])("%i minutes", (minutes, part, bodies) => {
-    expect(lightSentence(minutes)).toContain(part);
+    expect(text(lightSentence(minutes))).toContain(part);
     expect(passedBodies(minutes)).toEqual(bodies);
   });
 });

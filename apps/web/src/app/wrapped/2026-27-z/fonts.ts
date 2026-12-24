@@ -7,4 +7,6 @@ export const digits = localFont({
   display: "block",
   variable: "--font-digits",
   adjustFontFallback: false,
+  // Its percent sign looks like an X; the text face has a clear one.
+  declarations: [{ prop: "unicode-range", value: "U+2F-39, U+2013" }],
 });

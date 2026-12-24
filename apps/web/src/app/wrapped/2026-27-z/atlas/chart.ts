@@ -1,6 +1,6 @@
 import { CORE, createStars, dayRadius } from "../story/sampling";
 import type { Star } from "../story/sampling";
-import type { Semester } from "../story/semester";
+import type { ActivityGrid, Semester } from "../story/semester";
 
 export const PAPER = "#e9eff6";
 export const INK = "#14337a";
@@ -85,6 +85,55 @@ function drawStars(
   }
 }
 
+/** The middle of the four quietest hours, where labels cover the least. */
+function quietTurn(hours: readonly number[]): number {
+  let quietest = 0;
+  let least = Number.POSITIVE_INFINITY;
+  for (let start = 0; start < 24; start++) {
+    const sum = [0, 1, 2, 3].reduce(
+      (result, step) => result + hours[(start + step) % 24],
+      0,
+    );
+    if (sum < least) {
+      least = sum;
+      quietest = start;
+    }
+  }
+  return (quietest + 2) / 24;
+}
+
+function drawMonths(
+  context: CanvasRenderingContext2D,
+  semester: Semester,
+  grid: ActivityGrid,
+  { x, y, radius, font }: Chart,
+  size: number,
+): void {
+  const angle = quietTurn(semester.hours) * 2 * Math.PI;
+  context.font = `600 ${size.toString()}px ${font}`;
+  context.lineJoin = "round";
+  context.lineWidth = size * 0.36;
+  context.strokeStyle = PAPER;
+  context.fillStyle = GOLD;
+  let last = Number.NEGATIVE_INFINITY;
+  for (let day = 0; day < grid.days; day++) {
+    const date = new Date(grid.start.getTime() + day * 86_400_000);
+    if (day === 0 || date.getUTCDate() === 1) {
+      // Halfway through the month; rings get narrow towards the rim.
+      const at = dayRadius(Math.min(day + 15, grid.days), grid.days) * radius;
+      const room = Math.abs(Math.sin(angle)) * 1.9 + Math.abs(Math.cos(angle));
+      if (at - last >= size * room) {
+        const text = SHORT_MONTHS[date.getUTCMonth()];
+        const textX = x + Math.sin(angle) * at;
+        const textY = y - Math.cos(angle) * at;
+        context.strokeText(text, textX, textY);
+        context.fillText(text, textX, textY);
+        last = at;
+      }
+    }
+  }
+}
+
 /** The galaxy from above, as ink on paper. */
 export function drawChart(
   context: CanvasRenderingContext2D,
@@ -92,7 +141,7 @@ export function drawChart(
   chart: Chart,
 ): void {
   const { x, y, radius, font, guides } = chart;
-  const label = radius * 0.085;
+  const label = Math.max(14, radius * 0.085);
   context.save();
   context.textAlign = "center";
   context.textBaseline = "middle";
@@ -153,25 +202,7 @@ export function drawChart(
   drawStars(context, createStars(semester), chart);
 
   if (guides && semester.grid !== null) {
-    const { grid } = semester;
-    context.font = `600 ${(label * 0.72).toString()}px ${font}`;
-    context.lineJoin = "round";
-    context.lineWidth = label * 0.36;
-    context.strokeStyle = PAPER;
-    context.fillStyle = GOLD;
-    for (let day = 0; day < grid.days; day++) {
-      const date = new Date(grid.start.getTime() + day * 86_400_000);
-      if (day === 0 || date.getUTCDate() === 1) {
-        const text = SHORT_MONTHS[date.getUTCMonth()];
-        // Along the line to 3 o'clock, just outside each month's first day.
-        const at = dayRadius(Math.min(day + 9, grid.days), grid.days) * radius;
-        const angle = (9 / 24) * 2 * Math.PI;
-        const textX = x + Math.sin(angle) * at;
-        const textY = y - Math.cos(angle) * at;
-        context.strokeText(text, textX, textY);
-        context.fillText(text, textX, textY);
-      }
-    }
+    drawMonths(context, semester, semester.grid, chart, label * 0.86);
   }
   context.restore();
 }

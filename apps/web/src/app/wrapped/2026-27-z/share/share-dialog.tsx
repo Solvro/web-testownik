@@ -122,8 +122,8 @@ export function ShareDialog({
                 Udostępnij semestr
               </DialogTitle>
               <DialogDescription className="text-base">
-                Na obrazku są tylko sumy. Nie ma na nim imienia, nazw quizów ani
-                pytań.
+                Same sumy, chyba że włączysz coś więcej. Imienia, nazw quizów i
+                pytań nie ma tu nigdy.
               </DialogDescription>
             </div>
             {semester.rankBand === null ? null : (

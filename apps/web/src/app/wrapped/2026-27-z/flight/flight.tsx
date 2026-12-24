@@ -11,6 +11,7 @@ import { CaptionText } from "../components/caption";
 import { ChartCanvas } from "../components/chart-canvas";
 import { HardestQuestion, QuizList } from "../components/details";
 import { HideNames } from "../components/hide-names";
+import { digits } from "../fonts";
 import { ShareDialog } from "../share/share-dialog";
 import { usePoster } from "../share/use-poster";
 import { createCaption } from "../story/captions";
@@ -342,7 +343,10 @@ export function Flight({
       role="dialog"
       aria-modal="true"
       aria-label="Testownik Wrapped, przelot przez semestr"
-      className="winter fixed inset-0 z-50 overflow-hidden bg-(--night) text-(--starlight) select-none"
+      className={cn(
+        digits.variable,
+        "winter fixed inset-0 z-50 overflow-hidden bg-(--night) text-(--starlight) select-none",
+      )}
     >
       <div
         ref={stageRef}
@@ -372,12 +376,12 @@ export function Flight({
       </div>
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-[52%] bg-linear-to-t from-[#04060e]/92 via-[#04060e]/70 via-55% to-transparent landscape:inset-y-0 landscape:right-auto landscape:h-auto landscape:w-[56%] landscape:bg-linear-to-r"
+        className="winter-scrim pointer-events-none absolute inset-x-0 bottom-0 h-[56%] landscape:inset-y-0 landscape:right-auto landscape:h-auto landscape:w-[62%]"
       />
 
       <div
         className={cn(
-          "pointer-events-none absolute inset-x-0 bottom-0 flex max-h-full flex-col justify-end px-5 pb-[calc(4.75rem+env(safe-area-inset-bottom))] transition-opacity duration-300 landscape:inset-y-0 landscape:right-auto landscape:w-[42%] landscape:justify-center landscape:pt-16 landscape:pl-[max(2rem,5vw)]",
+          "pointer-events-none absolute inset-x-0 bottom-0 flex max-h-full flex-col justify-end px-5 pb-[calc(4.75rem+env(safe-area-inset-bottom))] transition-opacity duration-300 landscape:inset-y-0 landscape:right-auto landscape:w-[42%] landscape:justify-center landscape:pt-16 landscape:pl-[max(2rem,5vw)] [@media(max-height:500px)]:landscape:w-1/2",
           state?.captionVisible === false && "opacity-0",
           onPaper && "invisible",
         )}
@@ -385,15 +389,17 @@ export function Flight({
         <div
           ref={captionRef}
           key={captionStop}
-          className="max-h-full overflow-y-auto [--figure-size:min(9.5rem,20dvh)]"
+          className="max-h-full overflow-y-auto [--figure-size:min(9.5rem,20dvh)] [@media(max-height:500px)]:pointer-events-auto"
         >
           {isStart ? (
             <>
-              <h1 className="text-4xl leading-tight font-bold text-balance landscape:text-5xl">
+              <h1 className="text-4xl leading-tight font-bold text-balance lg:text-5xl [@media(max-height:500px)]:text-2xl">
                 {caption.text}
               </h1>
-              <p className="mt-3 text-lg text-(--mist)">{caption.note}</p>
-              <div className="pointer-events-auto mt-6 flex flex-wrap items-center gap-2">
+              <p className="mt-3 text-lg text-pretty text-(--mist)">
+                {caption.note}
+              </p>
+              <div className="pointer-events-auto mt-6 flex flex-wrap items-center gap-2 [@media(max-height:500px)]:mt-3">
                 <Button
                   size="lg"
                   ref={startRef}
@@ -423,7 +429,7 @@ export function Flight({
             <QuizList
               quizzes={semester.quizzes}
               hideNames={hideNames}
-              className="mt-3 max-w-[30rem] gap-1.5"
+              className="mt-3 max-w-[30rem] gap-1.5 [@media(max-height:700px)]:[&_.line-clamp-2]:line-clamp-1"
               itemStyle={(order) => ({
                 animation: `winter-light-up 300ms ${(order * 500).toString()}ms both`,
               })}
@@ -459,9 +465,9 @@ export function Flight({
             className="absolute inset-0 size-full"
           />
         )}
-        <div className="absolute inset-x-0 bottom-0 flex flex-col gap-5 px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] landscape:inset-y-0 landscape:right-auto landscape:w-[42%] landscape:justify-center landscape:pl-[max(2rem,5vw)]">
+        <div className="absolute inset-x-0 bottom-0 flex max-h-full flex-col gap-5 overflow-y-auto px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] landscape:inset-y-0 landscape:right-auto landscape:w-[42%] landscape:justify-center landscape:pt-14 landscape:pl-[max(2rem,5vw)] [@media(max-height:500px)]:gap-3 [@media(max-height:500px)]:landscape:w-1/2">
           <div>
-            <h2 className="text-3xl leading-tight font-bold text-balance landscape:text-5xl">
+            <h2 className="text-3xl leading-tight font-bold text-balance lg:text-5xl [@media(max-height:500px)]:text-2xl">
               Tak wygląda Twój semestr z góry.
             </h2>
             <p className="mt-2 text-lg text-(--ink-soft)">{semester.label}</p>

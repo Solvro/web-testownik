@@ -46,14 +46,14 @@ const MONTHS_GENITIVE = [
 
 /** "12–18 stycznia" or "28 grudnia – 3 stycznia". */
 export function formatDays(from: Date, to: Date): string {
-  const last = `${to.getUTCDate().toString()} ${MONTHS_GENITIVE[to.getUTCMonth()]}`;
+  const last = `${to.getUTCDate().toString()}\u00A0${MONTHS_GENITIVE[to.getUTCMonth()]}`;
   if (from.getTime() === to.getTime()) {
     return last;
   }
   const first = from.getUTCDate().toString();
   return from.getUTCMonth() === to.getUTCMonth()
     ? `${first}–${last}`
-    : `${first} ${MONTHS_GENITIVE[from.getUTCMonth()]} – ${last}`;
+    : `${first}\u00A0${MONTHS_GENITIVE[from.getUTCMonth()]} – ${last}`;
 }
 
 function timeCaption({ minutes }: Semester): Caption {
@@ -67,7 +67,7 @@ function timeCaption({ minutes }: Semester): Caption {
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   const note = mentionsVoyager(minutes)
-    ? "Voyager 1 leci od 1977 roku. 18 listopada był dokładnie jeden dzień świetlny od Ziemi."
+    ? "Voyager\u00A01 leci od 1977 roku. 18 listopada był dokładnie jeden dzień świetlny od Ziemi."
     : undefined;
   return hours === 0
     ? {
@@ -220,7 +220,7 @@ export function createCaption(stop: StopId, semester: Semester): Caption {
       return {
         title: "Początek",
         text: "Twój semestr widziany z daleka.",
-        note: `${semester.label}, ${semester.dateRange}`,
+        note: `${semester.label}, ${semester.dateRange.replaceAll(" ", "\u00A0")}`,
       };
     }
     case "time": {
