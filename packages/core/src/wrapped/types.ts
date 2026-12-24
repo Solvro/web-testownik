@@ -14,6 +14,19 @@ export interface WrappedSeason {
 export interface WrappedStudyTime {
   /** Total minutes studied; formatted client-side as "X godz Y min". */
   total_minutes: number;
+  /** Missing in reports from before the winter of 2026/27. */
+  active_days?: number;
+}
+
+/** Answers per week of the term and hour of the day, at `week * 24 + hour`. */
+export interface WrappedActivity {
+  /** First day of the term, for example "2026-10-01". */
+  start: string;
+  /** Last day of the term. */
+  end: string;
+  weeks: number;
+  total: number[];
+  correct: number[];
 }
 
 export interface WrappedVolume {
@@ -76,6 +89,8 @@ export interface WrappedData {
   is_empty: boolean;
   /** True for the platform-wide (global) Wrapped. */
   is_global?: boolean;
+  /** Term id, for example "2026/27-Z". */
+  term?: string | null;
   season: WrappedSeason | null;
   /** Present only when `is_empty` is false. */
   study_time?: WrappedStudyTime;
@@ -86,6 +101,8 @@ export interface WrappedData {
   hardest_question?: WrappedHardestQuestion | null;
   creator_impact?: WrappedCreatorImpact | null;
   rank?: WrappedRank;
+  /** Null in reports made before it was added. */
+  activity?: WrappedActivity | null;
   /** Optional first-name personalisation. */
   name?: string;
 }
