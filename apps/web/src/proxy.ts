@@ -45,7 +45,6 @@ const PUBLIC_ASSET_PREFIXES = [
   "/favicon/",
   "/images/",
   "/models/",
-  "/news/",
   "/sounds/",
 ];
 

@@ -20,7 +20,7 @@ export const REPOSITORY_URL = "https://github.com/Solvro/web-testownik";
 export const STORY_HEADING = "Nasza historia";
 
 /** Where the update note's "Zobacz więcej" and its posts lead. */
-export const BLOG_PATH = "/blog";
+export const BLOG_PATH = "/news";
 
 export const STORY: readonly TimelineEntry[] = [
   {

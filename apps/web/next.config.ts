@@ -22,11 +22,16 @@ const nextConfig: NextConfig = {
   },
   // Printed QR codes point here; keep them temporary so the target can change.
   redirects() {
-    return ["wlep", "rollup"].map((campaign) => ({
-      source: `/${campaign}`,
-      destination: `/?landing=true&utm_source=qr&utm_campaign=${campaign}`,
-      permanent: false,
-    }));
+    return [
+      ...["wlep", "rollup"].map((campaign) => ({
+        source: `/${campaign}`,
+        destination: `/?landing=true&utm_source=qr&utm_campaign=${campaign}`,
+        permanent: false,
+      })),
+      // The landing page linked here before the news pages existed.
+      { source: "/blog", destination: "/news", permanent: true },
+      { source: "/blog/:slug", destination: "/news/:slug", permanent: true },
+    ];
   },
   transpilePackages: ["@testownik/core"],
   serverExternalPackages: ["sharp"],
