@@ -75,6 +75,14 @@ describe("before the story", () => {
     expect(await screen.findByText(/najwcześniej 1 marca/)).toBeVisible();
   });
 
+  it("does not call an unknown term switched off", async () => {
+    await open(missing("wrapped_unknown_term"));
+    expect(
+      await screen.findByText("Tego semestru jeszcze tu nie ma"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/wyłączony/)).not.toBeInTheDocument();
+  });
+
   it("does not show another term's report", async () => {
     await open(report({ ...people.typical, term: "2025/26-L" }));
     expect(

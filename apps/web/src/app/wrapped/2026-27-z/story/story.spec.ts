@@ -65,7 +65,13 @@ describe("how far the light got", () => {
     [1500, "dogoniłoby sondę Voyager 1", ["sun", "voyager"]],
     [2832, "prawie drugie tyle", ["sun", "voyager"]],
     [2000, "dużo dalej", ["sun", "voyager"]],
+    [
+      2880,
+      "Światło pokonałoby dystans dwóch dni świetlnych.",
+      ["sun", "voyager"],
+    ],
     [3000, "ponad dwa razy dalej", ["sun", "voyager"]],
+    [4320, "doleciałoby 3 razy dalej", ["sun", "voyager"]],
     [7205, "ponad 5 razy dalej", ["sun", "voyager"]],
   ])("%i minutes", (minutes, part, bodies) => {
     expect(text(lightSentence(minutes))).toContain(part);
@@ -184,14 +190,17 @@ describe("semester", () => {
 describe("captions", () => {
   it("says so when a star stands for several answers", () => {
     expect(answersNote("typical")).toContain(
-      "Każda gwiazda to jedna odpowiedź.",
+      "Każda gwiazda w dysku to jedna odpowiedź.",
     );
     expect(answersNote("accurate")).toContain(
-      "Jedna gwiazda to około 2 odpowiedzi.",
+      "Jedna gwiazda w dysku to średnio około 2 odpowiedzi.",
     );
     expect(answersNote("heavy")).toContain(
-      "Jedna gwiazda to około 7 odpowiedzi.",
+      "Jedna gwiazda w dysku to średnio około 7 odpowiedzi.",
     );
+    expect(
+      text(createCaption("rank", createSemester(people.typical)).note ?? ""),
+    ).toContain("aktywnych osób z kontem w Testowniku");
     expect(answersNote("noGrid")).toContain("tylko ilustracją");
   });
 
@@ -206,7 +215,7 @@ describe("captions", () => {
       "Każda kropka to jedna odpowiedź.",
     );
     const heavy = text(describeChart(createSemester(people.heavy)));
-    expect(heavy).toContain("Jedna kropka to około 7 odpowiedzi.");
+    expect(heavy).toContain("Jedna kropka to średnio około 7 odpowiedzi.");
     expect(heavy).toContain("tydzień semestru");
   });
 

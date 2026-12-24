@@ -90,8 +90,10 @@ function timeCaption({ minutes }: Semester): Caption {
 }
 
 /** What one mark stands for: "gwiazda" in the film, "kropka" on paper. */
-export function starScale(answers: number, mark: "gwiazda" | "kropka"): string {
+export function starScale(answers: number, kind: "gwiazda" | "kropka"): string {
   const ratio = answersPerStar(answers);
+  // The sky around the disc is full of other stars.
+  const mark = kind === "gwiazda" ? "gwiazda w\u00A0dysku" : kind;
   if (ratio === 1) {
     return `Każda ${mark} to jedna odpowiedź.`;
   }
@@ -99,7 +101,7 @@ export function starScale(answers: number, mark: "gwiazda" | "kropka"): string {
     ratio < 10
       ? ratio.toFixed(1).replace(".0", "").replace(".", ",")
       : formatNumber(ratio);
-  return `Jedna ${mark} to około ${count}\u00A0odpowiedzi.`;
+  return `Jedna ${mark} to średnio około ${count}\u00A0odpowiedzi.`;
 }
 
 /** The chart in words, for people who cannot see it. */
@@ -237,7 +239,7 @@ function rankCaption({ rankBand }: Semester): Caption {
         figure: rankBand.toString(),
         unit: "procent najwytrwalszych",
         text: "Jesteś w tej grupie. Twoja galaktyka to ta złota.",
-        note: "Wśród osób, które uczyły się w\u00A0tym semestrze. Liczą się czas nauki, odpowiedzi i dni z nauką.",
+        note: "Wśród aktywnych osób z\u00A0kontem w\u00A0Testowniku. Liczą się czas nauki, odpowiedzi i dni z nauką.",
       };
 }
 
