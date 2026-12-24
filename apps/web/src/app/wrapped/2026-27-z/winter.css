@@ -1,0 +1,83 @@
+.winter {
+  --night: #04060e;
+  --starlight: #eef3ff;
+  --mist: #b9c7e4;
+  --gold: #ffc65c;
+  --paper: #e9eff6;
+  --ink: #14337a;
+  --ink-soft: #44578a;
+}
+
+/* The digits shrink with their number, so that they always fit the column. */
+.winter-figure {
+  font-family: var(--font-digits), "Hanken Grotesk", sans-serif;
+  /* Wide enough that "2 413" does not read as one block. */
+  word-spacing: 0.08em;
+  font-weight: 900;
+  font-size: min(
+    var(--figure-size, 9rem),
+    calc(100cqw / (var(--characters) * 0.64))
+  );
+  line-height: 0.86;
+  letter-spacing: -0.02em;
+}
+
+/* Eased by hand: a plain two-colour gradient shows an edge on a dark sky. */
+.winter-scrim {
+  --towards: to top;
+  background: linear-gradient(
+    var(--towards),
+    rgb(4 6 14 / 88%),
+    rgb(4 6 14 / 80%) 35%,
+    rgb(4 6 14 / 58%) 58%,
+    rgb(4 6 14 / 26%) 78%,
+    rgb(4 6 14 / 7%) 92%,
+    transparent
+  );
+}
+@media (orientation: landscape) {
+  .winter-scrim {
+    --towards: to right;
+  }
+}
+
+/* The invisible thumb is as wide as one segment, so a click lands on it. */
+.winter-progress {
+  appearance: none;
+  cursor: pointer;
+  opacity: 0;
+}
+.winter-progress::-webkit-slider-runnable-track {
+  height: 100%;
+}
+.winter-progress::-webkit-slider-thumb {
+  appearance: none;
+  width: calc(100cqw / var(--segments));
+  height: 100%;
+}
+.winter-progress::-moz-range-thumb {
+  width: calc(100cqw / var(--segments));
+  height: 100%;
+  border: 0;
+}
+
+.winter[data-input="pointer"] button:focus-visible {
+  border-color: transparent;
+  box-shadow: none;
+  outline: none;
+}
+
+/* Opacity only: the browser moves it without painting anything again. */
+.winter-pulse {
+  animation: winter-pulse 1.7s ease-in-out infinite alternate;
+}
+@keyframes winter-pulse {
+  from {
+    opacity: 0.25;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .winter-pulse {
+    animation: none;
+  }
+}
