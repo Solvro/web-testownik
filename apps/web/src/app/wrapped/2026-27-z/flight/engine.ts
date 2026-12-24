@@ -1,0 +1,281 @@
+import type { Semester } from "../story/semester";
+import { Journey } from "./journey";
+import type { Moment } from "./journey";
+import { createCamera, project } from "./matrix";
+import type { Camera } from "./matrix";
+import { Quality, maxScale } from "./quality";
+import { Renderer } from "./renderer";
+import type { Rect } from "./renderer";
+import { SETTLE_SECONDS, createViews } from "./stops";
+
+/** Just under two frames at 120 Hz: more would only heat the phone up. */
+const MIN_FRAME_MS = 10.5;
+/** A longer pause was the browser's, not ours; time does not jump. */
+const MAX_STEP_SECONDS = 0.1;
+
+/** Where the chart has to be drawn to land exactly on the galaxy. */
+export interface Disc {
+  x: number;
+  y: number;
+  radius: number;
+}
+
+/** What the controls and the captions need to know. */
+export interface FlightState {
+  index: number;
+  /** The stop described by the caption: the last one until the next is near. */
+  caption: number;
+  captionVisible: boolean;
+  playing: boolean;
+  /** The semester was replayed and the chart takes over. */
+  paper: boolean;
+  disc: Disc;
+}
+
+interface Handlers {
+  onState: (state: FlightState) => void;
+  onFrame: (moment: Moment, camera: Camera) => void;
+  /** The browser took the graphics away. */
+  onLost: () => void;
+}
+
+function discAt(width: number, height: number): Disc {
+  const aspect = width / height;
+  const camera = createCamera(createViews(aspect).finale, aspect);
+  const middle = project(camera, [0, 0, 0]);
+  const rim = project(camera, [100, 0, 0]);
+  return {
+    x: middle.x * width,
+    y: middle.y * height,
+    radius: (rim.x - middle.x) * width,
+  };
+}
+
+/** Runs the journey on the screen: frames, size, quality and visibility. */
+export class Engine {
+  readonly canvas: HTMLCanvasElement;
+  private readonly renderer: Renderer;
+  private readonly journey: Journey;
+  private readonly quality: Quality;
+  private readonly observer: ResizeObserver;
+  private readonly abort = new AbortController();
+  private request = 0;
+  private last = 0;
+  private clock = 0;
+  private stale = true;
+  private width = 1;
+  private height = 1;
+  private state: FlightState;
+
+  private constructor(
+    private readonly container: HTMLElement,
+    semester: Semester,
+    initialStop: number,
+    private readonly handlers: Handlers,
+  ) {
+    this.canvas = document.createElement("canvas");
+    this.canvas.style.cssText =
+      "position:absolute;inset:0;width:100%;height:100%";
+    const renderer = Renderer.create(this.canvas, semester);
+    if (renderer === null) {
+      throw new Error("WebGL2 is not available");
+    }
+    this.renderer = renderer;
+    this.measure();
+    this.journey = new Journey(semester, this.width / this.height);
+    this.journey.jump(initialStop);
+    this.quality = new Quality(this.scaleLimit());
+    this.state = {
+      index: this.journey.index,
+      caption: this.journey.index,
+      captionVisible: true,
+      playing: false,
+      paper: false,
+      disc: discAt(this.width, this.height),
+    };
+    this.renderer.resize(this.width, this.height, this.quality.scale);
+    container.append(this.canvas);
+
+    const { signal } = this.abort;
+    this.canvas.addEventListener(
+      "webglcontextlost",
+      (event) => {
+        event.preventDefault();
+        cancelAnimationFrame(this.request);
+        handlers.onLost();
+      },
+      { signal },
+    );
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        this.wake();
+      },
+      { signal },
+    );
+    this.observer = new ResizeObserver(() => {
+      this.resize();
+    });
+    this.observer.observe(container);
+    handlers.onState(this.state);
+    this.renderer.warm(this.journey.moment());
+    this.wake();
+  }
+
+  /** Null when the browser cannot draw the film. */
+  static create(
+    container: HTMLElement,
+    semester: Semester,
+    initialStop: number,
+    handlers: Handlers,
+  ): Engine | null {
+    try {
+      return new Engine(container, semester, initialStop, handlers);
+    } catch {
+      return null;
+    }
+  }
+
+  play(): void {
+    this.journey.play();
+    this.wake();
+  }
+
+  pause(): void {
+    this.journey.pause();
+    this.wake();
+  }
+
+  toggle(): void {
+    if (this.journey.playing) {
+      this.pause();
+    } else {
+      this.play();
+    }
+  }
+
+  go(index: number): void {
+    this.journey.go(index);
+    this.wake();
+  }
+
+  step(direction: 1 | -1): void {
+    this.go(this.journey.index + direction);
+  }
+
+  replay(): void {
+    this.journey.jump(0);
+    this.play();
+  }
+
+  setQuiet(rect: Rect | null): void {
+    this.renderer.setQuiet(rect);
+    this.stale = true;
+    this.wake();
+  }
+
+  dispose(): void {
+    cancelAnimationFrame(this.request);
+    this.abort.abort();
+    this.observer.disconnect();
+    this.renderer.dispose();
+    this.canvas.remove();
+  }
+
+  /** Start frames again if there is anything to show. */
+  private wake(): void {
+    this.report();
+    if (this.request === 0 && !document.hidden) {
+      this.last = 0;
+      this.request = requestAnimationFrame(this.frame);
+    }
+  }
+
+  private readonly frame = (now: number): void => {
+    this.request = 0;
+    if (document.hidden) {
+      return;
+    }
+    const elapsed = this.last === 0 ? 0 : now - this.last;
+    if (this.last !== 0 && elapsed < MIN_FRAME_MS) {
+      this.request = requestAnimationFrame(this.frame);
+      return;
+    }
+    this.last = now;
+    const { journey, renderer } = this;
+    const seconds = Math.min(MAX_STEP_SECONDS, elapsed / 1000);
+    const moving = journey.moving;
+    journey.advance(seconds);
+    if (moving || this.stale) {
+      this.clock += seconds;
+      this.stale = false;
+      const moment = journey.moment();
+      renderer.draw(moment, seconds, this.clock);
+      this.handlers.onFrame(moment, renderer.camera);
+      if (moving && elapsed > 0 && this.quality.frame(elapsed)) {
+        renderer.resize(this.width, this.height, this.quality.scale);
+        this.stale = true;
+      }
+    }
+    this.report();
+    if (journey.moving || journey.playing || this.stale) {
+      this.request = requestAnimationFrame(this.frame);
+    }
+  };
+
+  private report(): void {
+    const { journey, state } = this;
+    const moment = journey.moment();
+    const near = moment.leaving === null || moment.arrival > 0.6;
+    const next: FlightState = {
+      index: journey.index,
+      caption: near ? journey.index : state.caption,
+      captionVisible: near,
+      playing: journey.playing,
+      paper:
+        moment.stop === "finale" &&
+        moment.leaving === null &&
+        moment.time >= SETTLE_SECONDS.finale - 0.1,
+      disc: state.disc,
+    };
+    if (
+      next.index !== state.index ||
+      next.caption !== state.caption ||
+      next.captionVisible !== state.captionVisible ||
+      next.playing !== state.playing ||
+      next.paper !== state.paper
+    ) {
+      this.state = next;
+      this.handlers.onState(next);
+    }
+  }
+
+  private measure(): void {
+    this.width = Math.max(1, this.container.clientWidth);
+    this.height = Math.max(1, this.container.clientHeight);
+  }
+
+  private scaleLimit(): number {
+    return maxScale({
+      width: this.width,
+      height: this.height,
+      pixelRatio: window.devicePixelRatio,
+      touch: window.matchMedia("(pointer: coarse)").matches,
+    });
+  }
+
+  private resize(): void {
+    const { width, height } = this;
+    this.measure();
+    if (width === this.width && height === this.height) {
+      return;
+    }
+    this.journey.resize(this.width / this.height);
+    this.quality.setLimit(this.scaleLimit());
+    this.renderer.resize(this.width, this.height, this.quality.scale);
+    this.state = { ...this.state, disc: discAt(this.width, this.height) };
+    this.handlers.onState(this.state);
+    this.stale = true;
+    this.wake();
+  }
+}

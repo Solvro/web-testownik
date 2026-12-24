@@ -1,0 +1,166 @@
+import { env } from "@/env";
+
+import { WINTER_2027 } from "../../editions";
+import { INK, PAPER, drawChart, withoutActivity } from "../atlas/chart";
+import { digits } from "../fonts";
+import { counted, formatNumber, plural } from "../story/plural";
+import type { Semester } from "../story/semester";
+
+export const POSTER_WIDTH = 1080;
+export const POSTER_HEIGHT = 1920;
+const MARGIN = 96;
+const INK_SOFT = "#44578a";
+
+export interface PosterOptions {
+  /** Show the ranking band. */
+  rank: boolean;
+  /** Show at which hours and in which weeks the answers were given. */
+  activity: boolean;
+}
+
+export interface Poster {
+  blob: Blob;
+  url: string;
+}
+
+/** What stands on the image. Never a name, a quiz or a question. */
+export function posterFacts(
+  semester: Semester,
+  options: PosterOptions,
+): { value: string; label: string }[] {
+  const { answers, minutes, accuracyPercent, correct, rankBand } = semester;
+  const hours = Math.floor(minutes / 60);
+  return [
+    {
+      value: formatNumber(answers),
+      label: plural(answers, "odpowiedź", "odpowiedzi", "odpowiedzi"),
+    },
+    hours > 0
+      ? { value: formatNumber(hours), label: "godz nauki" }
+      : { value: minutes.toString(), label: "min nauki" },
+    accuracyPercent === null
+      ? {
+          value: `${correct.toString()}/${answers.toString()}`,
+          label: "dobrze",
+        }
+      : { value: `${accuracyPercent.toString()}%`, label: "dobrych" },
+    ...(options.rank && rankBand !== null
+      ? [{ value: `${rankBand.toString()}%`, label: "najwytrwalszych" }]
+      : []),
+  ];
+}
+
+export function posterAddress(site: string): string {
+  return `${new URL(site).host}${WINTER_2027.path}`;
+}
+
+/** The largest size, up to `size`, at which the text fits the width. */
+function fitFont(
+  context: CanvasRenderingContext2D,
+  text: string,
+  width: number,
+  size: number,
+  font: (size: number) => string,
+): void {
+  context.font = font(size);
+  const measured = context.measureText(text).width;
+  if (measured > width) {
+    context.font = font(Math.floor((size * width) / measured));
+  }
+}
+
+export async function createPoster(
+  semester: Semester,
+  options: PosterOptions,
+): Promise<Poster> {
+  const canvas = document.createElement("canvas");
+  canvas.width = POSTER_WIDTH;
+  canvas.height = POSTER_HEIGHT;
+  const context = canvas.getContext("2d");
+  if (context === null) {
+    throw new Error("Canvas is not available");
+  }
+  const sans = getComputedStyle(document.body).fontFamily;
+  const figures = digits.style.fontFamily;
+  await Promise.all([
+    document.fonts.load(`900 100px ${figures}`, "0123456789%"),
+    document.fonts.load(`600 40px ${sans}`),
+    document.fonts.load(`800 40px ${sans}`),
+  ]);
+
+  context.fillStyle = PAPER;
+  context.fillRect(0, 0, POSTER_WIDTH, POSTER_HEIGHT);
+  context.fillStyle = INK;
+  context.textBaseline = "alphabetic";
+  context.font = `800 84px ${sans}`;
+  context.fillText("Mój semestr", MARGIN, 190);
+  context.fillText("w Testowniku", MARGIN, 280);
+  context.fillStyle = INK_SOFT;
+  fitFont(
+    context,
+    semester.label,
+    POSTER_WIDTH - 2 * MARGIN,
+    40,
+    (size) => `600 ${size.toString()}px ${sans}`,
+  );
+  context.fillText(semester.label, MARGIN, 350);
+
+  drawChart(context, options.activity ? semester : withoutActivity(semester), {
+    x: POSTER_WIDTH / 2,
+    y: 850,
+    radius: options.activity ? 380 : 424,
+    font: sans,
+    guides: options.activity,
+  });
+
+  const facts = posterFacts(semester, options);
+  const gap = 48;
+  const column = (POSTER_WIDTH - 2 * MARGIN - gap) / 2;
+  const top = 1470;
+  for (const [index, { value, label }] of facts.entries()) {
+    const x = MARGIN + (index % 2) * (column + gap);
+    const y = top + Math.floor(index / 2) * 200;
+    context.fillStyle = INK;
+    fitFont(
+      context,
+      value,
+      column,
+      132,
+      (size) => `900 ${size.toString()}px ${figures}, ${sans}`,
+    );
+    context.fillText(value, x, y);
+    context.fillStyle = INK_SOFT;
+    context.font = `600 38px ${sans}`;
+    context.fillText(label, x, y + 52);
+  }
+  context.fillStyle = INK;
+  const address = posterAddress(env.NEXT_PUBLIC_SITE_URL);
+  fitFont(
+    context,
+    address,
+    POSTER_WIDTH - 2 * MARGIN,
+    36,
+    (size) => `600 ${size.toString()}px ${sans}`,
+  );
+  context.fillText(address, MARGIN, POSTER_HEIGHT - 88);
+
+  const blob = await new Promise<Blob | null>((resolve) => {
+    canvas.toBlob(resolve, "image/png");
+  });
+  if (blob === null) {
+    throw new Error("The image could not be created");
+  }
+  return { blob, url: URL.createObjectURL(blob) };
+}
+
+/** What the image shows, for people who cannot see it. */
+export function posterDescription(
+  semester: Semester,
+  options: PosterOptions,
+): string {
+  const facts = posterFacts(semester, options)
+    .map(({ value, label }) => `${value} ${label}`)
+    .join(", ");
+  const stars = counted(semester.answers, "gwiazda", "gwiazdy", "gwiazd");
+  return `Plakat z mapą semestru: ${facts}. ${options.activity ? "Mapa pokazuje godziny i tygodnie nauki." : "Układ gwiazd na mapie jest przypadkowy."}${semester.answers < 40 ? ` Na mapie: ${stars}.` : ""}`;
+}
