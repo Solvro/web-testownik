@@ -9,6 +9,7 @@ import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 import { disposeObject, isMesh } from "../components/scene/three/utils";
 import { createAdaptiveQuality } from "./runtime/adaptive-quality";
+import { compileInBackground } from "./runtime/compile-scene";
 
 export interface ParticleObjectOptions {
   /** URL of the asset to display: GLB/glTF, SVG, PNG, JPEG, WebP, or GIF. Object URLs from a file input work too. The format is sniffed from the bytes, not the extension. */
@@ -800,7 +801,7 @@ function createParticleObject(
       const cloud = points;
       if (cloud !== null) {
         cloud.visible = false;
-        await renderer.compileAsync(scene, camera);
+        await compileInBackground(renderer, scene, camera, isStale);
         cloud.visible = true;
         if (isStale()) {
           return;

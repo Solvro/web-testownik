@@ -12,6 +12,8 @@ import type {
   LensWindow,
   LensWindowLimits,
 } from "./runtime/lens-window";
+import { findVisibleBobs } from "./runtime/mirrored-bobs";
+import type { MirroredBob } from "./runtime/mirrored-bobs";
 import {
   cappedDevicePixelRatio,
   createContentTexture,
@@ -264,14 +266,6 @@ void main () {
   outColor = vec4(color * cov, cov);
 }`;
 
-/** An endless CSS animation and its paused double in the captured copy. */
-interface MirroredBob {
-  live: Animation;
-  copy: Animation;
-  /** Where it moves, in CSS pixels of the stage. */
-  bounds: LensBounds;
-}
-
 function endlessAnimations(root: HTMLElement): Animation[] {
   return root
     .getAnimations({ subtree: true })
@@ -280,12 +274,6 @@ function endlessAnimations(root: HTMLElement): Animation[] {
         animation.timeline === document.timeline &&
         animation.effect?.getTiming().iterations === Infinity,
     );
-}
-
-function overlaps(a: LensBounds, b: LensBounds): boolean {
-  return (
-    a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY
-  );
 }
 
 function createBubble(
@@ -450,6 +438,7 @@ function createBubble(
         {
           live: twin,
           copy,
+          target,
           bounds: {
             minX: rect.left - bounds.left - BOB_MARGIN,
             minY: rect.top - bounds.top - BOB_MARGIN,
@@ -461,22 +450,18 @@ function createBubble(
     });
   }
 
-  /** True if any of the bobbing elements is under the droplet. */
+  /** True if any bobbing element shows under the droplet. */
   function syncBobs(area: LensBounds): boolean {
     bobs ??= mirrorBobs();
+    const shown = findVisibleBobs(bobs, area);
     const now = performance.now() / 1000;
-    const isDue = now - bobsSyncedAt >= BOB_INTERVAL_S;
-    let isAny = false;
-    for (const { live, copy, bounds } of bobs) {
-      if (overlaps(area, bounds)) {
-        if (isDue) {
-          copy.currentTime = live.currentTime;
-          bobsSyncedAt = now;
-        }
-        isAny = true;
+    if (shown.length > 0 && now - bobsSyncedAt >= BOB_INTERVAL_S) {
+      bobsSyncedAt = now;
+      for (const { live, copy } of shown) {
+        copy.currentTime = live.currentTime;
       }
     }
-    return isAny;
+    return shown.length > 0;
   }
 
   const trailX = new Float32Array(MAX_TRAIL);
