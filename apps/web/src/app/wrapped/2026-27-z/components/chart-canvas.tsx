@@ -34,11 +34,15 @@ export function ChartCanvas({
     if (canvas === null || context == null) {
       return;
     }
+    let drawn = "";
+    let isGone = false;
     const draw = () => {
       const { clientWidth: width, clientHeight: height } = canvas;
-      if (width === 0 || height === 0) {
+      const size = `${width.toString()}x${height.toString()}`;
+      if (width === 0 || height === 0 || size === drawn) {
         return;
       }
+      drawn = size;
       const scale = Math.min(window.devicePixelRatio, 2);
       canvas.width = Math.round(width * scale);
       canvas.height = Math.round(height * scale);
@@ -49,9 +53,14 @@ export function ChartCanvas({
       });
     };
     const observer = new ResizeObserver(draw);
-    observer.observe(canvas);
-    void document.fonts.ready.then(draw);
+    // Observing reports the first size too, so nothing is drawn before the font.
+    void document.fonts.ready.then(() => {
+      if (!isGone) {
+        observer.observe(canvas);
+      }
+    });
     return () => {
+      isGone = true;
       observer.disconnect();
     };
   }, [semester, place]);

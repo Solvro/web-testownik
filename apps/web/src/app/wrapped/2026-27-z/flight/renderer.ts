@@ -34,17 +34,16 @@ const BODY_ID: Record<Body | "point" | "halo", number> = {
 };
 /** Size and distance from the line of flight, in the same unit. */
 const BODY_SHAPE: Record<
-  Exclude<Body, "sun">,
+  Exclude<Body, "sun" | "voyager">,
   { radius: number; x: number; y: number }
 > = {
   moon: { radius: 0.42, x: -0.75, y: 0.5 },
   neptune: { radius: 0.5, x: -0.8, y: 0.42 },
-  voyager: { radius: 0.5, x: -0.2, y: 0.36 },
 };
 /** When the first and the second body pass, in seconds of the time stop. */
 const PASSES = [
   { from: 0.9, to: 3 },
-  { from: 2.9, to: 5.2 },
+  { from: 2.9, to: 5.4 },
 ];
 /** Seconds in which the front crosses the disc once more at the end. */
 const REPLAY_SECONDS = 3.1;
@@ -85,6 +84,31 @@ function sunAt(
   return { x: (0.02 + 1.9 * past) * free, y: 0.3 * past * free, radius };
 }
 
+/** Up to here the probe comes closer, then it stays for a moment. */
+const PROBE_NEAR = 0.7;
+const PROBE_HOLD = 0.82;
+
+/**
+ * The probe comes from far away, stays beside the way for 0.3 s with a dish as
+ * wide as a fifth of the free area, and is gone. Same units as `sunAt`.
+ */
+function probeAt(
+  progress: number,
+  free: number,
+): { x: number; y: number; radius: number } {
+  const near = Math.min(1, progress / PROBE_NEAR);
+  const hold = Math.min(
+    1,
+    Math.max(0, progress - PROBE_NEAR) / (PROBE_HOLD - PROBE_NEAR),
+  );
+  const past = Math.max(0, progress - PROBE_HOLD) / (1 - PROBE_HOLD);
+  const radius =
+    ((0.245 * free) / (1 + 22 * (1 - near) ** 1.8)) *
+    (1 + 0.04 * hold) *
+    (1 + 2.6 * past ** 2);
+  return { x: -0.42 * radius, y: 0.74 * radius, radius };
+}
+
 const NIGHT = { inner: [0.012, 0.016, 0.034], outer: [0.004, 0.006, 0.014] };
 const BLUE = { inner: [0.03, 0.098, 0.262], outer: [0.008, 0.028, 0.086] };
 const EMBER = { inner: [0.2, 0.062, 0.03], outer: [0.026, 0.014, 0.03] };
@@ -113,7 +137,7 @@ function link(
   return { program, uniforms: {} };
 }
 
-/** Checked after all programs were started, so drivers can compile in parallel. */
+/** Asks for the result, which waits for the compiler if it has not finished. */
 function finish(gl: WebGL2RenderingContext, linked: Program): void {
   const { program, uniforms } = linked;
   if (gl.getProgramParameter(program, gl.LINK_STATUS) !== true) {
@@ -142,6 +166,8 @@ export interface Rect {
 
 export class Renderer {
   camera: Camera;
+  /** Whether the shaders are ready. Until then there is nothing to draw with. */
+  ready = false;
   private readonly programs;
   private readonly buffers: WebGLBuffer[] = [];
   private readonly arrays: WebGLVertexArrayObject[] = [];
@@ -234,9 +260,6 @@ export class Renderer {
         : weekRing(semester.grid, semester.busiestWeek.index);
     this.bodies = passedBodies(semester.minutes);
 
-    for (const program of Object.values(this.programs)) {
-      finish(gl, program);
-    }
     gl.enable(gl.BLEND);
     // Light adds up where alpha is 0; solid shapes cover what is behind them.
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -341,8 +364,33 @@ export class Renderer {
     ];
   }
 
+  /**
+   * To be called once per frame until `ready`. Where the browser can say that
+   * it is still compiling, nothing waits for it. Throws if a shader failed.
+   */
+  prepare(moment: Moment): void {
+    const { gl } = this;
+    const programs = Object.values(this.programs);
+    const parallel = gl.getExtension("KHR_parallel_shader_compile");
+    if (
+      parallel !== null &&
+      programs.some(
+        ({ program }) =>
+          gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR) ===
+          false,
+      )
+    ) {
+      return;
+    }
+    for (const program of programs) {
+      finish(gl, program);
+    }
+    this.ready = true;
+    this.warm(moment);
+  }
+
   /** Use every program once, on a single pixel, before the film starts. */
-  warm(moment: Moment): void {
+  private warm(moment: Moment): void {
     const { gl } = this;
     gl.enable(gl.SCISSOR_TEST);
     gl.scissor(0, 0, 1, 1);
@@ -483,6 +531,8 @@ export class Renderer {
     gl.bindVertexArray(this.stars.array);
     gl.drawArrays(gl.POINTS, 0, this.stars.count);
 
+    const centre: [number, number] = [shiftX * half[0], shiftY * half[1]];
+    const probe = this.probe(clocks.time, free);
     // At rest the same lights are a few faint stars; they stretch with the speed.
     const specks = 1.8 * view.point;
     if (warp > 0.004 || specks > 0.004) {
@@ -493,26 +543,31 @@ export class Renderer {
       gl.uniform2f(streaks.uHalf, ...half);
       gl.uniform2f(streaks.uCenter, ...middle);
       gl.uniform1f(streaks.uFocal, camera.focal);
+      gl.uniform4f(
+        streaks.uCalm,
+        centre[0] + (probe?.x ?? 0),
+        centre[1] + (probe?.y ?? 0),
+        probe?.radius ?? 1,
+        probe === null ? 0 : 0.8 * smooth(0.45, PROBE_NEAR, probe.progress),
+      );
       gl.bindVertexArray(this.streaks);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, STREAK_COUNT);
     }
 
-    const centre: [number, number] = [shiftX * half[0], shiftY * half[1]];
     if (view.point > 0.004) {
-      const pulse = 0.5 + 0.5 * Math.sin(clock * 1.9);
       this.drawBody(
         "halo",
         [...centre, 0.26 * free],
         2.4,
-        view.point * (1 - warp) * (1.25 + 0.1 * pulse),
+        view.point * (1 - warp) * 1.3,
         half,
         scale,
       );
       this.drawBody(
         "point",
-        [...centre, 2.1 + 0.9 * pulse],
+        [...centre, 2.5],
         9,
-        view.point * (0.85 + 0.2 * pulse),
+        view.point * 0.95,
         half,
         scale,
       );
@@ -524,21 +579,20 @@ export class Renderer {
         if (progress <= 0 || progress >= 1) {
           continue;
         }
-        if (body === "sun") {
-          const sun = sunAt(progress, free);
+        if (body === "sun" || body === "voyager") {
+          const { x, y, radius } =
+            body === "sun" ? sunAt(progress, free) : probeAt(progress, free);
           this.drawBody(
             body,
-            [centre[0] + sun.x, centre[1] + sun.y, sun.radius],
-            1.7,
+            [centre[0] + x, centre[1] + y, radius],
+            body === "sun" ? 1.7 : 1.1,
             view.rush * smooth(0, 0.12, progress),
             half,
             scale,
           );
         } else {
           const shape = BODY_SHAPE[body];
-          // A small probe needs more time close by than the Sun.
-          const depth =
-            15 * (1 - progress) ** (body === "voyager" ? 1.7 : 2.4) + 0.12;
+          const depth = 15 * (1 - progress) ** 2.4 + 0.12;
           const size = (camera.focal * half[1]) / depth;
           this.drawBody(
             body,
@@ -585,6 +639,20 @@ export class Renderer {
     }
     gl.deleteTexture(this.activity);
     gl.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+
+  /** The probe, while it is on its way past. */
+  private probe(time: number, free: number) {
+    const pass = PASSES[this.bodies.indexOf("voyager")] as
+      | (typeof PASSES)[number]
+      | undefined;
+    if (pass === undefined) {
+      return null;
+    }
+    const progress = (time - pass.from) / (pass.to - pass.from);
+    return progress <= 0 || progress >= 1
+      ? null
+      : { ...probeAt(progress, free), progress };
   }
 
   private drawBody(

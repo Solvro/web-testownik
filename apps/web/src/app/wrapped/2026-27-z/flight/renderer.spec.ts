@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createSemester } from "../story/semester";
 import type { StopId } from "../story/semester";
@@ -22,6 +22,7 @@ function setUp() {
   }
   renderer.resize(WIDTH, HEIGHT, 1);
   const journey = new Journey(semester, WIDTH / HEIGHT);
+  renderer.prepare(journey.moment());
   const draw = (seconds: number) => {
     calls.length = 0;
     renderer.draw(journey.moment(), seconds, 0);
@@ -131,4 +132,48 @@ it("stars step back gradually when the text moves", () => {
     last = quiet(1 / 60);
   }
   expect(last[1]).toBeCloseTo(1 - (500 / HEIGHT) * 2, 2);
+});
+
+describe("the film", () => {
+  const time = semester.stops.indexOf("time");
+
+  it("keeps the probe in place for a moment", () => {
+    const { journey, draw } = setUp();
+    journey.jump(time);
+    const sizes: number[] = [];
+    for (let frame = 0; frame < 5.4 * 60; frame++) {
+      journey.advance(1 / 60);
+      const probe = draw(1 / 60).find(
+        ({ name, uniforms }) => name === "BODY" && uniforms.uBody[0] === 4,
+      );
+      sizes.push(probe?.uniforms.uCircle[2] ?? 0);
+    }
+    // The dish, four fifths of the radius wide, is a fifth of the screen.
+    const held = sizes.filter(
+      (radius) => Math.abs((radius * 0.8) / WIDTH - 0.2) < 0.015,
+    );
+    expect(held.length / 60).toBeGreaterThanOrEqual(0.3);
+    expect(Math.max(...sizes)).toBeGreaterThan(WIDTH * 0.6);
+  });
+
+  it("is never empty between the last two stops", () => {
+    const { journey, draw } = setUp();
+    journey.jump(semester.stops.indexOf("rank"));
+    journey.play();
+    for (let frame = 0; frame < 6 * 60; frame++) {
+      if (journey.moment().leaving === null) {
+        journey.advance(1 / 60);
+      }
+    }
+    expect(journey.stop).toBe("finale");
+    for (let frame = 0; frame < 3 * 60; frame++) {
+      const calls = draw(1 / 60);
+      const stars = calls.find(({ name }) => name === "STARS")?.uniforms ?? {};
+      const field = calls.find(({ name }) => name === "FIELD")?.uniforms;
+      const galaxy =
+        stars.uStars[0] * (1 - 0.75 * stars.uReplay[0]) + (field?.uOn[0] ?? 0);
+      expect(galaxy).toBeGreaterThan(0.24);
+      journey.advance(1 / 60);
+    }
+  });
 });

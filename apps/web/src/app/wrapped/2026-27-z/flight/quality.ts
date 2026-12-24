@@ -41,16 +41,20 @@ export class Quality {
     return Math.min(SCALES[this.level], this.limit);
   }
 
-  /** Already drawing as little as possible. */
-  get isLowest(): boolean {
-    return this.level === 0;
+  /** As sharp as this screen allows, and that was never too slow. */
+  get isHighest(): boolean {
+    return SCALES[this.level] >= this.limit;
   }
 
   setLimit(limit: number): void {
     this.limit = limit;
   }
 
-  /** Returns true when the scale changed. */
+  /**
+   * Takes the longest wait between two turns of the screen since the last
+   * picture, so that a fast screen of which some turns are skipped counts as
+   * fast. Returns true when the scale changed.
+   */
   frame(milliseconds: number): boolean {
     this.frames.push(milliseconds);
     if (this.frames.length < WINDOW) {

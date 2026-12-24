@@ -1,6 +1,11 @@
 import type { Semester, StopId } from "../story/semester";
 import type { View } from "./view";
 
+/** The gold clusters light up one after another, each with its quiz. */
+export const CLUSTER_STEP = 0.5;
+/** The first galaxies fade as soon as the percentage appears. */
+export const FADE_DELAY = 0.1;
+
 /** Vertical field of view in degrees. */
 export function fieldOfView(aspect: number): number {
   return aspect <= 1 ? 60 : 45;
@@ -175,7 +180,8 @@ export function dwellSeconds(stop: StopId, semester: Semester): number {
 
 /** Seconds after which nothing at a stop moves any more. */
 export const SETTLE_SECONDS: Record<StopId, number> = {
-  start: Number.POSITIVE_INFINITY,
+  // Its light pulses in CSS.
+  start: 0,
   time: 6.6,
   answers: 0,
   accuracy: 0,
@@ -184,7 +190,7 @@ export const SETTLE_SECONDS: Record<StopId, number> = {
   quizzes: 3.2,
   hardest: 0,
   creator: 1.7,
-  rank: 3.6,
+  rank: 3.1,
   finale: 3.4,
 };
 

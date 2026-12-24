@@ -1,3 +1,5 @@
+import { CLUSTER_STEP, FADE_DELAY } from "./stops";
+
 const HEAD = `#version 300 es
 precision highp float;
 `;
@@ -51,8 +53,8 @@ in vec2 vPlace;
 out vec4 color;
 void main() {
   float r = length(vPlace);
-  float turn = fract(atan(vPlace.x, -vPlace.y) / 6.2831853);
-  float edge = fwidth(r);
+  float turn = fract(atan(vPlace.x, 0.00001 - vPlace.y) / 6.2831853);
+  float edge = max(fwidth(r), 0.00001);
   float inside = smoothstep(CORE - 0.04, CORE + 0.03, r) * (1.0 - smoothstep(0.96, 1.03, r));
   float day = (r * r - CORE * CORE) / (1.0 - CORE * CORE);
   vec2 cell = texture(uActivity, vec2(turn, clamp(day * uWeekSpan, 0.0, 1.0))).rg;
@@ -78,8 +80,8 @@ void main() {
     + isPeak * gold * 0.20 * smoothstep(CORE, 1.0, r) * step(r, 1.05));
 
   float ring = smoothstep(uRing.x - edge, uRing.x, r) * (1.0 - smoothstep(uRing.y, uRing.y + edge, r));
-  light += uRingOn * gold * (ring * (0.42 + 0.9 * cell.r)
-    + 0.9 * exp(-pow((r - uRing.y) / (1.3 * edge + 0.002), 2.0)));
+  float rim = (r - uRing.y) / (1.3 * edge + 0.002);
+  light += uRingOn * gold * (ring * (0.42 + 0.9 * cell.r) + 0.9 * exp(-rim * rim));
   color = vec4(mix(light, gold * dot(light, vec3(0.4)), uTint), 0.0);
 }`,
 };
@@ -114,7 +116,8 @@ void main() {
   if (aKind.x < 1.5) {
     place.y *= uLift;
   } else if (aKind.x > 3.5) {
-    place *= 1.0 - pow(1.0 - flight, 3.0);
+    float left = 1.0 - flight;
+    place *= 1.0 - left * left * left;
   }
   vec4 at = uMatrix * vec4(place, 1.0);
   float depth = max(at.w, 0.01);
@@ -136,7 +139,7 @@ void main() {
     alpha *= uStars * replayed * mix(1.0, mix(0.2, 1.4, chosen), uRingOn);
     size *= mix(1.0, 1.7, chosen * uRingOn);
   } else if (aKind.x < 2.5) {
-    float since = uClusterTime - aKind.w * 0.5;
+    float since = uClusterTime - aKind.w * ${CLUSTER_STEP.toFixed(2)};
     alpha *= uClusters * smoothstep(0.0, 0.25, since) * (1.0 + 2.2 * exp(-3.0 * max(since, 0.0)));
     tint = vec3(1.0, 0.80, 0.42);
   } else if (aKind.x < 3.5) {
@@ -175,6 +178,7 @@ uniform float uOn;
 uniform vec2 uHalf;
 uniform vec2 uCenter;
 uniform float uFocal;
+uniform vec4 uCalm; // place, reach and strength: streaks step back beside the probe
 out vec4 vColor;
 out float vAcross;
 void main() {
@@ -193,7 +197,8 @@ void main() {
   // Never shorter than wide: at rest it is a round speck.
   tail = head - direction * max(length(head - tail), 2.4);
   vec2 at = mix(head, tail, along) + side * vAcross * width;
-  float alpha = uOn * mix(1.0, 0.0, along) * smoothstep(1.0, 0.8, depth) * (0.25 + 0.75 * min(1.0, 3.0 / near));
+  float alpha = uOn * mix(1.0, 0.0, along) * (1.0 - smoothstep(0.8, 1.0, depth)) * (0.25 + 0.75 * min(1.0, 3.0 / near));
+  alpha *= 1.0 - uCalm.w * (1.0 - smoothstep(0.7 * uCalm.z, 1.8 * uCalm.z, distance(at, uCalm.xy)));
   vColor = vec4(mix(vec3(0.62, 0.78, 1.0), vec3(1.0, 0.84, 0.56), step(0.8, aSeed.w)) * alpha, 0.0);
   gl_Position = vec4(at / uHalf, 0.0, 1.0);
 }`,
@@ -239,10 +244,10 @@ void main() {
   vec3 light = vec3(0.0);
   if (uBody == 0) {
     vec3 warm = vec3(1.0, 0.86, 0.62);
-    light = warm * (solid + 0.5 * exp(-1.3 * max(d - 1.0, 0.0)) * smoothstep(9.0, 4.0, d));
+    light = warm * (solid + 0.5 * exp(-1.3 * max(d - 1.0, 0.0)) * (1.0 - smoothstep(4.0, 9.0, d)));
     solid = 0.0;
   } else if (uBody == 5) {
-    light = vec3(1.0, 0.72, 0.42) * 0.17 * exp(-2.4 * d) * smoothstep(2.4, 1.0, d);
+    light = vec3(1.0, 0.72, 0.42) * 0.17 * exp(-2.4 * d) * (1.0 - smoothstep(1.0, 2.4, d));
     solid = 0.0;
   } else if (uBody == 4) {
     // Seen a little from the side: the white dish in front, the booms behind.
@@ -272,7 +277,7 @@ void main() {
     if (uBody == 2) {
       vec3 surface = mix(vec3(1.0, 0.52, 0.12), vec3(1.0, 0.90, 0.62), z);
       light = surface * solid + vec3(1.0, 0.60, 0.22) * 0.6 * exp(-7.5 * max(d - 1.0, 0.0))
-        * smoothstep(1.7, 1.2, d) * (1.0 - solid);
+        * (1.0 - smoothstep(1.2, 1.7, d)) * (1.0 - solid);
     } else {
       float lit = max(0.0, dot(vec3(vPlace, z), normalize(vec3(-0.7, 0.45, 0.5))));
       vec3 base = uBody == 1 ? vec3(0.86, 0.85, 0.80) : vec3(0.26, 0.46, 0.92);
@@ -304,15 +309,15 @@ void main() {
   vec3 b = vec3(-sin(aLook.z) * cos(aLook.y), sin(aLook.y), cos(aLook.z) * cos(aLook.y));
   vec4 middle = uMatrix * vec4(aPlace.xyz, 1.0);
   gl_Position = uMatrix * vec4(aPlace.xyz + (a * corner.x + b * corner.y) * aPlace.w, 1.0);
-  // Weakest first, over 2.5 seconds.
+  // Weakest first, over 2.5 seconds. The very weakest go out completely.
   float order = (99.0 - aLook.x) / max(1.0, 100.0 - uBand);
-  float out_ = aLook.x >= uBand ? smoothstep(0.0, 0.35, uTime - 0.6 - order * 2.5) : 0.0;
+  float out_ = aLook.x >= uBand ? smoothstep(0.0, 0.35, uTime - ${FADE_DELAY.toFixed(2)} - order * 2.5) : 0.0;
   float bright = mix(1.25, 0.5, aLook.x / 99.0);
   vec2 screen = middle.xy / middle.w;
   vec2 inside = smoothstep(uQuiet.xy - 0.1, uQuiet.xy, screen) * (1.0 - smoothstep(uQuiet.zw, uQuiet.zw + 0.1, screen));
   float dim = 1.0 - 0.8 * inside.x * inside.y * (1.0 - aLook.w);
   vec3 tint = mix(vec3(0.52, 0.70, 1.0), vec3(1.0, 0.74, 0.28), aLook.w);
-  vColor = vec4(tint * uOn * dim * mix(bright, 0.1, out_) * (1.0 + 0.7 * aLook.w), aLook.w);
+  vColor = vec4(tint * uOn * dim * mix(bright, 0.13 * clamp(order, 0.0, 1.0), out_) * (1.0 + 0.7 * aLook.w), aLook.w);
 }`,
   fragment: `${HEAD}
 in vec2 vPlace;
@@ -321,7 +326,7 @@ in float vSpin;
 out vec4 color;
 void main() {
   float r = length(vPlace);
-  float arms = 0.5 + 0.5 * cos(2.0 * atan(vPlace.y, vPlace.x) - 9.0 * sqrt(r) + vSpin);
+  float arms = 0.5 + 0.5 * cos(2.0 * atan(vPlace.y, vPlace.x + 0.00001) - 9.0 * sqrt(r) + vSpin);
   float fall = max(0.0, 1.0 - r);
   float light = 1.6 * exp(-r * r * 60.0) + fall * fall * (0.28 + 0.85 * arms);
   vec3 tint = mix(vColor.rgb, vec3(dot(vColor.rgb, vec3(0.45))), 0.45 * exp(-r * r * 30.0));
@@ -349,9 +354,11 @@ out vec4 color;
 void main() {
   const float SIZE = 0.30;
   float d = length(vPlace);
-  float edge = fwidth(d);
+  float edge = max(fwidth(d), 0.00001);
   float dark = 1.0 - smoothstep(SIZE - edge, SIZE + edge, d);
-  float rim = exp(-pow((d - SIZE * 1.07) / 0.011, 2.0)) + 0.32 * exp(-pow((d - SIZE * 1.15) / 0.075, 2.0));
+  float line_ = (d - SIZE * 1.07) / 0.011;
+  float halo = (d - SIZE * 1.15) / 0.075;
+  float rim = exp(-line_ * line_) + 0.32 * exp(-halo * halo);
   vec2 flat_ = vec2(vPlace.x, vPlace.y / max(uTilt, 0.12));
   float e = length(flat_);
   float lane = (e - 0.42) / 0.54;

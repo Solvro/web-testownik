@@ -49,6 +49,30 @@ function burstLight(progress: number): number {
   return 1 + (1 - progress) * (1.5 * flash - 0.8 * dip);
 }
 
+/**
+ * The other galaxies stay while one's own lights up. With an even blend the
+ * picture would be nearly empty in the middle of the way home.
+ */
+function overlap(view: View, from: View, to: View): View {
+  const { zoom } = view;
+  const way = to.zoom - from.zoom;
+  const progress =
+    Math.abs(way) < 0.01
+      ? 1
+      : Math.min(1, Math.max(0, (zoom - from.zoom) / way));
+  const early = 1 - (1 - progress) ** 3;
+  const late = progress ** 3;
+  const at = (key: "stars" | "glow" | "field" | "replay", amount: number) =>
+    from[key] + (to[key] - from[key]) * amount;
+  return {
+    ...view,
+    stars: at("stars", early),
+    glow: at("glow", early),
+    replay: at("replay", late),
+    field: at("field", late),
+  };
+}
+
 /** One moment of the film. */
 export interface Moment {
   view: View;
@@ -66,6 +90,8 @@ export interface Moment {
   clocks: Record<StopId, number>;
   /** How much of the study time has been counted up, 0 to 1. */
   count: number;
+  /** Like the clock of this stop, for its text. After a pause all of it is there. */
+  reading: number;
 }
 
 /**
@@ -85,6 +111,7 @@ export class Journey {
   private clocks = { ...NO_CLOCKS };
   /** The hours count up once. A paused or revisited stop shows the real number. */
   private counted = false;
+  private hurried = false;
   private views: Record<StopId, View>;
   private view: View;
 
@@ -128,6 +155,7 @@ export class Journey {
     this.playing = false;
     this.frozen = true;
     this.counted = true;
+    this.hurried = true;
   }
 
   /** Be at a stop at once, for a film that continues or starts over. */
@@ -139,6 +167,7 @@ export class Journey {
     this.time = 0;
     this.clocks = { ...NO_CLOCKS };
     this.counted = false;
+    this.hurried = false;
     this.playing = false;
     this.frozen = false;
   }
@@ -175,6 +204,9 @@ export class Journey {
       if (this.leg.burst) {
         this.view.light = burstLight(progress);
       }
+      if (this.leaving === "rank" && this.stop === "finale") {
+        this.view = overlap(this.view, this.leg.from, this.views.finale);
+      }
       if (progress === 1) {
         this.leg = null;
         this.leaving = null;
@@ -207,6 +239,7 @@ export class Journey {
         this.stop === "time" && this.playing && !this.counted
           ? Math.min(1, this.time / COUNT_SECONDS)
           : 1,
+      reading: this.hurried ? Number.POSITIVE_INFINITY : this.clocks[this.stop],
     };
   }
 
@@ -225,6 +258,7 @@ export class Journey {
     }
     this.counted ||= leaving === "time";
     this.leaving = leaving;
+    this.hurried = false;
     this.index = index;
     this.time = 0;
     this.leg = {

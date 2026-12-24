@@ -13,11 +13,15 @@ interface FakeProgram {
 }
 
 /** Draws nothing and remembers every draw call with its uniforms. */
-export function createFakeWebGL(canvas: HTMLCanvasElement): {
+export function createFakeWebGL(
+  canvas: HTMLCanvasElement,
+  /** Shaders that compile in the background, until `done`. */
+  compiling?: { done: boolean; blocked: number },
+  calls: DrawCall[] = [],
+): {
   gl: WebGL2RenderingContext;
   calls: DrawCall[];
 } {
-  const calls: DrawCall[] = [];
   let current: FakeProgram | null = null;
   const draw = () => {
     if (current !== null) {
@@ -42,8 +46,16 @@ export function createFakeWebGL(canvas: HTMLCanvasElement): {
         }
       }
     },
-    getProgramParameter: (program: FakeProgram, what: string) =>
-      what === "ACTIVE_UNIFORMS" ? program.names.length : true,
+    getProgramParameter: (program: FakeProgram, what: string) => {
+      if (what === "COMPLETION") {
+        return compiling?.done;
+      }
+      // Any other question makes the browser wait for the compiler.
+      if (compiling?.done === false) {
+        compiling.blocked++;
+      }
+      return what === "ACTIVE_UNIFORMS" ? program.names.length : true;
+    },
     getActiveUniform: (program: FakeProgram, index: number) => ({
       name: program.names[index],
     }),
@@ -51,7 +63,11 @@ export function createFakeWebGL(canvas: HTMLCanvasElement): {
       program,
       name,
     }),
-    getExtension: () => null,
+    getExtension: (name: string) =>
+      compiling !== undefined && name === "KHR_parallel_shader_compile"
+        ? { COMPLETION_STATUS_KHR: "COMPLETION" }
+        : null,
+    isContextLost: () => false,
     useProgram: (program: FakeProgram) => {
       current = program;
     },
