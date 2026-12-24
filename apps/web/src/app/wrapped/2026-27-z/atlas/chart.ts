@@ -185,6 +185,33 @@ export function drawOrnament(
   context.restore();
 }
 
+/** What the two kinds of marks mean. The text keeps the current colour. */
+export function drawLegend(
+  context: CanvasRenderingContext2D,
+  { x, y, size, font }: { x: number; y: number; size: number; font: string },
+): void {
+  const mark = size * 0.26;
+  const text = context.fillStyle;
+  let at = x;
+  context.save();
+  context.font = `600 ${size.toString()}px ${font}`;
+  for (const [index, label] of ["dobra odpowiedź", "błędna"].entries()) {
+    circle(context, at + mark, y - size * 0.33, mark);
+    if (index === 0) {
+      context.fillStyle = INK;
+      context.fill();
+    } else {
+      context.strokeStyle = EMBER;
+      context.lineWidth = mark * 0.5;
+      context.stroke();
+    }
+    context.fillStyle = text;
+    context.fillText(label, at + mark * 3.4, y);
+    at += mark * 3.4 + context.measureText(label).width + size * 1.3;
+  }
+  context.restore();
+}
+
 /** The galaxy from above, as ink on paper. */
 export function drawChart(
   context: CanvasRenderingContext2D,

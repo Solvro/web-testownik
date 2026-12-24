@@ -1,9 +1,17 @@
 import { env } from "@/env";
 
 import { WINTER_2027 } from "../../editions";
-import { INK, PAPER, drawChart, drawOrnament } from "../atlas/chart";
+import {
+  INK,
+  PAPER,
+  drawChart,
+  drawLegend,
+  drawOrnament,
+} from "../atlas/chart";
 import { digits } from "../fonts";
+import { starScale } from "../story/captions";
 import { formatNumber, plural } from "../story/plural";
+import { MAX_STARS } from "../story/sampling";
 import type { Semester } from "../story/semester";
 
 export const POSTER_WIDTH = 1080;
@@ -131,10 +139,21 @@ export async function createPoster(
   if (options.kind === "hours") {
     drawChart(context, semester, {
       x: POSTER_WIDTH / 2,
-      y: 826,
-      radius: 372,
+      y: 790,
+      radius: 338,
       font: sans,
     });
+    context.fillStyle = INK_SOFT;
+    drawLegend(context, { x: MARGIN, y: 1236, size: 27, font: sans });
+    context.font = `600 27px ${sans}`;
+    context.fillText(
+      "Kąt to godzina, od środka do brzegu mijają tygodnie.",
+      MARGIN,
+      1271,
+    );
+    if (semester.answers > MAX_STARS) {
+      context.fillText(starScale(semester.answers, "kropka"), MARGIN, 1306);
+    }
   } else {
     drawOrnament(context, POSTER_WIDTH / 2, 826, 410);
   }
