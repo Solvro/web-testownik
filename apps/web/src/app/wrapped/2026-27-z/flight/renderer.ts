@@ -484,12 +484,12 @@ export class Renderer {
     gl.drawArrays(gl.POINTS, 0, this.stars.count);
 
     // At rest the same lights are a few faint stars; they stretch with the speed.
-    const specks = 0.85 * view.point;
+    const specks = 1.8 * view.point;
     if (warp > 0.004 || specks > 0.004) {
       const streaks = this.use(programs.streaks);
       gl.uniform1f(streaks.uTravel, this.travel);
       gl.uniform1f(streaks.uSpeed, warp);
-      gl.uniform1f(streaks.uOn, Math.min(1, Math.max(specks, warp * 1.6)));
+      gl.uniform1f(streaks.uOn, Math.max(specks, Math.min(1, warp * 1.6)));
       gl.uniform2f(streaks.uHalf, ...half);
       gl.uniform2f(streaks.uCenter, ...middle);
       gl.uniform1f(streaks.uFocal, camera.focal);
@@ -504,7 +504,7 @@ export class Renderer {
         "halo",
         [...centre, 0.26 * free],
         2.4,
-        view.point * (1 - warp) * (0.9 + 0.1 * pulse),
+        view.point * (1 - warp) * (1.25 + 0.1 * pulse),
         half,
         scale,
       );
