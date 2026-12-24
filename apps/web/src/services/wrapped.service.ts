@@ -6,15 +6,15 @@ import { BaseApiService } from "./base-api.service";
  * Service for the Testownik Wrapped end-of-semester summary.
  */
 export class WrappedService extends BaseApiService {
-  /** The current user's latest Wrapped report. */
-  async getWrapped(): Promise<WrappedData> {
-    const response = await this.get<WrappedData>("wrapped/");
+  /** The current user's Wrapped report for a term. */
+  async getWrapped(term: string): Promise<WrappedData> {
+    const response = await this.get<WrappedData>("wrapped/", { term });
     return response.data;
   }
 
-  /** The platform-wide (global) Wrapped for the latest term. */
-  async getGlobalWrapped(): Promise<WrappedData> {
-    const response = await this.get<WrappedData>("wrapped/global/");
+  /** The platform-wide (global) Wrapped for a term. */
+  async getGlobalWrapped(term: string): Promise<WrappedData> {
+    const response = await this.get<WrappedData>("wrapped/global/", { term });
     return response.data;
   }
 }
