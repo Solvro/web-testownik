@@ -194,7 +194,7 @@ export function AnswerEditor({
                       <ImagePreview
                         {...imageProps}
                         size="small"
-                        className="my-2"
+                        className="mb-2.5"
                         onFileDrop={(file) => {
                           void onUpload(file);
                         }}
