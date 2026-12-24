@@ -6,6 +6,7 @@ import { Suspense } from "react";
 
 import { AppContextProvider } from "@/app-context-provider";
 import { FormbricksProvider } from "@/app/formbricks";
+import { AppFeedbackProvider } from "@/components/feedback/feedback-provider";
 import { ThemeProvider } from "@/components/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { JWTPayload } from "@/lib/auth/types";
@@ -14,9 +15,11 @@ import { getQueryClient } from "@/lib/query-client";
 export function Providers({
   children,
   initialUser,
+  release,
 }: {
   children: React.ReactNode;
   initialUser: JWTPayload | null;
+  release?: string;
 }) {
   const queryClient = getQueryClient();
   return (
@@ -32,7 +35,9 @@ export function Providers({
             enableSystem
             disableTransitionOnChange
           >
-            {children}
+            <AppFeedbackProvider release={release}>
+              {children}
+            </AppFeedbackProvider>
           </ThemeProvider>
           <ReactQueryDevtools />
         </TooltipProvider>

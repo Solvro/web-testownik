@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { ReportProblemLink } from "@/components/feedback/report-problem-link";
 import { Card, CardContent } from "@/components/ui/card";
 
 export const metadata: Metadata = {
@@ -17,16 +18,8 @@ export default function NotFound() {
           </h2>
 
           <p className="text-muted-foreground">
-            Jeśli uważasz, że to błąd, możesz utworzyć zgłoszenie na{" "}
-            <a
-              href="https://github.com/solvro/web-testownik/issues"
-              target="_blank"
-              rel="noreferrer"
-              className="underline"
-            >
-              GitHubie
-            </a>
-            .
+            Jeśli uważasz, że to błąd, możesz{" "}
+            <ReportProblemLink className="underline" />.
           </p>
         </CardContent>
       </Card>

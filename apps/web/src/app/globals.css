@@ -126,6 +126,20 @@
   --cta-gradient-to: oklch(0.4879 0.1614 259.14);
   --background-gradient-from: oklch(0.8135 0.0627 257.53);
   --background-gradient-to: oklch(0.8855 0.0174 256.29);
+
+  /* Solvro Feedback. Darker than --primary, which has too little contrast for
+     small text. The rest follows the theme by itself. */
+  --solvro-feedback-accent: var(--cta-gradient-to);
+  --solvro-feedback-on-accent: var(--primary-foreground);
+  --solvro-feedback-surface: var(--popover);
+  --solvro-feedback-raised: var(--accent);
+  --solvro-feedback-text: var(--popover-foreground);
+  --solvro-feedback-muted: var(--muted-foreground);
+  --solvro-feedback-line: var(--border);
+  --solvro-feedback-edge: oklch(0.55 0.06 260);
+  --solvro-feedback-danger: var(--destructive);
+  --solvro-feedback-spark: var(--primary);
+  --solvro-feedback-radius: var(--radius);
 }
 
 .dark {
@@ -170,6 +184,11 @@
   --card-gradient-to: oklch(0.177 0.025 262.114);
   --cta-gradient-from: oklch(0.6515 0.1869 258.72);
   --cta-gradient-to: oklch(0.4879 0.1614 259.14);
+
+  --solvro-feedback-accent: oklch(0.72 0.15 259);
+  --solvro-feedback-on-accent: var(--background);
+  --solvro-feedback-edge: oklch(0.6 0.06 260);
+  --solvro-feedback-spark: oklch(0.72 0.15 259);
 }
 
 @layer base {
@@ -197,6 +216,19 @@
   button:not(:disabled),
   [role="button"]:not(:disabled) {
     cursor: pointer;
+  }
+}
+
+/* The feedback button sits in the toasts' corner and above them. */
+html[data-feedback-button] [data-sonner-toaster] {
+  --offset-bottom: 88px !important;
+  --mobile-offset-bottom: 80px !important;
+}
+
+/* On narrower screens the fixed footer's text would end up under it. */
+@media (width < 65rem) {
+  html[data-feedback-button] [data-app-footer] {
+    padding-right: 11rem;
   }
 }
 

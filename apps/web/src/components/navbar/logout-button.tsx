@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { DoorOpen } from "lucide-react";
 import { useRouter } from "next/navigation";
 
+import { useAppFeedback } from "@/components/feedback/feedback-context";
 import { leaveSafely } from "@/components/quiz/editor/leave-safely";
 import { Button } from "@/components/ui/button";
 
@@ -14,9 +15,11 @@ interface LogoutButtonProps {
 export function LogoutButton({ onLogout }: LogoutButtonProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const feedback = useAppFeedback();
 
   const handleLogout = async () => {
     onLogout?.();
+    feedback.clear();
 
     // Call server route to clear cookies
     await fetch("/auth/logout", { method: "POST" });
