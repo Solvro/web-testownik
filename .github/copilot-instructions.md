@@ -70,7 +70,8 @@ Keep keys consistent between SSR prefetch and client hooks.
 
 Validated with `@t3-oss/env-nextjs` + Zod in `apps/web/src/env.ts`. Required: `NEXT_PUBLIC_API_URL`. Optional:
 `NEXT_PUBLIC_TURN_USERNAME`, `NEXT_PUBLIC_TURN_CREDENTIAL` (TURN relay for P2P), `JWT_SECRET` (server),
-`INTERNAL_API_KEY` (server).
+`INTERNAL_API_KEY` (server). `NEXT_PUBLIC_FEEDBACK_URL` and `NEXT_PUBLIC_FEEDBACK_APP` together turn on the report widget;
+`FEEDBACK_PLAYGROUND=true` (server) opens `/showcase/feedback` in a production build.
 
 ## Key Conventions
 
@@ -79,6 +80,8 @@ Validated with `@t3-oss/env-nextjs` + Zod in `apps/web/src/env.ts`. Required: `N
 - **Hooks:** `apps/web/src/hooks/use-{feature}.ts` (kebab-case). Feature-specific hooks may be colocated (e.g.
   `apps/web/src/components/quiz/hooks/`)
 - **Validation:** Zod v4 quiz schemas in `packages/core/src/quiz/schema.ts`; web-only schemas in `apps/web/src/lib/schemas/`
+- **Pictures in reports:** people can attach a picture of the page. Put `data-feedback-hide` on names of people and groups,
+  grades and typed answers; fields, e-mails and long numbers are covered without it
 
 ### Commit Format
 
