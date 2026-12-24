@@ -19,14 +19,14 @@
   },
   "prettier": "@solvro/config/prettier",
   "overrides": {
-    "@next/eslint-plugin-next": "^16.4.5"
+    "@next/eslint-plugin-next": "^16.5.3"
   },
   "devDependencies": {
-    "@commitlint/cli": "^21.0.1",
+    "@commitlint/cli": "^21.3.0",
     "@solvro/config": "^2.3.3",
     "husky": "^9.1.7",
     "lint-staged": "^16.2.7",
-    "prettier": "^3.7.4",
+    "prettier": "^3.10.3",
     "typescript": "^5.9.3",
     "vitest": "^4.0.17"
   },
