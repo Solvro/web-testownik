@@ -52,13 +52,13 @@ void main() {
   float r = length(vPlace);
   float turn = fract(atan(vPlace.x, -vPlace.y) / 6.2831853);
   float edge = fwidth(r);
-  float inside = smoothstep(CORE - 0.04, CORE + 0.03, r) * (1.0 - smoothstep(0.98, 1.03, r));
+  float inside = smoothstep(CORE - 0.04, CORE + 0.03, r) * (1.0 - smoothstep(0.96, 1.03, r));
   float day = (r * r - CORE * CORE) / (1.0 - CORE * CORE);
   vec2 cell = texture(uActivity, vec2(turn, clamp(day * uWeekSpan, 0.0, 1.0))).rg;
   vec3 body = mix(vec3(1.0, 0.36, 0.20), vec3(0.32, 0.55, 1.0), cell.g);
   float reached = 1.0 - smoothstep(uFront - 0.02, uFront + 0.01, r);
   float flare = exp(-max(uFront - r, 0.0) * 9.0) * step(uFront, 1.4);
-  float density = 0.05 + 0.95 * cell.r;
+  float density = 0.13 * exp(-2.6 * (r - CORE)) + 0.95 * cell.r;
   vec3 light = body * density * inside * uGlow * reached * (1.0 + 3.0 * flare);
 
   float slot = turn * 24.0;
@@ -71,11 +71,11 @@ void main() {
   float bar = lane * smoothstep(1.05 - edge, 1.05, r) * (1.0 - smoothstep(top, top + edge, r))
     * step(0.004, uHours[hour]);
   vec3 gold = vec3(1.0, 0.76, 0.34);
-  light += uClock * (bar * mix(vec3(0.42, 0.56, 0.86), gold, isPeak)
+  light += uClock * (bar * mix(vec3(0.27, 0.40, 0.68), gold, isPeak)
     + isPeak * gold * 0.20 * smoothstep(CORE, 1.0, r) * step(r, 1.05));
 
   float ring = smoothstep(uRing.x - edge, uRing.x, r) * (1.0 - smoothstep(uRing.y, uRing.y + edge, r));
-  light += uRingOn * gold * (ring * (0.30 + 0.9 * cell.r)
+  light += uRingOn * gold * (ring * (0.42 + 0.9 * cell.r)
     + 0.9 * exp(-pow((r - uRing.y) / (1.3 * edge + 0.002), 2.0)));
   color = vec4(mix(light, gold * dot(light, vec3(0.4)), uTint), 0.0);
 }`,
@@ -89,6 +89,7 @@ layout(location = 1) in vec4 aKind; // kind, size, seed, group
 uniform mat4 uMatrix;
 uniform float uScale;
 uniform float uPixel;
+uniform float uLargest;
 uniform float uStars;
 uniform float uClusters;
 uniform float uClusterTime;
@@ -115,8 +116,8 @@ void main() {
       ? vec3(1.0, 0.40, 0.24)
       : mix(vec3(0.74, 0.85, 1.0), vec3(1.0, 0.97, 0.90), aKind.z);
     tint = mix(tint, vec3(1.0, 0.82, 0.46), chosen * uRingOn);
-    alpha *= uStars * reached * flare * mix(1.0, mix(0.35, 2.4, chosen), uRingOn);
-    size *= mix(1.0, 1.35, chosen * uRingOn);
+    alpha *= uStars * reached * flare * mix(1.0, mix(0.42, 1.25, chosen), uRingOn);
+    size *= mix(1.0, 1.7, chosen * uRingOn);
   } else if (aKind.x < 2.5) {
     float since = uClusterTime - aKind.w * 0.5;
     alpha *= uClusters * smoothstep(0.0, 0.25, since) * (1.0 + 2.2 * exp(-3.0 * max(since, 0.0)));
@@ -130,7 +131,7 @@ void main() {
     * (1.0 - smoothstep(uQuiet.zw - 0.02, uQuiet.zw + 0.12, screen));
   alpha *= (1.0 - 0.88 * inside.x * inside.y) * smoothstep(2.0, 9.0, depth);
   vColor = vec4(tint * alpha * uExposure, 0.0);
-  gl_PointSize = clamp(size, smallest, 11.0 * uPixel);
+  gl_PointSize = clamp(size, smallest, uLargest * uPixel);
   gl_Position = alpha < 0.004 ? vec4(2.0, 2.0, 2.0, 1.0) : at;
 }`,
   fragment: `${HEAD}
@@ -218,16 +219,28 @@ void main() {
     light = warm * (solid + 0.5 * exp(-1.3 * max(d - 1.0, 0.0)) * smoothstep(9.0, 4.0, d));
     solid = 0.0;
   } else if (uBody == 4) {
+    // Seen a little from the side: the white dish in front, the booms behind.
     vec2 p = vPlace;
-    float dish = max(length(p - vec2(0.0, 0.16)) - 0.34, -(p.y + 0.02));
-    float shape = min(dish, box(p + vec2(0.0, 0.09), vec2(0.13, 0.08)));
-    shape = min(shape, rod(p, vec2(0.0, -0.06), vec2(-0.98, -0.34), 0.012));
-    shape = min(shape, rod(p, vec2(0.0, -0.06), vec2(0.62, -0.26), 0.016));
-    shape = min(shape, rod(p, vec2(0.0, 0.1), vec2(0.0, 0.62), 0.011));
-    shape = min(shape, box(p - vec2(0.62, -0.27), vec2(0.09, 0.06)));
-    solid = 1.0 - smoothstep(-uEdge, uEdge, shape);
-    light = mix(vec3(0.80, 0.86, 0.96), vec3(1.0, 0.80, 0.46), smoothstep(-0.1, 0.5, p.x + p.y))
-      * (0.55 + 0.6 * smoothstep(-0.4, 0.5, p.y)) * solid;
+    vec2 q = mat2(0.940, 0.342, -0.342, 0.940) * (p - vec2(0.0, 0.12)) / vec2(0.40, 0.50);
+    float dish = 1.0 - smoothstep(1.0 - 2.5 * uEdge, 1.0 + 2.5 * uEdge, length(q));
+    float bowl = length(q - vec2(0.16, 0.10));
+    float back = rod(p, vec2(0.0, -0.1), vec2(-1.02, -0.62), 0.009);
+    back = min(back, rod(p, vec2(0.0, -0.16), vec2(-0.98, -0.66), 0.006));
+    back = min(back, rod(p, vec2(0.1, -0.12), vec2(0.62, -0.46), 0.012));
+    back = min(back, rod(p, vec2(0.50, -0.38), vec2(0.86, -0.62), 0.052));
+    back = min(back, rod(p, vec2(-0.1, 0.1), vec2(-0.72, 0.46), 0.010));
+    back = min(back, box(p - vec2(-0.70, 0.46), vec2(0.09, 0.07)));
+    back = min(back, box(p - vec2(0.02, -0.30), vec2(0.22, 0.10)));
+    float frame = 1.0 - smoothstep(-uEdge, uEdge, back);
+    float feed = min(length(p - vec2(0.09, 0.17)) - 0.058, rod(p, vec2(-0.24, 0.40), vec2(0.09, 0.17), 0.007));
+    feed = min(feed, rod(p, vec2(0.27, 0.42), vec2(0.09, 0.17), 0.007));
+    feed = min(feed, rod(p, vec2(0.02, -0.26), vec2(0.09, 0.17), 0.007));
+    float struts = 1.0 - smoothstep(-uEdge, uEdge, feed);
+    vec3 white = mix(vec3(1.0, 0.95, 0.86), vec3(0.42, 0.50, 0.66), smoothstep(0.1, 1.25, bowl));
+    white *= 0.82 + 0.18 * smoothstep(0.86, 0.96, length(q));
+    light = mix(vec3(0.62, 0.52, 0.36) * frame, mix(white, vec3(0.20, 0.23, 0.32), struts), dish);
+    solid = max(frame, dish);
+    light *= solid;
   } else {
     float z = sqrt(max(0.0, 1.0 - d * d));
     if (uBody == 2) {
@@ -273,7 +286,7 @@ void main() {
   vec2 inside = smoothstep(uQuiet.xy - 0.1, uQuiet.xy, screen) * (1.0 - smoothstep(uQuiet.zw, uQuiet.zw + 0.1, screen));
   float dim = 1.0 - 0.8 * inside.x * inside.y * (1.0 - aLook.w);
   vec3 tint = mix(vec3(0.52, 0.70, 1.0), vec3(1.0, 0.74, 0.28), aLook.w);
-  vColor = vec4(tint * uOn * dim * mix(bright, 0.045, out_) * (1.0 + 0.7 * aLook.w), aLook.w);
+  vColor = vec4(tint * uOn * dim * mix(bright, 0.1, out_) * (1.0 + 0.7 * aLook.w), aLook.w);
 }`,
   fragment: `${HEAD}
 in vec2 vPlace;

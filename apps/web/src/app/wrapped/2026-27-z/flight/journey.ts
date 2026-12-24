@@ -1,3 +1,4 @@
+import { FEW_ANSWERS } from "../story/semester";
 import type { Semester, StopId } from "../story/semester";
 import {
   BURST_SECONDS,
@@ -50,7 +51,7 @@ export class Journey {
     aspect: number,
   ) {
     this.stops = semester.stops;
-    this.views = createViews(aspect);
+    this.views = createViews(aspect, this.semester.answers < FEW_ANSWERS);
     this.view = this.views.start;
   }
 
@@ -67,7 +68,7 @@ export class Journey {
   }
 
   resize(aspect: number): void {
-    this.views = createViews(aspect);
+    this.views = createViews(aspect, this.semester.answers < FEW_ANSWERS);
     if (this.leg === null) {
       this.view = this.views[this.stop];
     }

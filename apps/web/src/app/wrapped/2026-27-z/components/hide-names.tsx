@@ -15,7 +15,12 @@ export function HideNames({
   const id = useId();
   return (
     <div className="flex min-h-11 items-center gap-3">
-      <Switch id={id} checked={checked} onCheckedChange={onChange} />
+      <Switch
+        id={id}
+        checked={checked}
+        onCheckedChange={onChange}
+        className="data-unchecked:bg-current/30 dark:data-unchecked:bg-current/30"
+      />
       <label htmlFor={id} className="text-base">
         Ukryj nazwy quizów
       </label>

@@ -43,6 +43,9 @@ export function WrappedExperience() {
     queryKey: ["wrapped", WINTER_2027.term, "user", user?.user_id],
     queryFn: async () => getWrappedService().getWrapped(WINTER_2027.term),
     enabled: canView,
+    // "Not open yet" will not change within seconds.
+    retry: (failures, reason) =>
+      failures < 3 && !(reason instanceof ApiError && reason.status === 404),
     staleTime: 5 * 60 * 1000,
   });
 

@@ -1,6 +1,7 @@
 import type { Body } from "../story/light";
 import { passedBodies } from "../story/light";
 import { CORE } from "../story/sampling";
+import { FEW_ANSWERS } from "../story/semester";
 import type { Semester } from "../story/semester";
 import {
   STAR_FLOATS,
@@ -34,12 +35,12 @@ const BODY_SHAPE: Record<Body, { radius: number; x: number; y: number }> = {
   moon: { radius: 0.42, x: -0.75, y: 0.5 },
   sun: { radius: 1, x: 1.05, y: 0.72 },
   neptune: { radius: 0.5, x: -0.8, y: 0.42 },
-  voyager: { radius: 0.42, x: -0.5, y: 0.34 },
+  voyager: { radius: 0.5, x: -0.2, y: 0.36 },
 };
 /** When the first and the second body pass, in seconds of the time stop. */
 const PASSES = [
   { from: 1.5, to: 3.3 },
-  { from: 3.4, to: 5.2 },
+  { from: 3.2, to: 5.3 },
 ];
 
 function smooth(from: number, to: number, value: number): number {
@@ -52,7 +53,7 @@ function mix(a: readonly number[], b: readonly number[], amount: number) {
 }
 
 const NIGHT = { inner: [0.012, 0.016, 0.034], outer: [0.004, 0.006, 0.014] };
-const BLUE = { inner: [0.045, 0.135, 0.33], outer: [0.012, 0.04, 0.115] };
+const BLUE = { inner: [0.03, 0.098, 0.262], outer: [0.008, 0.028, 0.086] };
 const EMBER = { inner: [0.2, 0.062, 0.03], outer: [0.026, 0.014, 0.03] };
 
 function link(
@@ -74,6 +75,7 @@ function link(
     // Freed together with the program.
     gl.deleteShader(shader);
   }
+  gl.linkProgram(program);
   return { program, uniforms: {} };
 }
 
@@ -404,6 +406,7 @@ export class Renderer {
     gl.uniformMatrix4fv(stars.uMatrix, false, camera.matrix);
     gl.uniform1f(stars.uScale, camera.focal * canvas.height * 0.5);
     gl.uniform1f(stars.uPixel, scale);
+    gl.uniform1f(stars.uLargest, semester.answers < FEW_ANSWERS ? 24 : 11);
     gl.uniform1f(stars.uStars, view.stars);
     gl.uniform1f(stars.uClusters, view.clusters);
     gl.uniform1f(
@@ -449,7 +452,9 @@ export class Renderer {
         const progress = (time - from) / (to - from);
         if (progress > 0 && progress < 1) {
           const shape = BODY_SHAPE[body];
-          const depth = 15 * (1 - progress) ** 2.4 + 0.12;
+          // A small probe needs more time close by than the Sun.
+          const depth =
+            15 * (1 - progress) ** (body === "voyager" ? 1.7 : 2.4) + 0.12;
           const size = (camera.focal * half[1]) / depth;
           this.drawBody(
             body,

@@ -43,18 +43,18 @@ export function lightSentence(minutes: number): string {
   }
   const ratio = minutes / VOYAGER;
   if (ratio < 1.2) {
-    return "W tym czasie światło dogoniłoby sondę Voyager 1.";
+    return "W tym czasie światło dogoniłoby sondę Voyager\u00A01.";
   }
   if (ratio < 1.75) {
-    return "W tym czasie światło minęłoby Voyagera 1 i poleciało dużo dalej.";
+    return "W tym czasie światło minęłoby Voyagera\u00A01 i poleciało dużo dalej.";
   }
   if (ratio < 2) {
-    return "W tym czasie światło minęłoby Voyagera 1 i poleciało prawie drugie tyle.";
+    return "W tym czasie światło minęłoby Voyagera\u00A01 i poleciało prawie drugie tyle.";
   }
   const times = Math.floor(ratio);
   return times === 2
-    ? "W tym czasie światło doleciałoby ponad dwa razy dalej niż Voyager 1."
-    : `W tym czasie światło doleciałoby ponad ${times.toString()} razy dalej niż Voyager 1.`;
+    ? "W tym czasie światło doleciałoby ponad dwa razy dalej niż Voyager\u00A01."
+    : `W tym czasie światło doleciałoby ponad ${times.toString()} razy dalej niż Voyager\u00A01.`;
 }
 
 export function mentionsVoyager(minutes: number): boolean {

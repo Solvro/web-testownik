@@ -17,8 +17,8 @@ export function framing(aspect: number): {
   shiftY: number;
 } {
   return aspect <= 1
-    ? { width: 0.98, height: 0.62, shiftX: 0, shiftY: 0.32 }
-    : { width: 0.6, height: 0.92, shiftX: 0.36, shiftY: 0 };
+    ? { width: 0.98, height: 0.5, shiftX: 0, shiftY: 0.31 }
+    : { width: 0.6, height: 0.86, shiftX: 0.36, shiftY: -0.05 };
 }
 
 const BASE: View = {
@@ -47,7 +47,8 @@ const ABOVE = 88;
 export const HOUR_LABEL_RADIUS = 131;
 export const FIELD_DISTANCE = 1500;
 
-export function createViews(aspect: number): Record<StopId, View> {
+/** `few`: with a handful of stars every one of them has to be in the picture. */
+export function createViews(aspect: number, few = false): Record<StopId, View> {
   const { width, height } = framing(aspect);
   const reach =
     Math.tan((fieldOfView(aspect) * Math.PI) / 360) *
@@ -71,14 +72,14 @@ export function createViews(aspect: number): Record<StopId, View> {
       ...BASE,
       azimuth: -30,
       elevation: 22,
-      zoom: fit(94),
+      zoom: fit(few ? 112 : 86),
       sky: 0.7,
     },
     accuracy: {
       ...BASE,
       azimuth: -14,
       elevation: 0.8,
-      zoom: fit(74),
+      zoom: fit(few ? 108 : 62),
       glow: 0.6,
     },
     hours: { ...BASE, elevation: ABOVE, zoom: fit(142), clock: 1 },
@@ -87,15 +88,15 @@ export function createViews(aspect: number): Record<StopId, View> {
       azimuth: 16,
       elevation: 46,
       zoom: fit(96),
-      glow: 0.36,
-      stars: 0.5,
+      glow: 0.4,
+      stars: 0.6,
       ring: 1,
     },
     quizzes: {
       ...BASE,
       azimuth: 38,
       elevation: 17,
-      zoom: fit(128),
+      zoom: fit(112),
       targetY: 4,
       stars: 0.4,
       glow: 0.36,
@@ -123,7 +124,7 @@ export function createViews(aspect: number): Record<StopId, View> {
       field: 1,
       sky: 0.4,
     },
-    finale: { ...BASE, elevation: ABOVE, zoom: fit(122), sky: 0.9 },
+    finale: { ...BASE, elevation: ABOVE, zoom: fit(126), sky: 0.9 },
   };
 }
 

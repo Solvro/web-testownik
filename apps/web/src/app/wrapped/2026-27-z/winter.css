@@ -10,7 +10,8 @@
 
 /* The digits shrink with their number, so that they always fit the column. */
 .winter-figure {
-  font-family: var(--font-digits), sans-serif;
+  font-family: var(--font-digits), "Hanken Grotesk", sans-serif;
+  word-spacing: -0.12em;
   font-weight: 900;
   font-size: min(
     var(--figure-size, 9rem),
@@ -18,6 +19,25 @@
   );
   line-height: 0.86;
   letter-spacing: -0.02em;
+}
+
+/* Eased by hand: a plain two-colour gradient shows an edge on a dark sky. */
+.winter-scrim {
+  --towards: to top;
+  background: linear-gradient(
+    var(--towards),
+    rgb(4 6 14 / 88%),
+    rgb(4 6 14 / 80%) 35%,
+    rgb(4 6 14 / 58%) 58%,
+    rgb(4 6 14 / 26%) 78%,
+    rgb(4 6 14 / 7%) 92%,
+    transparent
+  );
+}
+@media (orientation: landscape) {
+  .winter-scrim {
+    --towards: to right;
+  }
 }
 
 /* The invisible thumb is as wide as one segment, so a click lands on it. */
