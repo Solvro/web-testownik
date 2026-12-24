@@ -89,7 +89,7 @@ export function AuthButtons({ onNavigate }: AuthButtonsProps) {
                 <CircleUserRoundIcon className="size-6" />
               </span>
             ) : (
-              <span className="relative inline-flex">
+              <span className="relative inline-flex" data-feedback-hide>
                 <Avatar
                   className={cn(
                     "size-6",

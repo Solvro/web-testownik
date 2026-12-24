@@ -38,6 +38,7 @@ const GradeBadge = forwardRef<HTMLSpanElement, GradeBadgeProps>(
     <span
       ref={ref}
       title={showTitle ? symbol : undefined}
+      data-feedback-hide
       className={className}
       style={{ background: soft, color, ...style }}
       {...props}
@@ -67,7 +68,10 @@ function PartialGradeBadge({ sub }: { sub: CourseView["subs"][number] }) {
   return (
     <Tooltip>
       <TooltipTrigger render={badge}></TooltipTrigger>
-      <TooltipContent className="grid min-w-44 gap-1.5 px-3 py-2">
+      <TooltipContent
+        className="grid min-w-44 gap-1.5 px-3 py-2"
+        data-feedback-hide
+      >
         <div className="flex items-center justify-between gap-4">
           <span className="opacity-75">Średnia grupy</span>
           <span className="font-bold tabular-nums">
@@ -157,7 +161,10 @@ export function CourseRow({
         />
       </CollapsibleTrigger>
 
-      <CollapsibleContent className="pt-1.5 pr-2 pb-4 pl-3 sm:pr-3.5 sm:pl-6">
+      <CollapsibleContent
+        className="pt-1.5 pr-2 pb-4 pl-3 sm:pr-3.5 sm:pl-6"
+        data-feedback-hide
+      >
         {hasMainDetails ? (
           <div className="grid grid-cols-1 items-end gap-5 py-3.5 md:grid-cols-[1.35fr_1fr]">
             <div>

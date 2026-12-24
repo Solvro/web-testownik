@@ -234,7 +234,10 @@ function ImportQuizPageContent(): React.JSX.Element {
                         Pełna treść komunikatu błędu.
                       </DialogDescription>
                     </DialogHeader>
-                    <div className="bg-muted max-h-[50vh] overflow-auto rounded p-3 text-sm">
+                    <div
+                      className="bg-muted max-h-[50vh] overflow-auto rounded p-3 text-sm"
+                      data-feedback-hide
+                    >
                       <pre className="text-xs leading-relaxed wrap-break-word whitespace-pre-wrap">
                         {formattedErrorDetail ?? errorDetail}
                       </pre>
@@ -300,7 +303,10 @@ function ImportQuizPageContent(): React.JSX.Element {
                     <div className="space-y-2">
                       <FileJsonIcon className="mx-auto size-8" />
                       <p className="text-sm">Wybrano plik:</p>
-                      <span className="bg-secondary inline-flex rounded px-2 py-0.5 text-xs">
+                      <span
+                        className="bg-secondary inline-flex rounded px-2 py-0.5 text-xs"
+                        data-feedback-hide
+                      >
                         {fileNameInput}
                       </span>
                     </div>
@@ -358,7 +364,9 @@ function ImportQuizPageContent(): React.JSX.Element {
                       ) : (
                         <div className="space-y-1">
                           <FolderOpenIcon className="mx-auto size-6" />
-                          <p className="break-all">{fileNameLegacy}</p>
+                          <p className="break-all" data-feedback-hide>
+                            {fileNameLegacy}
+                          </p>
                         </div>
                       )}
                     </div>
@@ -399,7 +407,9 @@ function ImportQuizPageContent(): React.JSX.Element {
                       ) : (
                         <div className="space-y-1">
                           <FolderOpenIcon className="mx-auto size-6" />
-                          <p className="break-all">{directoryName}</p>
+                          <p className="break-all" data-feedback-hide>
+                            {directoryName}
+                          </p>
                         </div>
                       )}
                     </div>

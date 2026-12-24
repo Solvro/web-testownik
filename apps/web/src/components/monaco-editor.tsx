@@ -42,6 +42,7 @@ export function MonacoEditor({
     <div
       style={{ height }}
       className="dark:border-ring min-h-60 overflow-hidden rounded-md border"
+      data-feedback-hide
     >
       <Editor
         beforeMount={(monaco: Monaco) => {

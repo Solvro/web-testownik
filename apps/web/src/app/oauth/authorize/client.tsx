@@ -350,7 +350,10 @@ function AuthorizationSkeleton() {
 
 function AccountSummary({ user }: { user: JWTPayload }) {
   return (
-    <div className="bg-muted/30 flex items-center gap-3 rounded-xl border px-3 py-2.5">
+    <div
+      className="bg-muted/30 flex items-center gap-3 rounded-xl border px-3 py-2.5"
+      data-feedback-hide
+    >
       <Avatar className="h-8 w-8">
         {user.photo === null || user.photo.length === 0 ? null : (
           <AvatarImage src={user.photo} alt="" referrerPolicy="no-referrer" />

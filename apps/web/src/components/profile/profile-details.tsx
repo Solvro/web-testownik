@@ -121,7 +121,7 @@ export function ProfileDetails({ userData, loading }: ProfileDetailsProps) {
           </CardContent>
         ) : (
           <CardContent className="flex flex-col items-center space-y-4 text-center">
-            <div className="relative">
+            <div className="relative" data-feedback-hide>
               <Avatar
                 className={cn(
                   "size-24",
@@ -149,7 +149,10 @@ export function ProfileDetails({ userData, loading }: ProfileDetailsProps) {
               </button>
             </div>
             <div className="relative">
-              <h1 className="text-xl leading-tight font-semibold">
+              <h1
+                className="text-xl leading-tight font-semibold"
+                data-feedback-hide
+              >
                 {(userData?.full_name ?? "").trim() === ""
                   ? "Ustaw nazwę"
                   : userData?.full_name}
@@ -166,7 +169,7 @@ export function ProfileDetails({ userData, loading }: ProfileDetailsProps) {
                 </button>
               ) : null}
             </div>
-            <h2 className="text-muted-foreground text-sm">
+            <h2 className="text-muted-foreground text-sm" data-feedback-hide>
               {userData?.student_number}
             </h2>
             <div className="flex flex-wrap justify-center gap-2">
@@ -192,7 +195,7 @@ export function ProfileDetails({ userData, loading }: ProfileDetailsProps) {
               <h5 className="text-muted-foreground font-medium">
                 Prywatne dane:
               </h5>
-              <ul className="space-y-1">
+              <ul className="space-y-1" data-feedback-hide>
                 <li>Id: {userData?.id}</li>
                 <li>Email: {userData?.email ?? "—"}</li>
               </ul>

@@ -70,7 +70,7 @@ export function MultiTermCalculator({
                 />
                 <FieldContent>
                   <FieldTitle className="truncate">{chip.name}</FieldTitle>
-                  <FieldDescription className="tabular-nums">
+                  <FieldDescription className="tabular-nums" data-feedback-hide>
                     śr. {fmtNumber(chip.average)} · {chip.ects} ECTS
                   </FieldDescription>
                 </FieldContent>
@@ -78,7 +78,10 @@ export function MultiTermCalculator({
             </FieldLabel>
           ))}
         </div>
-        <div className="border-primary/20 bg-primary/10 mt-3.5 flex items-center gap-4.5 rounded-xl border px-4 py-3.5">
+        <div
+          className="border-primary/20 bg-primary/10 mt-3.5 flex items-center gap-4.5 rounded-xl border px-4 py-3.5"
+          data-feedback-hide
+        >
           <div>
             <div className="text-muted-foreground text-xs">Średnia łączona</div>
             <div

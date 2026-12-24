@@ -265,7 +265,7 @@ export function VersionHistoryDialog({
                         <Badge variant="secondary" className="px-1.5 py-0">
                           {sourceLabel(version)}
                         </Badge>
-                        <span className="truncate">
+                        <span className="truncate" data-feedback-hide>
                           {authorLabel(version, userId)}
                         </span>
                       </span>
@@ -316,7 +316,9 @@ export function VersionHistoryDialog({
                     </p>
                     <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
                       Wersja {String(shownVersion.version)} ·{" "}
-                      {authorLabel(shownVersion, userId)}
+                      <span data-feedback-hide>
+                        {authorLabel(shownVersion, userId)}
+                      </span>
                       <Badge variant="secondary" className="px-1.5 py-0">
                         {sourceLabel(shownVersion)}
                       </Badge>

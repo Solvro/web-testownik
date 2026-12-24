@@ -79,7 +79,10 @@ function Welcome({
     <div className="flex flex-1 flex-col">
       <div className="my-auto flex flex-col justify-end gap-3 py-2">
         <div className="px-1">
-          <h1 className="text-xl font-semibold tracking-tight">
+          <h1
+            className="text-xl font-semibold tracking-tight"
+            data-feedback-hide
+          >
             {greetingName === undefined || greetingName === ""
               ? "Cześć!"
               : `Cześć, ${greetingName}!`}

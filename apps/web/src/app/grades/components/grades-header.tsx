@@ -62,6 +62,7 @@ export function GradesHeader({
                 <span className="flex-1 truncate">{option.name}</span>
                 <span
                   className="font-bold tabular-nums"
+                  data-feedback-hide
                   style={{ color: gradeColor(option.average).fg }}
                 >
                   {fmtNumber(option.average)}

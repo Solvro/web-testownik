@@ -35,7 +35,10 @@ export function SearchResultsPopover({
       )}
       initialFocus={false}
     >
-      <div className="flex max-h-64 flex-col gap-2 overflow-y-auto text-sm">
+      <div
+        className="flex max-h-64 flex-col gap-2 overflow-y-auto text-sm"
+        data-feedback-hide
+      >
         {searchResultsLoading ? (
           <div className="flex justify-center pt-4 pb-8">
             <Loader size={8} />

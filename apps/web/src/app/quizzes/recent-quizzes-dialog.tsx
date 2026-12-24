@@ -188,7 +188,11 @@ function RecentQuizRow({
         <p className="truncate font-medium">{quiz.title}</p>
         {lastUsed !== null || creator !== null ? (
           <p className="text-muted-foreground truncate text-xs">
-            {[lastUsed, creator].filter(Boolean).join(" · ")}
+            {lastUsed}
+            {lastUsed !== null && creator !== null ? " · " : null}
+            {creator === null ? null : (
+              <span data-feedback-hide>{creator}</span>
+            )}
           </p>
         ) : null}
       </div>

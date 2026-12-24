@@ -21,17 +21,24 @@ function InfoRow({
   icon: Icon,
   label,
   value,
+  isPrivate = false,
 }: {
   icon: React.ComponentType<{ className?: string }>;
   label: string;
   value: string | null | undefined;
+  isPrivate?: boolean;
 }) {
   return (
     <div className="flex items-center gap-3 text-sm">
       <Icon className="text-muted-foreground size-4 shrink-0" />
       <div className="flex flex-1 items-baseline justify-between gap-2">
         <span className="text-muted-foreground">{label}</span>
-        <span className="font-medium">{value ?? "—"}</span>
+        <span
+          className="font-medium"
+          data-feedback-hide={isPrivate ? "" : undefined}
+        >
+          {value ?? "—"}
+        </span>
       </div>
     </div>
   );
@@ -78,6 +85,7 @@ export function StatsInfoCard({ quiz, lastActivityAt }: StatsInfoCardProps) {
           icon={UserIcon}
           label="Twórca"
           value={quiz.creator?.full_name ?? "Anonimowy"}
+          isPrivate
         />
       </CardContent>
     </Card>
