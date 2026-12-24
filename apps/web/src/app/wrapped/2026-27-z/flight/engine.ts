@@ -8,9 +8,11 @@ import { Renderer } from "./renderer";
 import type { Rect } from "./renderer";
 import { SETTLE_SECONDS, createViews } from "./stops";
 
-/** Just under two frames at 120 Hz: more would only heat the phone up. */
-const MIN_FRAME_MS = 10.5;
-/** Stars flicker slowly; a dwell needs no more pictures than this. */
+/** Faster screens get 60 pictures a second too: more would only heat phones up. */
+const FRAME_MS = 1000 / 60;
+/** Turns of the screen come a little early or late. */
+const FRAME_NOISE_MS = 1.5;
+/** Stars flicker slowly: 30 pictures a second are enough. */
 const TWINKLE_FRAME_MS = 32;
 const TWINKLE_FADE_SECONDS = 0.8;
 /** A longer pause was the browser's, not ours; time does not jump. */
@@ -30,6 +32,8 @@ export interface FlightState {
   caption: number;
   captionVisible: boolean;
   playing: boolean;
+  /** Nothing moves, so there is time for other work. */
+  resting: boolean;
   /** The semester was replayed and the chart takes over. */
   paper: boolean;
   disc: Disc;
@@ -38,8 +42,8 @@ export interface FlightState {
 interface Handlers {
   onState: (state: FlightState) => void;
   onFrame: (moment: Moment, camera: Camera) => void;
-  /** The browser took the graphics away. */
-  onLost: () => void;
+  /** The film cannot start, or the browser took the graphics away. */
+  onFail: (reason: "missing" | "lost") => void;
 }
 
 function discAt(width: number, height: number): Disc {
@@ -63,7 +67,12 @@ export class Engine {
   private readonly observer: ResizeObserver;
   private readonly abort = new AbortController();
   private request = 0;
+  /** The last turn of the screen, the last picture and when the next is due. */
+  private turn = 0;
   private last = 0;
+  private due = 0;
+  /** The longest wait for the screen since the last picture. */
+  private longest = 0;
   private clock = 0;
   /** Seconds that passed since the last picture. */
   private pending = 0;
@@ -98,6 +107,7 @@ export class Engine {
       caption: this.journey.index,
       captionVisible: true,
       playing: false,
+      resting: false,
       paper: false,
       disc: discAt(this.width, this.height),
     };
@@ -109,8 +119,9 @@ export class Engine {
       "webglcontextlost",
       (event) => {
         event.preventDefault();
+        this.abort.abort();
         cancelAnimationFrame(this.request);
-        handlers.onLost();
+        handlers.onFail("lost");
       },
       { signal },
     );
@@ -126,7 +137,6 @@ export class Engine {
     });
     this.observer.observe(container);
     handlers.onState(this.state);
-    this.renderer.warm(this.journey.moment());
     this.wake();
   }
 
@@ -196,6 +206,7 @@ export class Engine {
   private wake(): void {
     this.report();
     if (this.request === 0 && !document.hidden) {
+      this.turn = 0;
       this.last = 0;
       this.request = requestAnimationFrame(this.frame);
     }
@@ -206,17 +217,42 @@ export class Engine {
     if (document.hidden) {
       return;
     }
-    const elapsed = this.last === 0 ? 0 : now - this.last;
-    if (this.last !== 0 && elapsed < MIN_FRAME_MS) {
+    const { journey, renderer } = this;
+    if (!renderer.ready) {
+      try {
+        renderer.prepare(journey.moment());
+      } catch (error) {
+        console.error("Wrapped renderer:", error);
+        this.handlers.onFail(renderer.gl.isContextLost() ? "lost" : "missing");
+        return;
+      }
       this.request = requestAnimationFrame(this.frame);
       return;
     }
+    if (this.last === 0) {
+      this.due = now;
+      this.longest = 0;
+    } else {
+      this.longest = Math.max(this.longest, now - this.turn);
+    }
+    this.turn = now;
+    if (now < this.due - FRAME_NOISE_MS) {
+      this.request = requestAnimationFrame(this.frame);
+      return;
+    }
+    this.due += FRAME_MS;
+    if (this.due < now) {
+      // Too late for that one: go on from here instead of catching up.
+      this.due = now + FRAME_MS;
+    }
+    const elapsed = this.last === 0 ? 0 : now - this.last;
+    const { longest } = this;
+    this.longest = 0;
     this.last = now;
-    const { journey, renderer } = this;
     const seconds = Math.min(MAX_STEP_SECONDS, elapsed / 1000);
     const moving = journey.moving;
     journey.advance(seconds);
-    const twinkles = journey.playing && !this.calm && !this.quality.isLowest;
+    const twinkles = journey.playing && !this.calm && this.quality.isHighest;
     this.pending += seconds;
     if (!journey.frozen) {
       this.clock += seconds;
@@ -238,7 +274,7 @@ export class Engine {
       this.pending = 0;
       this.stale = renderer.settling;
       this.handlers.onFrame(moment, renderer.camera);
-      if (moving && elapsed > 0 && this.quality.frame(elapsed)) {
+      if (moving && elapsed > 0 && this.quality.frame(longest)) {
         renderer.resize(this.width, this.height, this.quality.scale);
         this.stale = true;
       }
@@ -258,6 +294,7 @@ export class Engine {
       caption: near ? journey.index : state.caption,
       captionVisible: near,
       playing: journey.playing,
+      resting: this.renderer.ready && !journey.moving,
       paper:
         moment.stop === "finale" &&
         moment.leaving === null &&
@@ -269,6 +306,7 @@ export class Engine {
       next.caption !== state.caption ||
       next.captionVisible !== state.captionVisible ||
       next.playing !== state.playing ||
+      next.resting !== state.resting ||
       next.paper !== state.paper
     ) {
       this.state = next;

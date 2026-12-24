@@ -61,14 +61,23 @@
   border: 0;
 }
 
-@keyframes winter-light-up {
-  from {
-    opacity: 0;
-  }
-}
-
 .winter[data-input="pointer"] button:focus-visible {
   border-color: transparent;
   box-shadow: none;
   outline: none;
+}
+
+/* Opacity only: the browser moves it without painting anything again. */
+.winter-pulse {
+  animation: winter-pulse 1.7s ease-in-out infinite alternate;
+}
+@keyframes winter-pulse {
+  from {
+    opacity: 0.25;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .winter-pulse {
+    animation: none;
+  }
 }

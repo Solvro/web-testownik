@@ -9,7 +9,9 @@ import type { Flight as FlightComponent } from "../flight/flight";
 import { digits } from "../fonts";
 import { createSemester } from "../story/semester";
 import "../winter.css";
+import { Opening, OpeningLight } from "./opening";
 import { PaperPage } from "./paper-page";
+import { TEXT_AREA } from "./text-area";
 
 const FAILURES = {
   missing:
@@ -87,8 +89,18 @@ export function Story({ data }: { data: WrappedStoryData }) {
     );
   }
 
+  const showPage = () => {
+    setChoice("page");
+  };
   return film === null ? (
-    <div className="fixed inset-0 z-50 bg-[#04060e]" />
+    <div className="winter fixed inset-0 z-50 overflow-hidden bg-(--night) text-(--starlight)">
+      <OpeningLight />
+      <div className={TEXT_AREA}>
+        <div className="max-h-full overflow-y-auto">
+          <Opening semester={semester} onPage={showPage} />
+        </div>
+      </div>
+    </div>
   ) : (
     <film.Flight
       semester={semester}
@@ -96,9 +108,7 @@ export function Story({ data }: { data: WrappedStoryData }) {
       hideNames={hideNames}
       onHideNames={setHideNames}
       onStop={setStop}
-      onPage={() => {
-        setChoice("page");
-      }}
+      onPage={showPage}
       onClose={() => {
         router.push("/quizzes");
       }}

@@ -11,6 +11,8 @@ import { CaptionText } from "../components/caption";
 import { ChartCanvas } from "../components/chart-canvas";
 import { HardestQuestion, QuizList } from "../components/details";
 import { HideNames } from "../components/hide-names";
+import { Opening, OpeningLight } from "../components/opening";
+import { TEXT_AREA } from "../components/text-area";
 import { digits } from "../fonts";
 import { ShareDialog } from "../share/share-dialog";
 import { usePoster } from "../share/use-poster";
@@ -22,7 +24,7 @@ import type { FlightState } from "./engine";
 import type { Moment } from "./journey";
 import { project } from "./matrix";
 import type { Camera, Vector } from "./matrix";
-import { HOUR_LABEL_RADIUS } from "./stops";
+import { CLUSTER_STEP, FADE_DELAY, HOUR_LABEL_RADIUS } from "./stops";
 
 const HOURS = [0, 6, 12, 18];
 /** A finger moves a little even when it only taps. */
@@ -38,6 +40,11 @@ function hourPlace(hour: number): Vector {
     0,
     -Math.cos(angle) * HOUR_LABEL_RADIUS,
   ];
+}
+
+/** Opacity that follows the clock of a stop, in seconds. */
+function appearing(stop: "quizzes" | "rank", from: number, seconds: number) {
+  return `clamp(0, (var(--${stop}, 9) - ${from.toString()}) / ${seconds.toString()}, 1)`;
 }
 
 /** Nothing behind a full-screen film should scroll or take the focus. */
@@ -119,7 +126,13 @@ export function Flight({
   const caption = createCaption(captionStop, semester);
   const onPaper = state?.paper === true;
   const isStart = captionStop === "start";
-  const poster = usePoster(semester, index >= stops.indexOf("rank"));
+  // Before that nobody would hear a tap on "Lecimy".
+  const isReady = state !== null;
+  // Drawing them takes a while, so never during a flight.
+  const poster = usePoster(
+    semester,
+    index >= stops.indexOf("rank") && state?.resting === true,
+  );
 
   const countUp = (moment: Moment) => {
     const element = figureRef.current;
@@ -152,8 +165,19 @@ export function Flight({
     }
   };
 
+  /** Some words appear together with the light they describe. */
+  const placeInTime = ({ stop, reading }: Moment) => {
+    if (stop === "quizzes" || stop === "rank") {
+      filmRef.current?.style.setProperty(
+        `--${stop}`,
+        Math.min(9, reading).toFixed(2),
+      );
+    }
+  };
+
   const onFrame = useEffectEvent((moment: Moment, camera: Camera) => {
     countUp(moment);
+    placeInTime(moment);
     placeHours(moment, camera);
   });
   const onState = useEffectEvent((next: FlightState) => {
@@ -162,7 +186,7 @@ export function Flight({
     }
     setState(next);
   });
-  const onLost = useEffectEvent(onFail);
+  const onEnd = useEffectEvent(onFail);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -176,12 +200,12 @@ export function Flight({
       onFrame: (moment, camera) => {
         onFrame(moment, camera);
       },
-      onLost: () => {
-        onLost("lost");
+      onFail: (reason) => {
+        onEnd(reason);
       },
     });
     if (engine === null) {
-      onLost("missing");
+      onEnd("missing");
       return;
     }
     engineRef.current = engine;
@@ -242,7 +266,7 @@ export function Flight({
       const next = onPaper ? headingRef : isStart ? startRef : pauseRef;
       next.current?.focus({ preventScroll: true });
     }
-  }, [index, isStart, onPaper]);
+  }, [index, isStart, onPaper, isReady]);
 
   const go = (target: number) => {
     engineRef.current?.go(Math.min(last, Math.max(0, target)));
@@ -398,6 +422,14 @@ export function Flight({
         onWheel={onWheel}
       />
       <div
+        className={cn(
+          "pointer-events-none absolute inset-0 transition-opacity duration-300",
+          index > 0 && "invisible opacity-0 transition-all",
+        )}
+      >
+        <OpeningLight />
+      </div>
+      <div
         ref={hoursRef}
         aria-hidden
         className="pointer-events-none absolute inset-0 text-lg font-semibold opacity-0"
@@ -415,7 +447,8 @@ export function Flight({
 
       <div
         className={cn(
-          "pointer-events-none absolute inset-x-0 bottom-0 flex max-h-full flex-col justify-end px-5 pb-[calc(4.75rem+env(safe-area-inset-bottom))] transition-opacity duration-300 landscape:inset-y-0 landscape:right-auto landscape:w-[42%] landscape:justify-center landscape:pt-16 landscape:pl-[max(2rem,5vw)] [@media(max-height:500px)]:landscape:w-1/2",
+          TEXT_AREA,
+          "transition-opacity duration-300",
           state?.captionVisible === false && "opacity-0",
           onPaper && "invisible",
         )}
@@ -423,35 +456,20 @@ export function Flight({
         <div
           ref={captionRef}
           key={captionStop}
+          style={
+            captionStop === "rank"
+              ? { opacity: appearing("rank", FADE_DELAY, 0.3) }
+              : undefined
+          }
           className="max-h-full overflow-y-auto [--figure-size:min(9.5rem,20dvh)] [@media(max-height:500px)]:pointer-events-auto"
         >
           {isStart ? (
-            <>
-              <h1 className="text-4xl leading-tight font-bold text-balance lg:text-5xl [@media(max-height:500px)]:text-2xl">
-                {caption.text}
-              </h1>
-              <p className="mt-3 text-lg text-pretty text-(--mist) lg:text-[1.3125rem]">
-                {caption.note}
-              </p>
-              <div className="pointer-events-auto mt-6 flex flex-wrap items-center gap-2 [@media(max-height:500px)]:mt-3">
-                <Button
-                  size="lg"
-                  ref={startRef}
-                  className="bg-(--gold) px-7 text-lg text-(--night) hover:bg-(--gold)/85"
-                  onClick={play}
-                >
-                  Lecimy
-                </Button>
-                <Button
-                  size="lg"
-                  variant="ghost"
-                  className="text-base text-(--starlight) hover:bg-white/10 hover:text-(--starlight) dark:hover:bg-white/10"
-                  onClick={onPage}
-                >
-                  Wersja bez animacji
-                </Button>
-              </div>
-            </>
+            <Opening
+              semester={semester}
+              startRef={startRef}
+              onStart={isReady ? play : undefined}
+              onPage={onPage}
+            />
           ) : (
             <CaptionText
               caption={caption}
@@ -465,7 +483,7 @@ export function Flight({
               hideNames={hideNames}
               className="mt-3 max-w-[34rem] gap-1.5 [@media(max-height:700px)]:[&_.line-clamp-2]:line-clamp-1"
               itemStyle={(order) => ({
-                animation: `winter-light-up 300ms ${(order * 500).toString()}ms both`,
+                opacity: appearing("quizzes", order * CLUSTER_STEP, 0.25),
               })}
             />
           ) : null}
