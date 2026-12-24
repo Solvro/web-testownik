@@ -126,7 +126,8 @@ export function Flight({
     }
     const { minutes } = semester;
     const total = minutes < 60 ? minutes : Math.floor(minutes / 60);
-    const progress = Math.min(1, moment.time / 4.6);
+    // The final number is there before the last body comes close.
+    const progress = Math.min(1, moment.time / 3.9);
     element.textContent = formatNumber(
       Math.round(total * progress * progress * (3 - 2 * progress)),
     );
