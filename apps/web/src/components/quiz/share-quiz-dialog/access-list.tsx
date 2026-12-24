@@ -118,7 +118,7 @@ export function AccessList({
                 "bg-muted/40 flex w-full items-center justify-between gap-2 rounded-md border p-2",
               )}
             >
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2" data-feedback-hide>
                 <Avatar
                   className={cn(
                     getAccountLevelAvatarClassName(
@@ -163,7 +163,7 @@ export function AccessList({
         {usersWithAccess.map((user) => (
           <div className="flex w-full items-center gap-1" key={user.id}>
             <div className="bg-muted/40 flex w-full items-center justify-between gap-2 rounded-md border p-2">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2" data-feedback-hide>
                 <Avatar
                   className={cn(
                     getAccountLevelAvatarClassName(user.account_level),
@@ -209,7 +209,7 @@ export function AccessList({
         {groupsWithAccess.map((group) => (
           <div className="flex w-full items-center gap-1" key={group.id}>
             <div className="bg-muted/40 flex w-full items-center justify-between gap-2 rounded-md border p-2">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2" data-feedback-hide>
                 <Avatar>
                   <AvatarImage
                     src={group.photo}

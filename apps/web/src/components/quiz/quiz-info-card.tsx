@@ -175,7 +175,9 @@ export function QuizInfoCard({
             ) : null}
           </CardTitle>
           {quiz.creator == null ? null : (
-            <CardDescription>by {quiz.creator.full_name}</CardDescription>
+            <CardDescription data-feedback-hide>
+              by {quiz.creator.full_name}
+            </CardDescription>
           )}
           <CardAction>
             <DropdownMenu>

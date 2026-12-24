@@ -15,7 +15,10 @@ function StatTile({
         <div className="text-muted-foreground text-xs tracking-wide uppercase">
           {label}
         </div>
-        <div className="col-start-2 row-span-2 row-start-1 mt-0 shrink-0 sm:mt-1">
+        <div
+          className="col-start-2 row-span-2 row-start-1 mt-0 shrink-0 sm:mt-1"
+          data-feedback-hide
+        >
           {children}
         </div>
         {note != null && (

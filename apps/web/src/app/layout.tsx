@@ -127,7 +127,7 @@ export default async function RootLayout({
         />
       </head>
       <body className="bg-background to-background bg-linear-to-b from-(--background-gradient-from)/50 to-[5rem] bg-no-repeat dark:bg-linear-0 dark:from-0% dark:to-0%">
-        <Providers initialUser={user}>
+        <Providers initialUser={user} release={process.env.SOURCE_COMMIT}>
           <div
             className="mx-auto flex min-h-dvh w-full max-w-screen-xl flex-col gap-4 px-4 pb-24"
             id="container"

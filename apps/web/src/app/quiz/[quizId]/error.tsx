@@ -17,6 +17,7 @@ import { useContext } from "react";
 import { toast } from "sonner";
 
 import { AppContext } from "@/app-context";
+import { ReportProblemLink } from "@/components/feedback/report-problem-link";
 import { quizDetailQueryKey } from "@/components/quiz/helpers/utils";
 import {
   Accordion,
@@ -198,15 +199,7 @@ export default function QuizError({
           )}
         </div>
         <EmptyDescription>
-          Jeśli problem się powtarza, możesz utworzyć zgłoszenie na{" "}
-          <a
-            href="https://github.com/solvro/web-testownik/issues"
-            target="_blank"
-            rel="noreferrer"
-          >
-            GitHubie
-          </a>
-          .
+          Jeśli problem się powtarza, możesz <ReportProblemLink />.
         </EmptyDescription>
       </EmptyContent>
     </Empty>

@@ -197,7 +197,12 @@ function UserChatMessage({
   return (
     <Message align="end">
       <MessageContent className="gap-1">
-        <Bubble variant="muted" align="end" className="max-w-[85%]">
+        <Bubble
+          variant="muted"
+          align="end"
+          className="max-w-[85%]"
+          data-feedback-hide
+        >
           {message.parts.map((part, index) => {
             if (part.type === "text") {
               return (

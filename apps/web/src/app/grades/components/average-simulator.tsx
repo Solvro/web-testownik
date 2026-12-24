@@ -41,7 +41,7 @@ export function AverageSimulator({
               Oceny nie zmienią się w USOSie, kliknij dwukrotnie żeby zresetować
             </p>
           </div>
-          <div className="text-right">
+          <div className="text-right" data-feedback-hide>
             <div className="text-muted-foreground text-xs">Prognoza</div>
             <div
               className="text-3xl leading-none font-extrabold tabular-nums"
@@ -76,7 +76,10 @@ export function AverageSimulator({
                     {courseMeta(course)}
                   </div>
                 </div>
-                <div className="bg-secondary flex gap-1 rounded-lg p-1">
+                <div
+                  className="bg-secondary flex gap-1 rounded-lg p-1"
+                  data-feedback-hide
+                >
                   {grades.map((option) => {
                     const active =
                       current != null && Math.abs(current - option) < 1e-6;
@@ -110,7 +113,7 @@ export function AverageSimulator({
         <div className="flex items-center justify-between gap-3 border-t px-5 py-3">
           <span className="text-muted-foreground text-xs">
             realna średnia{" "}
-            <b className="text-foreground tabular-nums">
+            <b className="text-foreground tabular-nums" data-feedback-hide>
               {fmtNumber(realAverage, 3)}
             </b>
           </span>

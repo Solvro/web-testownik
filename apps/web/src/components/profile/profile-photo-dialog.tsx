@@ -183,7 +183,7 @@ export function ProfilePhotoDialog({
         <DialogHeader>
           <DialogTitle>Zmień zdjęcie profilowe</DialogTitle>
         </DialogHeader>
-        <div className="flex min-w-0 items-center gap-4">
+        <div className="flex min-w-0 items-center gap-4" data-feedback-hide>
           <Avatar className="size-16 shrink-0">
             <AvatarImage
               src={
@@ -249,7 +249,10 @@ export function ProfilePhotoDialog({
                   setError(null);
                 }}
               >
-                <Avatar className="size-12">
+                <Avatar
+                  className="size-12"
+                  data-feedback-hide={url === gravatarUrl ? "" : undefined}
+                >
                   <AvatarImage src={url} alt="" />
                   <AvatarFallback>
                     {getInitials(userData.full_name)}

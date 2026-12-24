@@ -24,6 +24,8 @@ export const env = createEnv({
       .enum(["development", "test", "production"])
       .default("development"),
     S3_URL: z.url().optional(),
+    /** Opens `/showcase/feedback` in a production build, e.g. on a preview. */
+    FEEDBACK_PLAYGROUND: z.stringbool().default(false),
   },
   client: {
     NEXT_PUBLIC_API_URL: z.url(),
@@ -37,6 +39,9 @@ export const env = createEnv({
       .string()
       .min(1)
       .default("fd87b2a1-12b0-4ca2-9e6f-a85f58d981cc"),
+    /** Solvro Feedback stays off until both of these are set. */
+    NEXT_PUBLIC_FEEDBACK_URL: z.union([z.literal(""), z.url()]).optional(),
+    NEXT_PUBLIC_FEEDBACK_APP: z.string().optional(),
   },
   experimental__runtimeEnv: {
     NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL,
@@ -47,5 +52,7 @@ export const env = createEnv({
     NEXT_PUBLIC_AI_ENABLED: process.env.NEXT_PUBLIC_AI_ENABLED,
     NEXT_PUBLIC_UMAMI_ORIGIN: process.env.NEXT_PUBLIC_UMAMI_ORIGIN,
     NEXT_PUBLIC_UMAMI_WEBSITE_ID: process.env.NEXT_PUBLIC_UMAMI_WEBSITE_ID,
+    NEXT_PUBLIC_FEEDBACK_URL: process.env.NEXT_PUBLIC_FEEDBACK_URL,
+    NEXT_PUBLIC_FEEDBACK_APP: process.env.NEXT_PUBLIC_FEEDBACK_APP,
   },
 });

@@ -131,7 +131,10 @@ export function ProfileChangeNameForm({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="bg-muted/40 flex min-w-0 items-center gap-4 rounded-lg border p-3">
+        <div
+          className="bg-muted/40 flex min-w-0 items-center gap-4 rounded-lg border p-3"
+          data-feedback-hide
+        >
           <Avatar className="size-14 shrink-0">
             <AvatarImage
               src={userData.photo ?? undefined}

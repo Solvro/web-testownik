@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { useContext, useState } from "react";
 
 import { AppContext } from "@/app-context";
+import { useAppFeedback } from "@/components/feedback/feedback-context";
 import { ReportBugDialog } from "@/components/report-bug-dialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -33,6 +34,16 @@ export function NavLinks({ variant = "desktop", onNavigate }: NavLinksProps) {
   const pathname = usePathname();
   const [showReportDialog, setShowReportDialog] = useState(false);
   const queryClient = useQueryClient();
+  const feedback = useAppFeedback();
+
+  const openFeedback = () => {
+    if (feedback.isEnabled) {
+      onNavigate?.();
+      feedback.open();
+    } else {
+      setShowReportDialog(true);
+    }
+  };
 
   const prefetchGrades = () => {
     if (!checkPermission(PermissionAction.VIEW_GRADES)) {
@@ -75,9 +86,7 @@ export function NavLinks({ variant = "desktop", onNavigate }: NavLinksProps) {
         </Link>
         <Button
           variant="ghost"
-          onClick={() => {
-            setShowReportDialog(true);
-          }}
+          onClick={openFeedback}
           className="text-muted-foreground hover:text-foreground h-auto justify-start p-0 text-left text-base font-normal transition-colors"
         >
           Prześlij opinię
@@ -140,9 +149,7 @@ export function NavLinks({ variant = "desktop", onNavigate }: NavLinksProps) {
           <NavigationMenuItem>
             <NavigationMenuLink
               data-active={showReportDialog}
-              onClick={() => {
-                setShowReportDialog(true);
-              }}
+              onClick={openFeedback}
               render={
                 <Button
                   variant="ghost"

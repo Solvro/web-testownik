@@ -2,6 +2,7 @@
 
 import { AlertCircleIcon, RefreshCwIcon } from "lucide-react";
 
+import { ReportProblemLink } from "@/components/feedback/report-problem-link";
 import {
   Accordion,
   AccordionContent,
@@ -67,15 +68,7 @@ export default function Error({
           </Button>
         </div>
         <EmptyDescription>
-          Jeśli problem się powtarza, możesz utworzyć zgłoszenie na{" "}
-          <a
-            href="https://github.com/solvro/web-testownik/issues"
-            target="_blank"
-            rel="noreferrer"
-          >
-            GitHubie
-          </a>
-          .
+          Jeśli problem się powtarza, możesz <ReportProblemLink />.
         </EmptyDescription>
       </EmptyContent>
     </Empty>

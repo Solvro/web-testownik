@@ -32,7 +32,10 @@ export function BannedScreen({ reason }: BannedScreenProps): React.JSX.Element {
             </p>
             <div className="py-2">
               {reason != null && (
-                <p className="text-base break-words whitespace-pre-wrap text-white">
+                <p
+                  className="text-base break-words whitespace-pre-wrap text-white"
+                  data-feedback-hide
+                >
                   Reason: {reason}
                 </p>
               )}

@@ -76,6 +76,7 @@ function renderOnLogin(ui: React.ReactNode, user: JWTPayload | null = null) {
     <AppContext.Provider
       value={{
         isAuthenticated: user !== null,
+        isSessionLoading: false,
         user,
         checkPermission: () => false,
       }}
