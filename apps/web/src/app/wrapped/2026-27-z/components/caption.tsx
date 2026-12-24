@@ -35,19 +35,19 @@ export function CaptionText({
             {figure}
           </span>
           {unit === undefined ? null : (
-            <span className="text-2xl leading-tight font-semibold lg:text-3xl">
+            <span className="text-2xl leading-tight font-semibold lg:text-[2rem]">
               {unit}
             </span>
           )}
         </p>
       )}
-      <p className="max-w-[34ch] text-xl leading-snug font-medium text-pretty lg:text-2xl">
+      <p className="max-w-[34ch] text-xl leading-snug font-medium text-pretty lg:text-[1.8125rem]">
         {text}
       </p>
       {note === undefined ? null : (
         <p
           className={cn(
-            "mt-2 max-w-[48ch] text-base leading-snug text-pretty lg:text-lg",
+            "mt-2 max-w-[48ch] text-base leading-snug text-pretty lg:text-[1.3125rem]",
             noteClassName,
           )}
         >

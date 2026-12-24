@@ -14,7 +14,7 @@ import { HideNames } from "../components/hide-names";
 import { digits } from "../fonts";
 import { ShareDialog } from "../share/share-dialog";
 import { usePoster } from "../share/use-poster";
-import { createCaption } from "../story/captions";
+import { createCaption, describeChart } from "../story/captions";
 import { formatNumber } from "../story/plural";
 import type { Semester } from "../story/semester";
 import { Engine } from "./engine";
@@ -83,8 +83,8 @@ interface FlightProps {
   onStop: (index: number) => void;
   onPage: () => void;
   onClose: () => void;
-  /** WebGL is missing or was taken away. */
-  onFail: () => void;
+  /** WebGL is missing or was taken away during the film. */
+  onFail: (reason: "missing" | "lost") => void;
 }
 
 export function Flight({
@@ -99,13 +99,15 @@ export function Flight({
 }: FlightProps) {
   const [state, setState] = useState<FlightState | null>(null);
   const [sharing, setSharing] = useState(false);
-  const [announcement, setAnnouncement] = useState("");
   const engineRef = useRef<Engine | null>(null);
+  const filmRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const captionRef = useRef<HTMLDivElement>(null);
   const figureRef = useRef<HTMLSpanElement>(null);
   const hoursRef = useRef<HTMLDivElement>(null);
   const startRef = useRef<HTMLButtonElement>(null);
+  const pauseRef = useRef<HTMLButtonElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const press = useRef<{ x: number; y: number; at: number } | null>(null);
   const wheel = useRef({ sum: 0, until: 0 });
   usePageBehind();
@@ -121,13 +123,12 @@ export function Flight({
 
   const countUp = (moment: Moment) => {
     const element = figureRef.current;
-    if (element === null || moment.stop !== "time" || moment.leaving !== null) {
+    if (element === null || captionStop !== "time" || semester.minutes === 0) {
       return;
     }
     const { minutes } = semester;
     const total = minutes < 60 ? minutes : Math.floor(minutes / 60);
-    // The final number is there before the last body comes close.
-    const progress = Math.min(1, moment.time / 3.9);
+    const progress = moment.count;
     element.textContent = formatNumber(
       Math.round(total * progress * progress * (3 - 2 * progress)),
     );
@@ -176,11 +177,11 @@ export function Flight({
         onFrame(moment, camera);
       },
       onLost: () => {
-        onLost();
+        onLost("lost");
       },
     });
     if (engine === null) {
-      onLost();
+      onLost("missing");
       return;
     }
     engineRef.current = engine;
@@ -195,31 +196,62 @@ export function Flight({
   // Stars step back behind the text, wherever it ends up.
   useEffect(() => {
     const element = captionRef.current;
-    if (element === null) {
+    const stage = stageRef.current;
+    if (element === null || stage === null) {
       return;
     }
     const observer = new ResizeObserver(() => {
       engineRef.current?.setQuiet(element.getBoundingClientRect());
     });
     observer.observe(element);
+    // A new window size can move the text without changing its size.
+    observer.observe(stage);
     return () => {
       observer.disconnect();
     };
   }, [captionStop]);
 
+  // Focus moves by itself during the film; only a keyboard needs to see where.
   useEffect(() => {
-    startRef.current?.focus();
+    const film = filmRef.current;
+    if (film === null) {
+      return;
+    }
+    const onPointer = () => {
+      film.dataset.input = "pointer";
+    };
+    const onKey = () => {
+      delete film.dataset.input;
+    };
+    window.addEventListener("pointerdown", onPointer, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointer, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
   }, []);
 
+  // The controls change with the film. Whoever loses theirs gets the next one.
+  useEffect(() => {
+    const active = document.activeElement;
+    if (
+      active === null ||
+      active === document.body ||
+      active.closest("[inert]") !== null
+    ) {
+      const next = onPaper ? headingRef : isStart ? startRef : pauseRef;
+      next.current?.focus({ preventScroll: true });
+    }
+  }, [index, isStart, onPaper]);
+
   const go = (target: number) => {
-    const next = Math.min(last, Math.max(0, target));
-    engineRef.current?.go(next);
-    const { title, figure, unit, text } = createCaption(stops[next], semester);
-    setAnnouncement(
-      [`${title}.`, figure, unit === undefined ? "" : `${unit}.`, text]
-        .filter(Boolean)
-        .join(" "),
-    );
+    engineRef.current?.go(Math.min(last, Math.max(0, target)));
+  };
+  const announce = () => {
+    const { title, figure, unit, text } = createCaption(stops[index], semester);
+    return [`${title}.`, figure, unit === undefined ? "" : `${unit}.`, text]
+      .filter(Boolean)
+      .join(" ");
   };
   const play = () => {
     engineRef.current?.play();
@@ -341,6 +373,7 @@ export function Flight({
   return createPortal(
     <div
       data-wrapped-film
+      ref={filmRef}
       role="dialog"
       aria-modal="true"
       aria-label="Testownik Wrapped, przelot przez semestr"
@@ -397,7 +430,7 @@ export function Flight({
               <h1 className="text-4xl leading-tight font-bold text-balance lg:text-5xl [@media(max-height:500px)]:text-2xl">
                 {caption.text}
               </h1>
-              <p className="mt-3 text-lg text-pretty text-(--mist)">
+              <p className="mt-3 text-lg text-pretty text-(--mist) lg:text-[1.3125rem]">
                 {caption.note}
               </p>
               <div className="pointer-events-auto mt-6 flex flex-wrap items-center gap-2 [@media(max-height:500px)]:mt-3">
@@ -430,7 +463,7 @@ export function Flight({
             <QuizList
               quizzes={semester.quizzes}
               hideNames={hideNames}
-              className="mt-3 max-w-[30rem] gap-1.5 [@media(max-height:700px)]:[&_.line-clamp-2]:line-clamp-1"
+              className="mt-3 max-w-[34rem] gap-1.5 [@media(max-height:700px)]:[&_.line-clamp-2]:line-clamp-1"
               itemStyle={(order) => ({
                 animation: `winter-light-up 300ms ${(order * 500).toString()}ms both`,
               })}
@@ -462,16 +495,22 @@ export function Flight({
           <ChartCanvas
             semester={semester}
             place={() => disc}
-            label="Mapa Twojego semestru"
+            label={describeChart(semester)}
             className="absolute inset-0 size-full"
           />
         )}
         <div className="absolute inset-x-0 bottom-0 flex max-h-full flex-col gap-5 overflow-y-auto px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] landscape:inset-y-0 landscape:right-auto landscape:w-[42%] landscape:justify-center landscape:pt-14 landscape:pl-[max(2rem,5vw)] [@media(max-height:500px)]:gap-3 [@media(max-height:500px)]:landscape:w-1/2">
           <div>
-            <h2 className="text-3xl leading-tight font-bold text-balance lg:text-5xl [@media(max-height:500px)]:text-2xl">
+            <h2
+              ref={headingRef}
+              tabIndex={-1}
+              className="text-3xl leading-tight font-bold text-balance outline-none lg:text-5xl [@media(max-height:500px)]:text-2xl"
+            >
               Tak wygląda Twój semestr z góry.
             </h2>
-            <p className="mt-2 text-lg text-(--ink-soft)">{semester.label}</p>
+            <p className="mt-2 text-lg text-(--ink-soft) lg:text-[1.3125rem]">
+              {semester.label}
+            </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -557,6 +596,7 @@ export function Flight({
           <Button
             size="lg"
             variant="ghost"
+            ref={pauseRef}
             className="text-base text-(--starlight) hover:bg-white/10 hover:text-(--starlight) dark:hover:bg-white/10"
             onClick={() => {
               engineRef.current?.toggle();
@@ -581,7 +621,7 @@ export function Flight({
       )}
 
       <p aria-live="polite" className="sr-only">
-        {announcement}
+        {index === 0 ? "" : announce()}
       </p>
       <ShareDialog
         semester={semester}

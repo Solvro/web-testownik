@@ -10,6 +10,9 @@ import { SETTLE_SECONDS, createViews } from "./stops";
 
 /** Just under two frames at 120 Hz: more would only heat the phone up. */
 const MIN_FRAME_MS = 10.5;
+/** Stars flicker slowly; a dwell needs no more pictures than this. */
+const TWINKLE_FRAME_MS = 32;
+const TWINKLE_FADE_SECONDS = 0.8;
 /** A longer pause was the browser's, not ours; time does not jump. */
 const MAX_STEP_SECONDS = 0.1;
 
@@ -62,6 +65,11 @@ export class Engine {
   private request = 0;
   private last = 0;
   private clock = 0;
+  /** Seconds that passed since the last picture. */
+  private pending = 0;
+  private twinkle = 0;
+  private readonly calm = window.matchMedia("(prefers-reduced-motion: reduce)")
+    .matches;
   private stale = true;
   private width = 1;
   private height = 1;
@@ -143,6 +151,8 @@ export class Engine {
 
   pause(): void {
     this.journey.pause();
+    // A number that was still counting has to end at its real value.
+    this.stale = true;
     this.wake();
   }
 
@@ -168,7 +178,7 @@ export class Engine {
     this.play();
   }
 
-  setQuiet(rect: Rect | null): void {
+  setQuiet(rect: Rect): void {
     this.renderer.setQuiet(rect);
     this.stale = true;
     this.wake();
@@ -206,11 +216,27 @@ export class Engine {
     const seconds = Math.min(MAX_STEP_SECONDS, elapsed / 1000);
     const moving = journey.moving;
     journey.advance(seconds);
-    if (moving || this.stale) {
+    const twinkles = journey.playing && !this.calm && !this.quality.isLowest;
+    this.pending += seconds;
+    if (!journey.frozen) {
       this.clock += seconds;
-      this.stale = false;
+      this.twinkle = Math.min(
+        1,
+        Math.max(
+          0,
+          this.twinkle + ((twinkles ? 1 : -1) * seconds) / TWINKLE_FADE_SECONDS,
+        ),
+      );
+    }
+    if (
+      moving ||
+      this.stale ||
+      (twinkles && this.pending * 1000 >= TWINKLE_FRAME_MS)
+    ) {
       const moment = journey.moment();
-      renderer.draw(moment, seconds, this.clock);
+      renderer.draw(moment, this.pending, this.clock, this.twinkle);
+      this.pending = 0;
+      this.stale = renderer.settling;
       this.handlers.onFrame(moment, renderer.camera);
       if (moving && elapsed > 0 && this.quality.frame(elapsed)) {
         renderer.resize(this.width, this.height, this.quality.scale);

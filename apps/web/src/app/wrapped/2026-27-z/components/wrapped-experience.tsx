@@ -75,7 +75,8 @@ export function WrappedExperience() {
     );
   }
 
-  if (error !== null) {
+  // A failed refresh in the background must not take a running film away.
+  if (error !== null && data === undefined) {
     const isMissing = error instanceof ApiError && error.status === 404;
     if (isMissing && error.code === "wrapped_not_open") {
       return (

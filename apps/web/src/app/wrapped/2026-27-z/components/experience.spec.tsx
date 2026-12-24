@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { useQueryClient } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { WrappedData } from "@testownik/core/wrapped/types";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,10 +18,13 @@ vi.mock("../fonts", () => ({
 // Drawing needs a real canvas. What is printed is tested with the poster.
 vi.mock("../share/use-poster", () => ({
   usePoster: () => ({
-    poster: null,
+    posters: {},
     failed: false,
-    options: { rank: false, activity: false },
-    setOptions: vi.fn(),
+    kinds: ["numbers", "hours"],
+    kind: "numbers",
+    setKind: vi.fn(),
+    rank: false,
+    setRank: vi.fn(),
   }),
 }));
 vi.mock("./chart-canvas", () => ({ ChartCanvas: () => null }));
@@ -98,6 +102,48 @@ describe("before the story", () => {
   });
 });
 
+describe("while it is open", () => {
+  function Refresh() {
+    const client = useQueryClient();
+    return (
+      <button
+        onClick={() => {
+          void client.invalidateQueries();
+        }}
+      >
+        refresh
+      </button>
+    );
+  }
+
+  it("stays when a refresh in the background fails", async () => {
+    let requests = 0;
+    server.use(
+      http.get(`${API_URL}/wrapped/`, () => {
+        requests++;
+        return requests === 1
+          ? HttpResponse.json(people.typical)
+          : missing("wrapped_disabled")();
+      }),
+    );
+    render(
+      <Providers accessToken={await generateTestToken()}>
+        <WrappedExperience />
+        <Refresh />
+      </Providers>,
+    );
+    await screen.findByRole("heading", { name: "Czas nauki" });
+    fireEvent.click(screen.getByRole("button", { name: "refresh" }));
+    await waitFor(() => {
+      expect(requests).toBe(2);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(
+      screen.getByRole("heading", { name: "Czas nauki" }),
+    ).toBeInTheDocument();
+  });
+});
+
 describe("the page without motion", () => {
   it("has every fact of the film", async () => {
     await open(report(people.typical));
@@ -125,6 +171,21 @@ describe("the page without motion", () => {
     expect(screen.queryByText("Fizyka 1")).not.toBeInTheDocument();
     expect(screen.queryByText(/Analiza/)).not.toBeInTheDocument();
     expect(screen.getByText("Quiz 2")).toBeInTheDocument();
+  });
+
+  it("never shows a question without its picture", async () => {
+    const data = structuredClone(people.typical);
+    if (data.hardest_question != null) {
+      data.hardest_question.text = "Co widać na rysunku?";
+      data.hardest_question.image = "https://example.com/picture.png";
+    }
+    await open(report(data));
+    const image = await screen.findByAltText("Ilustracja do pytania");
+    fireEvent.error(image);
+    expect(screen.queryByText("Co widać na rysunku?")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/pytanie z obrazkiem z quizu „Analiza/),
+    ).toBeInTheDocument();
   });
 
   it("replaces the film when WebGL is missing", async () => {

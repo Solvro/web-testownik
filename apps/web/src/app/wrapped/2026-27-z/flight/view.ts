@@ -34,6 +34,16 @@ export interface View {
   sky: number;
   /** Ember light around the black hole. */
   ember: number;
+  /** The rush through space with everything it passes. */
+  rush: number;
+  /** Exposure. 1 is normal; the burst dips and overshoots. */
+  light: number;
+  /** How far the layers of right and wrong answers are pulled apart. */
+  lift: number;
+  /** The semester lighting up again from the core to the rim. */
+  replay: number;
+  /** One spark per person who used the quizzes. */
+  sparks: number;
 }
 
 export const VIEW_KEYS = [
@@ -53,6 +63,11 @@ export const VIEW_KEYS = [
   "point",
   "sky",
   "ember",
+  "rush",
+  "light",
+  "lift",
+  "replay",
+  "sparks",
 ] as const satisfies (keyof View)[];
 
 export function blendViews(from: View, to: View, amount: number): View {

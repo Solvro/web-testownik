@@ -71,6 +71,16 @@ export interface Semester {
   stops: StopId[];
 }
 
+/** "1 paź — 28 lut" becomes "1 paź. – 28 lut." */
+export function formatRange(range: string): string {
+  return range
+    .replaceAll("—", "–")
+    .replaceAll(
+      /(sty|lut|mar|kwi|cze|lip|sie|wrz|paź|lis|gru)(?=\s|$)/g,
+      "$1.",
+    );
+}
+
 /** Calendar days as UTC, so that clock changes never move a week. */
 function parseDay(value: string): Date {
   return new Date(`${value.slice(0, 10)}T00:00:00Z`);
@@ -180,7 +190,7 @@ export function createSemester(data: WrappedStoryData): Semester {
 
   return {
     label: data.season.label,
-    dateRange: data.season.date_range,
+    dateRange: formatRange(data.season.date_range),
     minutes: data.study_time.total_minutes,
     answers,
     correct: data.accuracy.correct,

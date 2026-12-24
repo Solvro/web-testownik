@@ -4,6 +4,9 @@ import { counted, formatMinutes, formatNumber, plural } from "./plural";
 import { answersPerStar } from "./sampling";
 import type { Semester, StopId } from "./semester";
 
+/** The black hole has one ring per wrong answer, up to this many. */
+export const MAX_RINGS = 16;
+
 export interface Caption {
   /** Short name for the progress slider and the static page. */
   title: string;
@@ -53,7 +56,7 @@ export function formatDays(from: Date, to: Date): string {
   const first = from.getUTCDate().toString();
   return from.getUTCMonth() === to.getUTCMonth()
     ? `${first}–${last}`
-    : `${first}\u00A0${MONTHS_GENITIVE[from.getUTCMonth()]} – ${last}`;
+    : `${first}\u00A0${MONTHS_GENITIVE[from.getUTCMonth()]}\u00A0– ${last}`;
 }
 
 function timeCaption({ minutes }: Semester): Caption {
@@ -67,7 +70,7 @@ function timeCaption({ minutes }: Semester): Caption {
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   const note = mentionsVoyager(minutes)
-    ? "Voyager\u00A01 leci od 1977 roku. 18 listopada był dokładnie jeden dzień świetlny od Ziemi."
+    ? "Voyager\u00A01 leci od 1977 roku. 18\u00A0listopada 2026 był dokładnie jeden dzień świetlny od Ziemi."
     : undefined;
   return hours === 0
     ? {
@@ -80,29 +83,48 @@ function timeCaption({ minutes }: Semester): Caption {
     : {
         title,
         figure: formatNumber(hours),
-        unit: rest === 0 ? "godz nauki" : `godz ${rest.toString()} min nauki`,
+        unit: rest === 0 ? "godz. nauki" : `godz. ${rest.toString()} min nauki`,
         text: lightSentence(minutes),
         note,
       };
 }
 
-function answersCaption({ answers, sessions, grid }: Semester): Caption {
+/** What one mark stands for: "gwiazda" in the film, "kropka" on paper. */
+export function starScale(answers: number, mark: "gwiazda" | "kropka"): string {
   const ratio = answersPerStar(answers);
-  const scale =
-    ratio === 1
-      ? "Każda odpowiedź to jedna gwiazda."
-      : `Jedna gwiazda to około ${ratio < 10 ? ratio.toFixed(1).replace(".0", "").replace(".", ",") : formatNumber(ratio)} odpowiedzi.`;
+  if (ratio === 1) {
+    return `Każda ${mark} to jedna odpowiedź.`;
+  }
+  const count =
+    ratio < 10
+      ? ratio.toFixed(1).replace(".0", "").replace(".", ",")
+      : formatNumber(ratio);
+  return `Jedna ${mark} to około ${count}\u00A0odpowiedzi.`;
+}
+
+/** The chart in words, for people who cannot see it. */
+export function describeChart({ answers, grid }: Semester): string {
+  return [
+    "Mapa semestru.",
+    starScale(answers, "kropka"),
+    grid === null
+      ? "Układ kropek jest tylko ilustracją."
+      : "Kąt oznacza godzinę, a odległość od środka tydzień semestru.",
+  ].join(" ");
+}
+
+function answersCaption({ answers, sessions, grid }: Semester): Caption {
   const average = Math.round(answers / Math.max(sessions, 1));
   return {
     title: "Odpowiedzi",
     figure: formatNumber(answers),
     unit: plural(answers, "odpowiedź", "odpowiedzi", "odpowiedzi"),
-    text: "To gwiazdy z Twoich odpowiedzi.",
+    text: "Z Twoich odpowiedzi powstała galaktyka.",
     note: [
-      scale,
+      starScale(answers, "gwiazda"),
       grid === null ? "Ich układ jest tylko ilustracją." : "",
       sessions > 1
-        ? `${counted(sessions, "sesja", "sesje", "sesji")} nauki, średnio po ${formatNumber(average)}.`
+        ? `${counted(sessions, "sesja", "sesje", "sesji")} nauki, średnio ${counted(average, "odpowiedź", "odpowiedzi", "odpowiedzi")} w\u00A0sesji.`
         : "",
     ]
       .filter(Boolean)
@@ -124,10 +146,10 @@ function accuracyCaption(semester: Semester): Caption {
   }
   return {
     title,
-    figure: `${accuracyPercent.toString()}%`,
-    unit: "dobrych odpowiedzi",
+    figure: accuracyPercent.toString(),
+    unit: "procent dobrych odpowiedzi",
     text,
-    note: `${formatNumber(correct)} dobrze, ${formatNumber(wrong)} źle. Za pierwszym razem: ${semester.firstAttemptPercent.toString()}% pytań.`,
+    note: `${formatNumber(correct)} dobrze, ${formatNumber(wrong)} źle. Za pierwszym razem dobrze: ${semester.firstAttemptPercent.toString()}% pytań.`,
   };
 }
 
@@ -140,7 +162,7 @@ function weeksCaption({ grid, busiestWeek, activeDays }: Semester): Caption {
   return {
     title,
     figure: formatNumber(busiestWeek.answers),
-    unit: `${plural(busiestWeek.answers, "odpowiedź", "odpowiedzi", "odpowiedzi")} w tydzień`,
+    unit: `${plural(busiestWeek.answers, "odpowiedź", "odpowiedzi", "odpowiedzi")} w\u00A0jednym tygodniu`,
     text: `Najwięcej było ich ${formatDays(busiestWeek.from, busiestWeek.to)}.`,
     note: [
       `W środku ${MONTHS[grid.start.getUTCMonth()]}, na brzegu ${MONTHS[last.getUTCMonth()]}.`,
@@ -168,10 +190,15 @@ function hardestCaption({ hardest }: Semester): Caption {
       "błędnych odpowiedzi",
     ),
     text: "To pytanie nie chciało Cię puścić.",
-    note:
+    note: [
       hardest.correct === 0
         ? "Dobrej odpowiedzi jeszcze nie było."
         : `Dobrze: ${counted(hardest.correct, "raz", "razy", "razy")}.`,
+      // The film draws at most this many rings.
+      hardest.wrong <= MAX_RINGS ? "Każdy pierścień to jeden błąd." : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
   };
 }
 
@@ -193,7 +220,7 @@ function creatorCaption({ creator }: Semester): Caption {
     text: `${plural(creator.people, "uczyła się", "uczyły się", "uczyło się")} z Twoich quizów.`,
     note:
       creator.hours > 0
-        ? `Razem ${answers} i ${formatNumber(creator.hours)}\u00A0godz nauki.`
+        ? `Razem ${answers} i ${formatNumber(creator.hours)}\u00A0godz. nauki.`
         : `Razem ${answers}.`,
   };
 }
@@ -207,10 +234,10 @@ function rankCaption({ rankBand }: Semester): Caption {
       }
     : {
         title,
-        figure: `${rankBand.toString()}%`,
-        unit: "najwytrwalszych",
+        figure: rankBand.toString(),
+        unit: "procent najwytrwalszych",
         text: "Jesteś w tej grupie. Twoja galaktyka to ta złota.",
-        note: "Liczą się czas nauki, odpowiedzi i dni z nauką.",
+        note: "Wśród osób, które uczyły się w\u00A0tym semestrze. Liczą się czas nauki, odpowiedzi i dni z nauką.",
       };
 }
 
@@ -236,9 +263,9 @@ export function createCaption(stop: StopId, semester: Semester): Caption {
       const hour = semester.peakHour ?? 0;
       return {
         title: "Godziny",
-        figure: `${hour.toString()}–${((hour + 1) % 24).toString()}`,
+        figure: `${hour.toString()}–${(hour + 1).toString()}`,
         text: "Wtedy odpowiadasz najczęściej.",
-        note: "Dysk jest tarczą zegara: północ na górze, południe na dole.",
+        note: "Dysk jest tarczą zegara: 0 na górze, 12 na dole.",
       };
     }
     case "weeks": {

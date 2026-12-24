@@ -11,13 +11,20 @@ import { createSemester } from "../story/semester";
 import "../winter.css";
 import { PaperPage } from "./paper-page";
 
+const FAILURES = {
+  missing:
+    "Ta przeglądarka nie może pokazać przelotu. Wszystkie liczby są tutaj.",
+  offline: "Nie udało się wczytać przelotu. Wszystkie liczby są tutaj.",
+  lost: "Przelot został przerwany.",
+};
+
 /** The film, or the same facts as a page. */
 export function Story({ data }: { data: WrappedStoryData }) {
   const router = useRouter();
   const semester = useMemo(() => createSemester(data), [data]);
   const prefersReducedMotion = usePrefersReducedMotion();
   const [choice, setChoice] = useState<"film" | "page" | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<keyof typeof FAILURES | null>(null);
   const [film, setFilm] = useState<{ Flight: typeof FlightComponent } | null>(
     null,
   );
@@ -25,7 +32,8 @@ export function Story({ data }: { data: WrappedStoryData }) {
   const [hideNames, setHideNames] = useState(false);
 
   const showFilm =
-    !failed && (choice === null ? !prefersReducedMotion : choice === "film");
+    failure === null &&
+    (choice === null ? !prefersReducedMotion : choice === "film");
 
   useEffect(() => {
     if (!showFilm) {
@@ -40,7 +48,7 @@ export function Story({ data }: { data: WrappedStoryData }) {
       },
       () => {
         if (!cancelled) {
-          setFailed(true);
+          setFailure("offline");
         }
       },
     );
@@ -59,18 +67,18 @@ export function Story({ data }: { data: WrappedStoryData }) {
               ? null
               : semester.stops[stop]
           }
-          notice={
-            failed
-              ? "Ta przeglądarka nie może pokazać przelotu. Wszystkie liczby są tutaj."
-              : undefined
-          }
+          notice={failure === null ? undefined : FAILURES[failure]}
           hideNames={hideNames}
           onHideNames={setHideNames}
+          watchLabel={failure === null ? "Obejrzyj przelot" : "Wznów przelot"}
           onWatch={
-            failed
+            failure === "missing"
               ? null
               : () => {
-                  setStop(0);
+                  if (failure === null) {
+                    setStop(0);
+                  }
+                  setFailure(null);
                   setChoice("film");
                 }
           }
@@ -94,9 +102,7 @@ export function Story({ data }: { data: WrappedStoryData }) {
       onClose={() => {
         router.push("/quizzes");
       }}
-      onFail={() => {
-        setFailed(true);
-      }}
+      onFail={setFailure}
     />
   );
 }

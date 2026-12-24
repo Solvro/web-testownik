@@ -1,9 +1,9 @@
 import { env } from "@/env";
 
 import { WINTER_2027 } from "../../editions";
-import { INK, PAPER, drawChart, withoutActivity } from "../atlas/chart";
+import { INK, PAPER, drawChart, drawOrnament } from "../atlas/chart";
 import { digits } from "../fonts";
-import { counted, formatNumber, plural } from "../story/plural";
+import { formatNumber, plural } from "../story/plural";
 import type { Semester } from "../story/semester";
 
 export const POSTER_WIDTH = 1080;
@@ -11,11 +11,13 @@ export const POSTER_HEIGHT = 1920;
 const MARGIN = 96;
 const INK_SOFT = "#44578a";
 
+/** Numbers only, or with the chart of when the answers were given. */
+export type PosterKind = "numbers" | "hours";
+
 export interface PosterOptions {
+  kind: PosterKind;
   /** Show the ranking band. */
   rank: boolean;
-  /** Show at which hours and in which weeks the answers were given. */
-  activity: boolean;
 }
 
 export interface Poster {
@@ -26,7 +28,7 @@ export interface Poster {
 /** What stands on the image. Never a name, a quiz or a question. */
 export function posterFacts(
   semester: Semester,
-  options: PosterOptions,
+  { rank }: Pick<PosterOptions, "rank">,
 ): { value: string; label: string }[] {
   const { answers, minutes, accuracyPercent, correct, rankBand } = semester;
   const hours = Math.floor(minutes / 60);
@@ -36,16 +38,16 @@ export function posterFacts(
       label: plural(answers, "odpowiedź", "odpowiedzi", "odpowiedzi"),
     },
     hours > 0
-      ? { value: formatNumber(hours), label: "godz nauki" }
+      ? { value: formatNumber(hours), label: "godz. nauki" }
       : { value: minutes.toString(), label: "min nauki" },
     accuracyPercent === null
       ? {
           value: `${correct.toString()}/${answers.toString()}`,
           label: "dobrze",
         }
-      : { value: `${accuracyPercent.toString()}%`, label: "dobrych" },
-    ...(options.rank && rankBand !== null
-      ? [{ value: `${rankBand.toString()}%`, label: "najwytrwalszych" }]
+      : { value: accuracyPercent.toString(), label: "procent dobrych" },
+    ...(rank && rankBand !== null
+      ? [{ value: rankBand.toString(), label: "procent najwytrwalszych" }]
       : []),
   ];
 }
@@ -83,7 +85,7 @@ export async function createPoster(
   const sans = getComputedStyle(document.body).fontFamily;
   const figures = digits.style.fontFamily;
   await Promise.all([
-    document.fonts.load(`900 100px ${figures}`, "0123456789%"),
+    document.fonts.load(`900 100px ${figures}`, "0123456789"),
     document.fonts.load(`600 40px ${sans}`),
     document.fonts.load(`800 40px ${sans}`),
   ]);
@@ -105,13 +107,16 @@ export async function createPoster(
   );
   context.fillText(semester.label, MARGIN, 350);
 
-  drawChart(context, options.activity ? semester : withoutActivity(semester), {
-    x: POSTER_WIDTH / 2,
-    y: 850,
-    radius: options.activity ? 380 : 424,
-    font: sans,
-    guides: options.activity,
-  });
+  if (options.kind === "hours") {
+    drawChart(context, semester, {
+      x: POSTER_WIDTH / 2,
+      y: 850,
+      radius: 380,
+      font: sans,
+    });
+  } else {
+    drawOrnament(context, POSTER_WIDTH / 2, 850, 410);
+  }
 
   const facts = posterFacts(semester, options);
   const gap = 48;
@@ -130,8 +135,14 @@ export async function createPoster(
     );
     context.fillText(value, x, y);
     context.fillStyle = INK_SOFT;
-    context.font = `600 38px ${sans}`;
-    context.fillText(label, x, y + 52);
+    fitFont(
+      context,
+      label,
+      column,
+      40,
+      (size) => `600 ${size.toString()}px ${sans}`,
+    );
+    context.fillText(label, x, y + 54);
   }
   context.fillStyle = INK;
   const address = posterAddress(env.NEXT_PUBLIC_SITE_URL);
@@ -161,6 +172,7 @@ export function posterDescription(
   const facts = posterFacts(semester, options)
     .map(({ value, label }) => `${value} ${label}`)
     .join(", ");
-  const stars = counted(semester.answers, "gwiazda", "gwiazdy", "gwiazd");
-  return `Plakat z mapą semestru: ${facts}. ${options.activity ? "Mapa pokazuje godziny i tygodnie nauki." : "Układ gwiazd na mapie jest przypadkowy."}${semester.answers < 40 ? ` Na mapie: ${stars}.` : ""}`;
+  return options.kind === "hours"
+    ? `Obrazek z wykresem godzin i tygodni nauki: ${facts}.`
+    : `Obrazek z liczbami: ${facts}. Galaktyka to tylko ozdoba.`;
 }

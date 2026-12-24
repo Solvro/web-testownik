@@ -1,3 +1,4 @@
+import { MAX_RINGS } from "../story/captions";
 import type { Body } from "../story/light";
 import { passedBodies } from "../story/light";
 import { CORE } from "../story/sampling";
@@ -23,25 +24,32 @@ interface Program {
 }
 
 const STREAK_COUNT = 260;
-const BODY_ID: Record<Body | "point", number> = {
+const BODY_ID: Record<Body | "point" | "halo", number> = {
   point: 0,
   moon: 1,
   sun: 2,
   neptune: 3,
   voyager: 4,
+  halo: 5,
 };
 /** Size and distance from the line of flight, in the same unit. */
-const BODY_SHAPE: Record<Body, { radius: number; x: number; y: number }> = {
+const BODY_SHAPE: Record<
+  Exclude<Body, "sun">,
+  { radius: number; x: number; y: number }
+> = {
   moon: { radius: 0.42, x: -0.75, y: 0.5 },
-  sun: { radius: 1, x: 1.05, y: 0.72 },
   neptune: { radius: 0.5, x: -0.8, y: 0.42 },
   voyager: { radius: 0.5, x: -0.2, y: 0.36 },
 };
 /** When the first and the second body pass, in seconds of the time stop. */
 const PASSES = [
-  { from: 1.5, to: 3.3 },
-  { from: 3.2, to: 5.3 },
+  { from: 0.9, to: 3 },
+  { from: 2.9, to: 5.2 },
 ];
+/** Seconds in which the front crosses the disc once more at the end. */
+const REPLAY_SECONDS = 3.1;
+/** How fast the dimmed area follows the text, per second. */
+const QUIET_SPEED = 9;
 
 function smooth(from: number, to: number, value: number): number {
   const t = Math.min(1, Math.max(0, (value - from) / (to - from)));
@@ -52,9 +60,35 @@ function mix(a: readonly number[], b: readonly number[], amount: number) {
   return a.map((value, index) => value + (b[index] - value) * amount);
 }
 
+/** The speed of the rush. Without autoplay it dies down instead of freezing. */
+function rushSpeed(time: number): number {
+  const start = Math.min(1, time / 1.3);
+  return start * (2 - start) * (1 - smooth(5.5, 6.5, time));
+}
+
+/**
+ * The Sun comes straight on, fills most of the free area for half a second and
+ * slides past. In CSS pixels from the vanishing point; `free` is the shorter
+ * side of the area without text.
+ */
+function sunAt(
+  progress: number,
+  free: number,
+): { x: number; y: number; radius: number } {
+  const near = Math.min(1, progress / 0.42);
+  const hold = Math.min(1, Math.max(0, progress - 0.42) / 0.26);
+  const past = Math.min(1, Math.max(0, progress - 0.68) / 0.32) ** 2;
+  const radius =
+    ((0.405 * free) / (1 + 16 * (1 - near) ** 1.7)) *
+    (1 + 0.06 * hold) *
+    (1 + 1.3 * past);
+  return { x: (0.02 + 1.9 * past) * free, y: 0.3 * past * free, radius };
+}
+
 const NIGHT = { inner: [0.012, 0.016, 0.034], outer: [0.004, 0.006, 0.014] };
 const BLUE = { inner: [0.03, 0.098, 0.262], outer: [0.008, 0.028, 0.086] };
 const EMBER = { inner: [0.2, 0.062, 0.03], outer: [0.026, 0.014, 0.03] };
+const WARM = { inner: [0.105, 0.066, 0.088], outer: [0.018, 0.016, 0.044] };
 
 function link(
   gl: WebGL2RenderingContext,
@@ -125,8 +159,9 @@ export class Renderer {
   private readonly bodies: Body[];
   private width = 1;
   private height = 1;
-  /** In clip space: left, bottom, right, top. */
-  private quiet: [number, number, number, number] = [2, 2, 2, 2];
+  /** Where the text is, in CSS pixels, and the area dimmed for it so far. */
+  private text: Rect | null = null;
+  private quiet: Rect | null = null;
   /** How far the streaks have moved. */
   private travel = 0;
 
@@ -223,6 +258,11 @@ export class Renderer {
         point: 0,
         sky: 0,
         ember: 0,
+        rush: 0,
+        light: 1,
+        lift: 1,
+        replay: 0,
+        sparks: 0,
       },
       1,
     );
@@ -268,16 +308,37 @@ export class Renderer {
   }
 
   /** The area behind the text, in CSS pixels, where stars step back. */
-  setQuiet(rect: Rect | null): void {
-    this.quiet =
-      rect === null
-        ? [2, 2, 2, 2]
-        : [
-            (rect.left / this.width) * 2 - 1,
-            1 - (rect.bottom / this.height) * 2,
-            (rect.right / this.width) * 2 - 1,
-            1 - (rect.top / this.height) * 2,
-          ];
+  setQuiet({ left, top, right, bottom }: Rect): void {
+    this.text = { left, top, right, bottom };
+    this.quiet ??= this.text;
+  }
+
+  /** Whether the dimmed area is still on its way to the text. */
+  get settling(): boolean {
+    return this.quiet !== this.text;
+  }
+
+  /** The dimmed area in clip space: left, bottom, right, top. */
+  private moveQuiet(seconds: number): [number, number, number, number] {
+    const { quiet, text, width, height } = this;
+    if (quiet === null || text === null) {
+      return [2, 2, 2, 2];
+    }
+    const share = 1 - Math.exp(-seconds * QUIET_SPEED);
+    const sides = ["left", "top", "right", "bottom"] as const;
+    const next = { ...quiet };
+    for (const side of sides) {
+      next[side] += (text[side] - quiet[side]) * share;
+    }
+    this.quiet = sides.every((side) => Math.abs(text[side] - next[side]) < 0.5)
+      ? text
+      : next;
+    return [
+      (this.quiet.left / width) * 2 - 1,
+      1 - (this.quiet.bottom / height) * 2,
+      (this.quiet.right / width) * 2 - 1,
+      1 - (this.quiet.top / height) * 2,
+    ];
   }
 
   /** Use every program once, on a single pixel, before the film starts. */
@@ -288,8 +349,7 @@ export class Renderer {
     this.draw(
       {
         ...moment,
-        stop: "time",
-        time: 2.4,
+        clocks: { ...moment.clocks, time: 4 },
         view: {
           ...moment.view,
           stars: 1,
@@ -300,6 +360,9 @@ export class Renderer {
           hole: 1,
           field: 1,
           point: 1,
+          rush: 1,
+          replay: 1,
+          sparks: 1,
         },
       },
       0,
@@ -308,37 +371,29 @@ export class Renderer {
     gl.disable(gl.SCISSOR_TEST);
   }
 
-  draw(moment: Moment, seconds: number, clock: number): void {
+  /** `twinkle` from 0 to 1 is how much the stars may flicker. */
+  draw(moment: Moment, seconds: number, clock: number, twinkle = 0): void {
     const { gl, programs, semester, width, height } = this;
-    const { view, stop, leaving, time, arrival } = moment;
+    const { view, clocks } = moment;
     const aspect = width / height;
     const canvas = gl.canvas;
     const scale = canvas.height / height;
-    const atTime = stop === "time" && leaving === null;
-    // Without autoplay the rush dies down instead of freezing in full speed.
-    const warp = atTime
-      ? smooth(0, 2, time) * (1 - smooth(5.5, 6.5, time))
-      : moment.burst
-        ? 1 - arrival
-        : 0;
+    const warp = view.rush * rushSpeed(clocks.time);
+    const quiet = this.moveQuiet(seconds);
     this.travel = (this.travel + seconds * (0.03 + 0.62 * warp ** 2)) % 1;
     const camera = createCamera(view, aspect, 0.14 * warp);
     this.camera = camera;
-    const { shiftX, shiftY } = framing(aspect);
+    const { shiftX, shiftY, ...area } = framing(aspect);
+    const free = Math.min(area.width * width, area.height * height);
     const half: [number, number] = [width / 2, height / 2];
     const middle: [number, number] = [(shiftX + 1) / 2, (shiftY + 1) / 2];
-    const exposure = moment.burst ? 1 + 1.1 * (1 - arrival) : 1;
+    const exposure = view.light;
 
-    // The rim reached so far when the semester is played again at the end.
-    let front = 9;
-    if (stop === "finale") {
-      const replay = CORE + time * 0.3;
-      front =
-        leaving === null ? (replay > 1.39 ? 9 : replay) : 1.35 - 1.15 * arrival;
-    }
+    // How far the semester has lit up again at the end.
+    const front = CORE + ((1.03 - CORE) * clocks.finale) / REPLAY_SECONDS;
     let ring: [number, number] = [CORE, CORE];
     if (this.ring !== null) {
-      const sweep = stop === "weeks" ? smooth(0.1, 1.4, time) : 1;
+      const sweep = smooth(0.1, 1.4, clocks.weeks);
       const [inner, outer] = this.ring;
       ring = [
         CORE + (inner - CORE) * sweep,
@@ -353,14 +408,18 @@ export class Renderer {
       inner: mix(NIGHT.inner, BLUE.inner, view.sky),
       outer: mix(NIGHT.outer, BLUE.outer, view.sky),
     };
-    const flash = moment.burst ? 0.5 * (1 - arrival) * arrival * 4 : 0;
+    const flash = Math.max(0, view.light - 1) * 0.7;
+    const calm = {
+      inner: mix(night.inner, WARM.inner, view.sparks),
+      outer: mix(night.outer, WARM.outer, view.sparks),
+    };
     gl.uniform2f(sky.uResolution, canvas.width, canvas.height);
     gl.uniform2f(sky.uCenter, ...middle);
     gl.uniform3fv(
       sky.uInner,
-      mix(mix(night.inner, EMBER.inner, view.ember), [0.2, 0.32, 0.6], flash),
+      mix(mix(calm.inner, EMBER.inner, view.ember), [0.2, 0.32, 0.6], flash),
     );
-    gl.uniform3fv(sky.uOuter, mix(night.outer, EMBER.outer, view.ember));
+    gl.uniform3fv(sky.uOuter, mix(calm.outer, EMBER.outer, view.ember));
     gl.bindVertexArray(this.empty);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -376,7 +435,8 @@ export class Renderer {
       gl.uniform1f(disc.uRingOn, view.ring);
       gl.uniform1f(disc.uWeekSpan, this.span);
       gl.uniform1f(disc.uFront, front);
-      gl.uniform1f(disc.uTint, 0);
+      gl.uniform1f(disc.uReplay, view.replay);
+      gl.uniform1f(disc.uTint, 0.8 * view.sparks);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
 
@@ -385,19 +445,18 @@ export class Renderer {
       gl.uniformMatrix4fv(lines.uMatrix, false, camera.matrix);
       gl.uniform2f(lines.uHalf, ...half);
       gl.uniform1f(lines.uOn, view.stars);
+      gl.uniform1f(lines.uLift, view.lift);
       gl.bindVertexArray(this.lines.array);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.lines.count);
     }
 
     if (view.field > 0.004) {
       const field = this.use(programs.field);
-      const shown =
-        stop === "rank" ? time : leaving === "rank" ? Number.MAX_VALUE : 0;
       gl.uniformMatrix4fv(field.uMatrix, false, camera.matrix);
-      gl.uniform1f(field.uTime, Math.min(shown, 100));
+      gl.uniform1f(field.uTime, clocks.rank);
       gl.uniform1f(field.uBand, semester.rankBand ?? 100);
       gl.uniform1f(field.uOn, view.field ** 3);
-      gl.uniform4f(field.uQuiet, ...this.quiet);
+      gl.uniform4f(field.uQuiet, ...quiet);
       gl.bindVertexArray(this.field.array);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 100);
     }
@@ -409,24 +468,28 @@ export class Renderer {
     gl.uniform1f(stars.uLargest, semester.answers < FEW_ANSWERS ? 24 : 11);
     gl.uniform1f(stars.uStars, view.stars);
     gl.uniform1f(stars.uClusters, view.clusters);
-    gl.uniform1f(
-      stars.uClusterTime,
-      stop === "quizzes" ? time : leaving === "quizzes" ? 99 : 0,
-    );
+    gl.uniform1f(stars.uClusterTime, clocks.quizzes);
+    gl.uniform1f(stars.uSparks, view.sparks);
+    gl.uniform1f(stars.uSparkTime, clocks.creator);
+    gl.uniform1f(stars.uLift, view.lift);
+    gl.uniform1f(stars.uReplay, view.replay);
+    gl.uniform2f(stars.uTwinkle, twinkle, clock);
     gl.uniform1f(stars.uFar, 1 - view.point);
     gl.uniform1f(stars.uFront, front);
     gl.uniform2f(stars.uRing, ...ring);
     gl.uniform1f(stars.uRingOn, view.ring);
-    gl.uniform4f(stars.uQuiet, ...this.quiet);
+    gl.uniform4f(stars.uQuiet, ...quiet);
     gl.uniform1f(stars.uExposure, exposure);
     gl.bindVertexArray(this.stars.array);
     gl.drawArrays(gl.POINTS, 0, this.stars.count);
 
-    if (warp > 0.004) {
+    // At rest the same lights are a few faint stars; they stretch with the speed.
+    const specks = 0.85 * view.point;
+    if (warp > 0.004 || specks > 0.004) {
       const streaks = this.use(programs.streaks);
       gl.uniform1f(streaks.uTravel, this.travel);
       gl.uniform1f(streaks.uSpeed, warp);
-      gl.uniform1f(streaks.uOn, Math.min(1, warp * 1.6));
+      gl.uniform1f(streaks.uOn, Math.min(1, Math.max(specks, warp * 1.6)));
       gl.uniform2f(streaks.uHalf, ...half);
       gl.uniform2f(streaks.uCenter, ...middle);
       gl.uniform1f(streaks.uFocal, camera.focal);
@@ -436,21 +499,42 @@ export class Renderer {
 
     const centre: [number, number] = [shiftX * half[0], shiftY * half[1]];
     if (view.point > 0.004) {
-      const pulse = stop === "start" ? 0.5 + 0.5 * Math.sin(clock * 1.9) : 1;
+      const pulse = 0.5 + 0.5 * Math.sin(clock * 1.9);
+      this.drawBody(
+        "halo",
+        [...centre, 0.26 * free],
+        2.4,
+        view.point * (1 - warp) * (0.9 + 0.1 * pulse),
+        half,
+        scale,
+      );
       this.drawBody(
         "point",
         [...centre, 2.1 + 0.9 * pulse],
         9,
-        view.point * (0.75 + 0.35 * pulse),
+        view.point * (0.85 + 0.2 * pulse),
         half,
         scale,
       );
     }
-    if (atTime) {
+    if (view.rush > 0.004) {
       for (const [index, body] of this.bodies.entries()) {
         const { from, to } = PASSES[index];
-        const progress = (time - from) / (to - from);
-        if (progress > 0 && progress < 1) {
+        const progress = (clocks.time - from) / (to - from);
+        if (progress <= 0 || progress >= 1) {
+          continue;
+        }
+        if (body === "sun") {
+          const sun = sunAt(progress, free);
+          this.drawBody(
+            body,
+            [centre[0] + sun.x, centre[1] + sun.y, sun.radius],
+            1.7,
+            view.rush * smooth(0, 0.12, progress),
+            half,
+            scale,
+          );
+        } else {
           const shape = BODY_SHAPE[body];
           // A small probe needs more time close by than the Sun.
           const depth =
@@ -463,8 +547,8 @@ export class Renderer {
               centre[1] + shape.y * size,
               shape.radius * size,
             ],
-            body === "sun" ? 1.9 : 1.1,
-            smooth(0, 0.12, progress),
+            1.1,
+            view.rush * smooth(0, 0.12, progress),
             half,
             scale,
           );
@@ -480,7 +564,7 @@ export class Renderer {
       gl.uniform1f(hole.uTilt, Math.abs(camera.back[1]));
       gl.uniform1f(
         hole.uRings,
-        Math.min(16, Math.max(2, semester.hardest?.wrong ?? 2)),
+        Math.min(MAX_RINGS, Math.max(2, semester.hardest?.wrong ?? 2)),
       );
       gl.uniform1f(hole.uOn, view.hole);
       gl.bindVertexArray(this.empty);
@@ -504,7 +588,7 @@ export class Renderer {
   }
 
   private drawBody(
-    body: Body | "point",
+    body: Body | "point" | "halo",
     circle: [number, number, number],
     reach: number,
     on: number,
