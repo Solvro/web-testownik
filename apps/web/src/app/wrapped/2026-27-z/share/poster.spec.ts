@@ -2,7 +2,13 @@ import { expect, it, vi } from "vitest";
 
 import { createSemester } from "../story/semester";
 import { people } from "../test-data/reports";
-import { posterAddress, posterDescription, posterFacts } from "./poster";
+import {
+  POSTER_WIDTH,
+  placeFacts,
+  posterAddress,
+  posterDescription,
+  posterFacts,
+} from "./poster";
 
 vi.mock("../fonts", () => ({ digits: { style: { fontFamily: "Doto" } } }));
 
@@ -27,6 +33,20 @@ it("never offers a rank in the lower half", () => {
     "min nauki",
     "dobrze",
   ]);
+});
+
+it("never puts another number beside the grouped one", () => {
+  for (const rank of [false, true]) {
+    const [answers, ...others] = placeFacts(posterFacts(semester, { rank }));
+    expect(others).toHaveLength(rank ? 3 : 2);
+    let end = 0;
+    for (const { x, y, width } of others) {
+      expect(y).toBeGreaterThan(answers.y);
+      expect(x).toBeGreaterThan(end);
+      end = x + width;
+    }
+    expect(end).toBeLessThan(POSTER_WIDTH);
+  }
 });
 
 it("describes what can be seen on it", () => {

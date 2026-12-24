@@ -52,6 +52,27 @@ export function posterFacts(
   ];
 }
 
+/**
+ * Where the numbers stand. The answers have a row of their own: next to another
+ * number, "12 144" and "120" would read as one.
+ */
+export function placeFacts<T>(facts: T[]) {
+  const full = POSTER_WIDTH - 2 * MARGIN;
+  const gap = 48;
+  const width = (full - gap * (facts.length - 2)) / (facts.length - 1);
+  return facts.map((fact, index) =>
+    index === 0
+      ? { ...fact, x: MARGIN, y: 1456, width: full, size: 176 }
+      : {
+          ...fact,
+          x: MARGIN + (index - 1) * (width + gap),
+          y: 1650,
+          width,
+          size: 124,
+        },
+  );
+}
+
 export function posterAddress(site: string): string {
   return `${new URL(site).host}${WINTER_2027.path}`;
 }
@@ -110,39 +131,40 @@ export async function createPoster(
   if (options.kind === "hours") {
     drawChart(context, semester, {
       x: POSTER_WIDTH / 2,
-      y: 850,
-      radius: 380,
+      y: 826,
+      radius: 372,
       font: sans,
     });
   } else {
-    drawOrnament(context, POSTER_WIDTH / 2, 850, 410);
+    drawOrnament(context, POSTER_WIDTH / 2, 826, 410);
   }
 
-  const facts = posterFacts(semester, options);
-  const gap = 48;
-  const column = (POSTER_WIDTH - 2 * MARGIN - gap) / 2;
-  const top = 1470;
-  for (const [index, { value, label }] of facts.entries()) {
-    const x = MARGIN + (index % 2) * (column + gap);
-    const y = top + Math.floor(index / 2) * 200;
+  for (const { value, label, x, y, width, size } of placeFacts(
+    posterFacts(semester, options),
+  )) {
     context.fillStyle = INK;
     fitFont(
       context,
       value,
-      column,
-      132,
-      (size) => `900 ${size.toString()}px ${figures}, ${sans}`,
+      width,
+      size,
+      (fitted) => `900 ${fitted.toString()}px ${figures}, ${sans}`,
     );
     context.fillText(value, x, y);
     context.fillStyle = INK_SOFT;
-    fitFont(
-      context,
-      label,
-      column,
-      40,
-      (size) => `600 ${size.toString()}px ${sans}`,
-    );
-    context.fillText(label, x, y + 54);
+    context.font = `600 40px ${sans}`;
+    const lines =
+      context.measureText(label).width > width ? label.split(" ") : [label];
+    for (const [index, line] of lines.entries()) {
+      fitFont(
+        context,
+        line,
+        width,
+        40,
+        (fitted) => `600 ${fitted.toString()}px ${sans}`,
+      );
+      context.fillText(line, x, y + 54 + index * 44);
+    }
   }
   context.fillStyle = INK;
   const address = posterAddress(env.NEXT_PUBLIC_SITE_URL);
