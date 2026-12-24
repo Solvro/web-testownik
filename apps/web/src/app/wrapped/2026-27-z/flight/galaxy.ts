@@ -6,7 +6,7 @@ import {
   createStars,
   dayRadius,
 } from "../story/sampling";
-import { FEW_ANSWERS } from "../story/semester";
+import { FEW_ANSWERS, weekTotal } from "../story/semester";
 import type { ActivityGrid, Semester } from "../story/semester";
 import { createCamera } from "./matrix";
 import type { Vector } from "./matrix";
@@ -17,6 +17,9 @@ const RIM = 100;
 /** Half the height of the star layer at the core. */
 const LAYER = 36;
 const FAR_STARS = 900;
+/** More sparks than this could not be told apart. */
+export const MAX_SPARKS = 150;
+const SPARK_TAIL = 5;
 export const STAR_FLOATS = 7;
 
 export interface Galaxy {
@@ -26,7 +29,7 @@ export interface Galaxy {
   activity: { pixels: Uint8Array<ArrayBuffer>; weeks: number; span: number };
 }
 
-const KIND = { wrong: 0, correct: 1, cluster: 2, far: 3 };
+const KIND = { wrong: 0, correct: 1, cluster: 2, far: 3, spark: 4 };
 
 /** Side by side in front of the disc; the longest quiz in the middle. */
 const CLUSTER_PLACES = [
@@ -78,15 +81,17 @@ export function createGalaxy(semester: Semester): Galaxy {
   const size = 0.98 * Math.min(6, (2400 / Math.max(answers.length, 1)) ** 0.34);
   const data: number[] = [];
   const places: Vector[] = [];
+  const { grid } = semester;
+  const busiest = semester.busiestWeek?.answers ?? 0;
 
   for (const star of answers) {
     const angle = star.turn * 2 * Math.PI;
     const r = star.radius * RIM;
     // The layers are as thick as their share, so the edge view shows the split.
-    const thickness = LAYER * (1 - 0.45 * star.radius ** 2);
-    const y = star.correct
-      ? 1.2 + star.height * thickness * share
-      : -1.2 - star.height * thickness * (1 - share);
+    const thickness = LAYER * (1 - 0.55 * star.radius ** 2);
+    // Thinner and thinner upwards: an even layer would end in a flat edge.
+    const height = 1.6 * (1 - Math.sqrt(1 - star.height)) * thickness;
+    const y = star.correct ? 1.2 + height * share : -1.2 - height * (1 - share);
     const place: Vector = [Math.sin(angle) * r, y, -Math.cos(angle) * r];
     places.push(place);
     data.push(
@@ -94,7 +99,9 @@ export function createGalaxy(semester: Semester): Galaxy {
       star.correct ? KIND.correct : KIND.wrong,
       size * (0.7 + star.seed ** 3 * 1.5),
       star.seed,
-      0,
+      grid === null || busiest === 0
+        ? 0.5
+        : weekTotal(grid, star.week) / busiest,
     );
   }
 
@@ -139,6 +146,24 @@ export function createGalaxy(semester: Semester): Galaxy {
       random(),
       0,
     );
+  }
+
+  const people = Math.min(MAX_SPARKS, semester.creator?.people ?? 0);
+  for (let spark = 0; spark < people; spark++) {
+    const angle = spark * 2.399_963;
+    const r = RIM * (1.12 + 0.34 * ((spark * 0.754_877) % 1));
+    // A few followers make a tail in flight and end in the same place.
+    for (let follower = 0; follower < SPARK_TAIL; follower++) {
+      data.push(
+        Math.sin(angle) * r,
+        -10 + 44 * ((spark * 0.569_84) % 1),
+        -Math.cos(angle) * r,
+        KIND.spark,
+        (people > 60 ? 4 : 5.5) * (1 - 0.13 * follower),
+        (spark * 0.381_966) % 1,
+        (0.35 * spark) / people + 0.03 * follower,
+      );
+    }
   }
 
   return {

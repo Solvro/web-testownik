@@ -14,14 +14,20 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { env } from "@/env";
+import { cn } from "@/lib/utils";
 
 import { shareText } from "../story/captions";
 import type { Semester } from "../story/semester";
 import { posterDescription } from "./poster";
-import type { Poster } from "./poster";
+import type { Poster, PosterKind } from "./poster";
 import type { PosterState } from "./use-poster";
 
 const FILE_NAME = "testownik-wrapped.png";
+
+const KINDS: Record<PosterKind, string> = {
+  numbers: "Same liczby",
+  hours: "Z wykresem godzin",
+};
 
 function download({ url }: Poster): void {
   const link = document.createElement("a");
@@ -53,31 +59,52 @@ async function share(poster: Poster, text: string): Promise<void> {
   }
 }
 
-function Option({
-  label,
-  description,
-  checked,
-  onChange,
+/** One image to choose, shown exactly as it would be shared. */
+function Choice({
+  semester,
+  state,
+  value,
 }: {
-  label: string;
-  description: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
+  semester: Semester;
+  state: PosterState;
+  value: PosterKind;
 }) {
-  const id = useId();
+  const { posters, failed, kind, kinds, setKind, rank } = state;
+  const poster = posters[value];
+  const isAlone = kinds.length === 1;
   return (
-    <div className="flex items-start justify-between gap-4">
-      <label htmlFor={id} className="grid gap-0.5">
-        <span className="text-base font-medium">{label}</span>
-        <span className="text-muted-foreground text-sm">{description}</span>
-      </label>
-      <Switch
-        id={id}
-        checked={checked}
-        onCheckedChange={onChange}
-        className="mt-1"
+    <label className="group grid min-w-0 cursor-pointer content-start gap-2 text-center">
+      <input
+        type="radio"
+        name="wrapped-poster"
+        className="sr-only"
+        checked={kind === value}
+        onChange={() => {
+          setKind(value);
+        }}
       />
-    </div>
+      {/* Its size must not come from the image: Safari lays it out before the image has one. */}
+      <span className="group-has-checked:ring-primary relative mx-auto grid aspect-9/16 h-[min(38dvh,24rem)] max-w-full place-items-center overflow-hidden rounded-lg bg-[#e9eff6] text-[#14337a] ring-1 ring-black/15 group-has-checked:ring-3 group-has-focus-visible:outline-2 group-has-focus-visible:outline-offset-4 group-has-focus-visible:outline-current">
+        {poster === undefined ? (
+          failed ? (
+            <span className="p-4">Nie udało się utworzyć obrazka.</span>
+          ) : (
+            <Spinner className="size-7" />
+          )
+        ) : (
+          // A local blob: there is nothing for the image optimizer to do.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={poster.url}
+            alt={posterDescription(semester, { kind: value, rank })}
+            className="absolute inset-0 size-full"
+          />
+        )}
+      </span>
+      {isAlone ? null : (
+        <span className="text-base font-medium">{KINDS[value]}</span>
+      )}
+    </label>
   );
 }
 
@@ -92,92 +119,72 @@ export function ShareDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { poster, failed, options, setOptions } = state;
+  const id = useId();
+  const { posters, kind, kinds, rank, setRank } = state;
+  const poster = posters[kind];
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[94dvh] sm:max-w-2xl">
-        <div className="grid gap-6 sm:grid-cols-[minmax(0,17rem)_1fr]">
-          {/* Its size must not come from the image: Safari lays it out before the image has one. */}
-          <div className="relative grid aspect-9/16 h-[min(46dvh,30rem)] place-items-center justify-self-center overflow-hidden rounded-md bg-[#e9eff6] text-[#14337a] ring-1 ring-black/10 sm:h-[min(70dvh,30rem)]">
-            {poster === null ? (
-              failed ? (
-                <p className="p-6 text-center">
-                  Nie udało się utworzyć obrazka.
-                </p>
-              ) : (
-                <Spinner className="size-7" />
-              )
-            ) : (
-              // A local blob: there is nothing for the image optimizer to do.
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={poster.url}
-                alt={posterDescription(semester, options)}
-                className="absolute inset-0 size-full"
-              />
-            )}
+      <DialogContent className="max-h-[94dvh] overflow-y-auto sm:max-w-lg">
+        <div className="grid gap-1 pr-8">
+          <DialogTitle className="text-xl font-semibold">
+            Udostępnij semestr
+          </DialogTitle>
+          <DialogDescription className="text-base text-pretty">
+            {kinds.length === 1
+              ? "Imienia, nazw quizów i pytań nie ma tu nigdy."
+              : "Wykres pokazuje, o których godzinach i w których tygodniach się uczysz. Imienia, nazw quizów i pytań nie ma tu nigdy."}
+          </DialogDescription>
+        </div>
+        <fieldset
+          className={cn("grid gap-3", kinds.length > 1 && "grid-cols-2")}
+        >
+          <legend className="sr-only">Który obrazek?</legend>
+          {kinds.map((value) => (
+            <Choice
+              key={value}
+              semester={semester}
+              state={state}
+              value={value}
+            />
+          ))}
+        </fieldset>
+        {semester.rankBand === null ? null : (
+          <div className="flex min-h-11 items-center justify-between gap-4">
+            <label htmlFor={id} className="text-base">
+              Dodaj miejsce na tle innych: {semester.rankBand}% najwytrwalszych
+            </label>
+            <Switch id={id} checked={rank} onCheckedChange={setRank} />
           </div>
-          <div className="flex flex-col gap-5">
-            <div className="grid gap-1 pr-8">
-              <DialogTitle className="text-xl font-semibold">
-                Udostępnij semestr
-              </DialogTitle>
-              <DialogDescription className="text-base">
-                Same sumy, chyba że włączysz coś więcej. Imienia, nazw quizów i
-                pytań nie ma tu nigdy.
-              </DialogDescription>
-            </div>
-            {semester.rankBand === null ? null : (
-              <Option
-                label="Miejsce na tle innych"
-                description={`${semester.rankBand.toString()}% najwytrwalszych`}
-                checked={options.rank}
-                onChange={(rank) => {
-                  setOptions({ ...options, rank });
-                }}
-              />
-            )}
-            {semester.grid === null ? null : (
-              <Option
-                label="Godziny i tygodnie"
-                description="Prawdziwy układ gwiazd: widać, kiedy się uczysz."
-                checked={options.activity}
-                onChange={(activity) => {
-                  setOptions({ ...options, activity });
-                }}
-              />
-            )}
-            <div className="mt-auto flex flex-wrap gap-2">
-              <Button
-                size="lg"
-                disabled={poster === null}
-                onClick={() => {
-                  if (poster !== null) {
-                    void share(
-                      poster,
-                      shareText(semester, env.NEXT_PUBLIC_SITE_URL),
-                    );
-                  }
-                }}
-              >
-                <Share2Icon />
-                Udostępnij
-              </Button>
-              <Button
-                size="lg"
-                variant="outline"
-                disabled={poster === null}
-                onClick={() => {
-                  if (poster !== null) {
-                    download(poster);
-                  }
-                }}
-              >
-                <DownloadIcon />
-                Pobierz
-              </Button>
-            </div>
-          </div>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="lg"
+            disabled={poster === undefined}
+            onClick={() => {
+              if (poster !== undefined) {
+                void share(
+                  poster,
+                  shareText(semester, env.NEXT_PUBLIC_SITE_URL),
+                );
+              }
+            }}
+          >
+            <Share2Icon />
+            Udostępnij
+          </Button>
+          <Button
+            size="lg"
+            variant="outline"
+            disabled={poster === undefined}
+            onClick={() => {
+              if (poster !== undefined) {
+                download(poster);
+              }
+            }}
+          >
+            <DownloadIcon />
+            Pobierz
+          </Button>
         </div>
       </DialogContent>
     </Dialog>

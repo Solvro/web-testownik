@@ -11,7 +11,8 @@
 /* The digits shrink with their number, so that they always fit the column. */
 .winter-figure {
   font-family: var(--font-digits), "Hanken Grotesk", sans-serif;
-  word-spacing: -0.12em;
+  /* Wide enough that "2 413" does not read as one block. */
+  word-spacing: 0.08em;
   font-weight: 900;
   font-size: min(
     var(--figure-size, 9rem),
@@ -64,4 +65,10 @@
   from {
     opacity: 0;
   }
+}
+
+.winter[data-input="pointer"] button:focus-visible {
+  border-color: transparent;
+  box-shadow: none;
+  outline: none;
 }

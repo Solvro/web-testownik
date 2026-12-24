@@ -30,13 +30,13 @@ export function counted(
   return `${formatNumber(count)}\u00A0${plural(count, one, few, many)}`;
 }
 
-/** "47 godz 12 min", "40 min" or "2 godz". */
+/** "47 godz. 12 min", "40 min" or "2 godz." */
 export function formatMinutes(total: number): string {
   const hours = Math.floor(total / 60);
   const minutes = Math.round(total % 60);
   const parts = [];
   if (hours > 0) {
-    parts.push(`${formatNumber(hours)}\u00A0godz`);
+    parts.push(`${formatNumber(hours)}\u00A0godz.`);
   }
   if (minutes > 0 || hours === 0) {
     parts.push(`${minutes.toString()}\u00A0min`);

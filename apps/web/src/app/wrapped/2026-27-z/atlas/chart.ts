@@ -29,19 +29,6 @@ interface Chart {
   /** Radius of the disc; labels reach about 1.2 times as far. */
   radius: number;
   font: string;
-  /** Hours, months and the busiest hour. Off when they would be made up. */
-  guides: boolean;
-}
-
-/** The semester without when and what: only how much and how well. */
-export function withoutActivity(semester: Semester): Semester {
-  return {
-    ...semester,
-    grid: null,
-    hours: Array.from({ length: 24 }, () => 0),
-    peakHour: null,
-    busiestWeek: null,
-  };
 }
 
 function circle(
@@ -102,6 +89,18 @@ function quietTurn(hours: readonly number[]): number {
   return (quietest + 2) / 24;
 }
 
+/** Whether any two three-letter names would touch. */
+function overlaps(places: { x: number; y: number }[], size: number): boolean {
+  return places.some((a, index) =>
+    places
+      .slice(index + 1)
+      .some(
+        (b) =>
+          Math.abs(a.x - b.x) < size * 2 && Math.abs(a.y - b.y) < size * 1.1,
+      ),
+  );
+}
+
 function drawMonths(
   context: CanvasRenderingContext2D,
   semester: Semester,
@@ -115,23 +114,75 @@ function drawMonths(
   context.lineWidth = size * 0.36;
   context.strokeStyle = PAPER;
   context.fillStyle = GOLD;
-  let last = Number.NEGATIVE_INFINITY;
+  const months: { text: string; at: number }[] = [];
   for (let day = 0; day < grid.days; day++) {
     const date = new Date(grid.start.getTime() + day * 86_400_000);
     if (day === 0 || date.getUTCDate() === 1) {
-      // Halfway through the month; rings get narrow towards the rim.
-      const at = dayRadius(Math.min(day + 15, grid.days), grid.days) * radius;
-      const room = Math.abs(Math.sin(angle)) * 1.9 + Math.abs(Math.cos(angle));
-      if (at - last >= size * room) {
-        const text = SHORT_MONTHS[date.getUTCMonth()];
-        const textX = x + Math.sin(angle) * at;
-        const textY = y - Math.cos(angle) * at;
-        context.strokeText(text, textX, textY);
-        context.fillText(text, textX, textY);
-        last = at;
-      }
+      months.push({
+        text: SHORT_MONTHS[date.getUTCMonth()],
+        // Halfway through the month.
+        at: dayRadius(Math.min(day + 15, grid.days), grid.days) * radius,
+      });
     }
   }
+  // Rings get narrow towards the rim, so the names fan out until all of them fit.
+  const fan = (step: number) =>
+    months.map(({ text, at }, index) => {
+      const turn = angle + (index - (months.length - 1) / 2) * step;
+      return { text, x: x + Math.sin(turn) * at, y: y - Math.cos(turn) * at };
+    });
+  let step = 0;
+  let places = fan(step);
+  while (step < 0.6 && overlaps(places, size)) {
+    step += 0.02;
+    places = fan(step);
+  }
+  for (const place of places) {
+    context.strokeText(place.text, place.x, place.y);
+    context.fillText(place.text, place.x, place.y);
+  }
+}
+
+/**
+ * The same small spiral for everybody. Nobody can take it for a chart of when
+ * someone studies.
+ */
+export function drawOrnament(
+  context: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+): void {
+  const DOTS = 72;
+  context.save();
+  context.translate(x, y);
+  context.rotate(-0.42);
+  context.scale(1, 0.46);
+  context.strokeStyle = INK_LIGHT;
+  context.lineWidth = Math.max(0.75, radius * 0.005);
+  for (const ring of [0.5, 0.76, 1]) {
+    circle(context, 0, 0, radius * ring);
+    context.stroke();
+  }
+  context.fillStyle = INK;
+  for (let arm = 0; arm < 2; arm++) {
+    for (let dot = 0; dot < DOTS; dot++) {
+      const along = dot / (DOTS - 1);
+      const angle = arm * Math.PI + along ** 0.7 * 4.6;
+      const r = radius * (0.17 + 0.83 * along);
+      circle(
+        context,
+        Math.cos(angle) * r,
+        Math.sin(angle) * r,
+        radius * (0.034 - 0.024 * along),
+      );
+      context.fill();
+    }
+  }
+  context.fillStyle = GOLD;
+  circle(context, 0, 0, radius * 0.1);
+  context.fill();
+  context.restore();
 }
 
 /** The galaxy from above, as ink on paper. */
@@ -140,7 +191,7 @@ export function drawChart(
   semester: Semester,
   chart: Chart,
 ): void {
-  const { x, y, radius, font, guides } = chart;
+  const { x, y, radius, font } = chart;
   const label = Math.max(14, radius * 0.085);
   context.save();
   context.textAlign = "center";
@@ -152,56 +203,54 @@ export function drawChart(
   circle(context, x, y, radius * 1.02);
   context.stroke();
 
-  if (guides) {
-    const { grid, peakHour } = semester;
-    if (peakHour !== null) {
-      const from = ((peakHour / 24) * 2 - 0.5) * Math.PI;
-      context.fillStyle = "rgb(230 160 30 / 24%)";
-      context.beginPath();
-      context.arc(x, y, radius * 1.02, from, from + Math.PI / 12);
-      context.arc(x, y, radius * CORE, from + Math.PI / 12, from, true);
-      context.fill();
-    }
-    context.strokeStyle = INK;
+  const { grid, peakHour } = semester;
+  if (peakHour !== null) {
+    const from = ((peakHour / 24) * 2 - 0.5) * Math.PI;
+    context.fillStyle = "rgb(230 160 30 / 24%)";
     context.beginPath();
-    for (let hour = 0; hour < 24; hour++) {
-      const angle = (hour / 24) * 2 * Math.PI;
-      const end = hour % 6 === 0 ? 1.08 : 1.045;
-      context.moveTo(
-        x + Math.sin(angle) * radius * 1.02,
-        y - Math.cos(angle) * radius * 1.02,
-      );
-      context.lineTo(
-        x + Math.sin(angle) * radius * end,
-        y - Math.cos(angle) * radius * end,
-      );
-    }
-    context.stroke();
-    context.fillStyle = INK;
-    context.font = `600 ${label.toString()}px ${font}`;
-    for (const hour of [0, 6, 12, 18]) {
-      const angle = (hour / 24) * 2 * Math.PI;
-      context.fillText(
-        hour.toString(),
-        x + Math.sin(angle) * radius * 1.155,
-        y - Math.cos(angle) * radius * 1.155,
-      );
-    }
-    if (grid !== null) {
-      context.strokeStyle = INK_LIGHT;
-      for (let day = 1; day < grid.days; day++) {
-        const date = new Date(grid.start.getTime() + day * 86_400_000);
-        if (date.getUTCDate() === 1) {
-          circle(context, x, y, dayRadius(day, grid.days) * radius);
-          context.stroke();
-        }
+    context.arc(x, y, radius * 1.02, from, from + Math.PI / 12);
+    context.arc(x, y, radius * CORE, from + Math.PI / 12, from, true);
+    context.fill();
+  }
+  context.strokeStyle = INK;
+  context.beginPath();
+  for (let hour = 0; hour < 24; hour++) {
+    const angle = (hour / 24) * 2 * Math.PI;
+    const end = hour % 6 === 0 ? 1.08 : 1.045;
+    context.moveTo(
+      x + Math.sin(angle) * radius * 1.02,
+      y - Math.cos(angle) * radius * 1.02,
+    );
+    context.lineTo(
+      x + Math.sin(angle) * radius * end,
+      y - Math.cos(angle) * radius * end,
+    );
+  }
+  context.stroke();
+  context.fillStyle = INK;
+  context.font = `600 ${label.toString()}px ${font}`;
+  for (const hour of [0, 6, 12, 18]) {
+    const angle = (hour / 24) * 2 * Math.PI;
+    context.fillText(
+      hour.toString(),
+      x + Math.sin(angle) * radius * 1.155,
+      y - Math.cos(angle) * radius * 1.155,
+    );
+  }
+  if (grid !== null) {
+    context.strokeStyle = INK_LIGHT;
+    for (let day = 1; day < grid.days; day++) {
+      const date = new Date(grid.start.getTime() + day * 86_400_000);
+      if (date.getUTCDate() === 1) {
+        circle(context, x, y, dayRadius(day, grid.days) * radius);
+        context.stroke();
       }
     }
   }
 
   drawStars(context, createStars(semester), chart);
 
-  if (guides && semester.grid !== null) {
+  if (semester.grid !== null) {
     drawMonths(context, semester, semester.grid, chart, label * 0.86);
   }
   context.restore();

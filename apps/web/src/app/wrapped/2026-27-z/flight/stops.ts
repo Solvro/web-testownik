@@ -38,6 +38,11 @@ const BASE: View = {
   point: 0,
   sky: 1,
   ember: 0,
+  rush: 0,
+  light: 1,
+  lift: 1,
+  replay: 0,
+  sparks: 0,
 };
 
 /** Top-down; not exactly 90 so that the disc keeps a trace of depth. */
@@ -67,29 +72,30 @@ export function createViews(aspect: number, few = false): Record<StopId, View> {
   };
   return {
     start: far,
-    time: far,
+    time: { ...far, rush: 1 },
     answers: {
       ...BASE,
       azimuth: -30,
       elevation: 22,
-      zoom: fit(few ? 112 : 86),
+      zoom: fit(few ? 116 : 108),
       sky: 0.7,
     },
     accuracy: {
       ...BASE,
       azimuth: -14,
       elevation: 0.8,
-      zoom: fit(few ? 108 : 62),
+      zoom: fit(few ? 112 : 107),
       glow: 0.6,
+      lift: 2.1,
     },
     hours: { ...BASE, elevation: ABOVE, zoom: fit(142), clock: 1 },
     weeks: {
       ...BASE,
       azimuth: 16,
-      elevation: 46,
-      zoom: fit(96),
-      glow: 0.4,
-      stars: 0.6,
+      elevation: 31,
+      zoom: fit(106),
+      glow: 0.3,
+      stars: 0.7,
       ring: 1,
     },
     quizzes: {
@@ -113,7 +119,16 @@ export function createViews(aspect: number, few = false): Record<StopId, View> {
       sky: 0.3,
       ember: 1,
     },
-    creator: { ...BASE, azimuth: 40, elevation: 26, zoom: fit(120), sky: 0.8 },
+    creator: {
+      ...BASE,
+      azimuth: 40,
+      elevation: 26,
+      zoom: fit(150),
+      glow: 0.8,
+      stars: 0.6,
+      sky: 0.6,
+      sparks: 1,
+    },
     rank: {
       ...BASE,
       azimuth: 26,
@@ -124,7 +139,13 @@ export function createViews(aspect: number, few = false): Record<StopId, View> {
       field: 1,
       sky: 0.4,
     },
-    finale: { ...BASE, elevation: ABOVE, zoom: fit(126), sky: 0.9 },
+    finale: {
+      ...BASE,
+      elevation: ABOVE,
+      zoom: fit(126),
+      sky: 0.9,
+      replay: 1,
+    },
   };
 }
 
@@ -138,9 +159,9 @@ const DWELL: Record<StopId, number> = {
   weeks: 4.2,
   quizzes: 4.2,
   hardest: 4.8,
-  creator: 3.2,
+  creator: 2.4,
   rank: 5,
-  finale: 3.6,
+  finale: 3.4,
 };
 
 export function dwellSeconds(stop: StopId, semester: Semester): number {
@@ -156,15 +177,15 @@ export function dwellSeconds(stop: StopId, semester: Semester): number {
 export const SETTLE_SECONDS: Record<StopId, number> = {
   start: Number.POSITIVE_INFINITY,
   time: 6.6,
-  answers: 0.7,
+  answers: 0,
   accuracy: 0,
-  hours: 0.9,
+  hours: 0,
   weeks: 1.5,
   quizzes: 3.2,
   hardest: 0,
-  creator: 0,
+  creator: 1.7,
   rank: 3.6,
-  finale: 3.6,
+  finale: 3.4,
 };
 
 /** Out of the tunnel: the galaxy opens from a point to the full frame. */

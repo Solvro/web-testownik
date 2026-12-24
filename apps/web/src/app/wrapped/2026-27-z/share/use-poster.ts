@@ -4,64 +4,84 @@ import { useEffect, useState } from "react";
 
 import type { Semester } from "../story/semester";
 import { createPoster } from "./poster";
-import type { Poster, PosterOptions } from "./poster";
+import type { Poster, PosterKind } from "./poster";
+
+type Posters = Partial<Record<PosterKind, Poster>>;
 
 export interface PosterState {
-  poster: Poster | null;
+  /** Ready images. The ones still being drawn are missing. */
+  posters: Posters;
   failed: boolean;
-  options: PosterOptions;
-  setOptions: (options: PosterOptions) => void;
+  /** Without weekly data there is no chart to choose. */
+  kinds: PosterKind[];
+  kind: PosterKind;
+  setKind: (kind: PosterKind) => void;
+  rank: boolean;
+  setRank: (rank: boolean) => void;
 }
 
+const NONE: Posters = {};
+
 /**
- * The finished image, ready before anyone taps: iOS forgets the tap while an
+ * The finished images, ready before anyone taps: iOS forgets the tap while an
  * image is being drawn and then refuses to open the share sheet.
  */
 export function usePoster(semester: Semester, enabled: boolean): PosterState {
-  const [options, setOptions] = useState<PosterOptions>({
-    rank: false,
-    activity: false,
-  });
+  const [kind, setKind] = useState<PosterKind>("numbers");
+  const [rank, setRank] = useState(false);
   const [result, setResult] = useState<{
-    options: PosterOptions;
-    poster: Poster | null;
+    rank: boolean;
+    posters: Posters;
+    failed: boolean;
   } | null>(null);
+  const hasChart = semester.grid !== null;
 
   useEffect(() => {
     if (!enabled) {
       return;
     }
-    let url: string | null = null;
+    let posters: Posters = {};
     let cancelled = false;
-    createPoster(semester, options)
-      .then((poster) => {
-        if (cancelled) {
-          URL.revokeObjectURL(poster.url);
-        } else {
-          url = poster.url;
-          setResult({ options, poster });
-        }
-      })
-      .catch((error: unknown) => {
-        console.error("Wrapped poster:", error);
-        if (!cancelled) {
-          setResult({ options, poster: null });
-        }
-      });
-    return () => {
-      cancelled = true;
-      if (url !== null) {
+    const release = () => {
+      for (const { url } of Object.values(posters)) {
         URL.revokeObjectURL(url);
       }
     };
-  }, [semester, options, enabled]);
+    const draw = async () => {
+      for (const next of hasChart
+        ? (["numbers", "hours"] as const)
+        : (["numbers"] as const)) {
+        const poster = await createPoster(semester, { kind: next, rank });
+        posters = { ...posters, [next]: poster };
+        // The effect can end while an image is being drawn.
+        if (cancelled) {
+          release();
+          return;
+        }
+        setResult({ rank, posters, failed: false });
+      }
+    };
+    draw().catch((error: unknown) => {
+      console.error("Wrapped poster:", error);
+      if (!cancelled) {
+        setResult({ rank, posters, failed: true });
+      }
+    });
+    return () => {
+      cancelled = true;
+      release();
+    };
+  }, [semester, rank, enabled, hasChart]);
 
-  // An image drawn with other options is not the one that would be shared.
-  const current = result?.options === options ? result : null;
+  // An image with another choice about the rank is not the one to share.
+  const current = result?.rank === rank ? result : null;
   return {
-    poster: current?.poster ?? null,
-    failed: current !== null && current.poster === null,
-    options,
-    setOptions,
+    posters: current?.posters ?? NONE,
+    failed: current?.failed ?? false,
+    kinds: hasChart ? ["numbers", "hours"] : ["numbers"],
+    kind,
+    setKind,
+    rank,
+    setRank,
   };
 }

@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { createReport, people } from "../test-data/reports";
-import { createCaption, formatDays, shareText } from "./captions";
+import {
+  createCaption,
+  describeChart,
+  formatDays,
+  shareText,
+} from "./captions";
 import { lightSentence, passedBodies } from "./light";
 import { counted, formatMinutes, formatNumber } from "./plural";
 import {
@@ -11,7 +16,7 @@ import {
   createStars,
   dayRadius,
 } from "./sampling";
-import { createSemester, rankBand, weekTotal } from "./semester";
+import { createSemester, formatRange, rankBand, weekTotal } from "./semester";
 
 const text = (value: string) => value.replaceAll("\u00A0", " ");
 
@@ -33,8 +38,8 @@ describe("Polish numbers", () => {
   });
 
   it("writes times and large numbers", () => {
-    expect(text(formatMinutes(2832))).toBe("47 godz 12 min");
-    expect(text(formatMinutes(120))).toBe("2 godz");
+    expect(text(formatMinutes(2832))).toBe("47 godz. 12 min");
+    expect(text(formatMinutes(120))).toBe("2 godz.");
     expect(text(formatMinutes(0))).toBe("0 min");
     expect(text(formatNumber(12_144_000))).toBe("12 144 000");
   });
@@ -179,7 +184,7 @@ describe("semester", () => {
 describe("captions", () => {
   it("says so when a star stands for several answers", () => {
     expect(answersNote("typical")).toContain(
-      "Każda odpowiedź to jedna gwiazda.",
+      "Każda gwiazda to jedna odpowiedź.",
     );
     expect(answersNote("accurate")).toContain(
       "Jedna gwiazda to około 2 odpowiedzi.",
@@ -196,6 +201,36 @@ describe("captions", () => {
     ).toContain("W środku październik, na brzegu luty.");
   });
 
+  it("does not say that every dot is an answer when it is not", () => {
+    expect(text(describeChart(createSemester(people.typical)))).toContain(
+      "Każda kropka to jedna odpowiedź.",
+    );
+    const heavy = text(describeChart(createSemester(people.heavy)));
+    expect(heavy).toContain("Jedna kropka to około 7 odpowiedzi.");
+    expect(heavy).toContain("tydzień semestru");
+  });
+
+  it("writes the end of the day as 24", () => {
+    const semester = { ...createSemester(people.typical), peakHour: 23 };
+    expect(createCaption("hours", semester).figure).toBe("23–24");
+  });
+
+  it("writes the dates of the term the Polish way", () => {
+    expect(formatRange("1 paź — 28 lut")).toBe("1 paź. – 28 lut.");
+    expect(formatRange("1 mar — 31 maj")).toBe("1 mar. – 31 maj");
+  });
+
+  it("counts rings only as long as they are drawn", () => {
+    const { hardest, ...rest } = createSemester(people.typical);
+    const note = (wrong: number) =>
+      createCaption("hardest", {
+        ...rest,
+        hardest: hardest === null ? null : { ...hardest, wrong },
+      }).note;
+    expect(note(16)).toContain("Każdy pierścień to jeden błąd.");
+    expect(note(17)).not.toContain("pierścień");
+  });
+
   it("uses counts instead of a percentage for a few answers", () => {
     const caption = createCaption("accuracy", createSemester(people.light));
     expect(caption.figure).toBe("2/3");
@@ -206,7 +241,7 @@ describe("captions", () => {
       shareText(createSemester(people.typical), "https://testownik.solvro.pl/"),
     );
     expect(shared).toBe(
-      "Mój semestr w Testowniku: 2 413 odpowiedzi i 47 godz 12 min nauki. https://testownik.solvro.pl/wrapped/2026-27-z",
+      "Mój semestr w Testowniku: 2 413 odpowiedzi i 47 godz. 12 min nauki. https://testownik.solvro.pl/wrapped/2026-27-z",
     );
   });
 });

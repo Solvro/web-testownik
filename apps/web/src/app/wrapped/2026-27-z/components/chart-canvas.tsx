@@ -46,7 +46,6 @@ export function ChartCanvas({
       drawChart(context, semester, {
         ...place(width, height),
         font: getComputedStyle(canvas).fontFamily,
-        guides: true,
       });
     };
     const observer = new ResizeObserver(draw);

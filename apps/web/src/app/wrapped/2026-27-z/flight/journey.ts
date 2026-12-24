@@ -16,6 +16,39 @@ interface Leg {
   burst: boolean;
 }
 
+/** What belongs to one stop only and moves by the clock of that stop. */
+const OWN: Partial<Record<StopId, keyof View>> = {
+  time: "rush",
+  weeks: "ring",
+  quizzes: "clusters",
+  creator: "sparks",
+  rank: "field",
+  finale: "replay",
+};
+/** The final number is there before the last body comes close. */
+const COUNT_SECONDS = 3.9;
+
+const NO_CLOCKS: Record<StopId, number> = {
+  start: 0,
+  time: 0,
+  answers: 0,
+  accuracy: 0,
+  hours: 0,
+  weeks: 0,
+  quizzes: 0,
+  hardest: 0,
+  creator: 0,
+  rank: 0,
+  finale: 0,
+};
+
+/** Out of the tunnel: the eye closes for a moment, then too much light comes in. */
+function burstLight(progress: number): number {
+  const dip = (progress / 0.12) * Math.exp(1 - progress / 0.12);
+  const flash = Math.exp(-(((progress - 0.46) / 0.17) ** 2));
+  return 1 + (1 - progress) * (1.5 * flash - 0.8 * dip);
+}
+
 /** One moment of the film. */
 export interface Moment {
   view: View;
@@ -26,7 +59,13 @@ export interface Moment {
   arrival: number;
   /** Seconds since arriving. */
   time: number;
-  burst: boolean;
+  /**
+   * Seconds each stop's own animation has been running. It goes on while it
+   * fades out, so nothing jumps when a stop is left early.
+   */
+  clocks: Record<StopId, number>;
+  /** How much of the study time has been counted up, 0 to 1. */
+  count: number;
 }
 
 /**
@@ -43,6 +82,9 @@ export class Journey {
   private time = 0;
   private leg: Leg | null = null;
   private leaving: StopId | null = null;
+  private clocks = { ...NO_CLOCKS };
+  /** The hours count up once. A paused or revisited stop shows the real number. */
+  private counted = false;
   private views: Record<StopId, View>;
   private view: View;
 
@@ -85,6 +127,7 @@ export class Journey {
   pause(): void {
     this.playing = false;
     this.frozen = true;
+    this.counted = true;
   }
 
   /** Be at a stop at once, for a film that continues or starts over. */
@@ -94,6 +137,8 @@ export class Journey {
     this.leg = null;
     this.leaving = null;
     this.time = 0;
+    this.clocks = { ...NO_CLOCKS };
+    this.counted = false;
     this.playing = false;
     this.frozen = false;
   }
@@ -103,6 +148,7 @@ export class Journey {
     const target = Math.min(this.stops.length - 1, Math.max(0, index));
     this.playing = false;
     this.frozen = false;
+    this.counted = true;
     if (target !== this.index) {
       this.travel(target, true);
     }
@@ -112,6 +158,12 @@ export class Journey {
     if (this.frozen) {
       return;
     }
+    for (const stop of this.stops) {
+      // The next stop waits for the camera, unless it can still be seen.
+      if (stop !== this.stop || this.leg === null || this.clocks[stop] > 0) {
+        this.clocks[stop] += seconds;
+      }
+    }
     if (this.leg !== null) {
       this.leg.elapsed += seconds;
       const progress = Math.min(1, this.leg.elapsed / this.leg.seconds);
@@ -120,6 +172,9 @@ export class Journey {
         this.views[this.stop],
         this.leg.burst ? 1 - (1 - progress) ** 3 : ease(progress),
       );
+      if (this.leg.burst) {
+        this.view.light = burstLight(progress);
+      }
       if (progress === 1) {
         this.leg = null;
         this.leaving = null;
@@ -147,21 +202,28 @@ export class Journey {
           ? 1
           : ease(Math.min(1, this.leg.elapsed / this.leg.seconds)),
       time: this.leg === null ? this.time : 0,
-      burst: this.leg?.burst ?? false,
+      clocks: this.clocks,
+      count:
+        this.stop === "time" && this.playing && !this.counted
+          ? Math.min(1, this.time / COUNT_SECONDS)
+          : 1,
     };
   }
 
   private travel(index: number, requested: boolean): void {
-    const next = this.views[this.stops[index]];
+    const stop = this.stops[index];
+    const next = this.views[stop];
     const leaving = this.stop;
     const still =
       turnBetween(this.view, next) < 0.01 &&
       Math.abs(this.view.zoom - next.zoom) < 0.01;
     // Straight from wherever the camera is, not through the stops in between.
-    const burst =
-      this.leg === null &&
-      leaving === "time" &&
-      this.stops[index] === "answers";
+    const burst = this.leg === null && leaving === "time" && stop === "answers";
+    const own = OWN[stop];
+    if (own === undefined || this.view[own] < 0.01) {
+      this.clocks[stop] = 0;
+    }
+    this.counted ||= leaving === "time";
     this.leaving = leaving;
     this.index = index;
     this.time = 0;
@@ -170,7 +232,10 @@ export class Journey {
       seconds: burst
         ? BURST_SECONDS
         : still
-          ? 0.01
+          ? // The rush needs a moment to die down.
+            this.view.rush > 0.01
+            ? 0.6
+            : 0.01
           : flightSeconds(this.view, next, requested),
       elapsed: 0,
       burst,

@@ -7,7 +7,12 @@ import { Journey } from "./journey";
 import { createCamera, project } from "./matrix";
 import type { Vector } from "./matrix";
 import { Quality, maxScale } from "./quality";
-import { HOUR_LABEL_RADIUS, createViews, framing } from "./stops";
+import {
+  HOUR_LABEL_RADIUS,
+  SETTLE_SECONDS,
+  createViews,
+  framing,
+} from "./stops";
 import { MAX_TURN_PLAYING, MAX_TURN_REQUESTED } from "./view";
 
 const PORTRAIT = 390 / 844;
@@ -113,6 +118,24 @@ describe.each([
     ).toBeLessThanOrEqual(MAX_TURN_REQUESTED);
   });
 
+  it.each(["answers", "accuracy", "weeks"] as const)(
+    "shows the whole galaxy: %s",
+    (stop) => {
+      const camera = createCamera(createViews(aspect)[stop], aspect);
+      const { width, shiftX } = framing(aspect);
+      const middle = (shiftX + 1) / 2;
+      for (let degree = 0; degree < 360; degree += 5) {
+        const angle = (degree * Math.PI) / 180;
+        const { x } = project(camera, [
+          Math.sin(angle) * 100,
+          0,
+          -Math.cos(angle) * 100,
+        ]);
+        expect(Math.abs(x - middle)).toBeLessThanOrEqual(width / 2);
+      }
+    },
+  );
+
   it("keeps the hour labels inside the picture", () => {
     const camera = createCamera(createViews(aspect).hours, aspect);
     for (const [x, z] of [
@@ -141,7 +164,10 @@ describe("journey", () => {
     const journey = new Journey(complete, PORTRAIT);
     journey.play();
     let seconds = 0;
-    while (journey.stop !== "finale" || journey.moment().time < 3.6) {
+    while (
+      journey.stop !== "finale" ||
+      journey.moment().time < SETTLE_SECONDS.finale
+    ) {
       journey.advance(FRAME);
       seconds += FRAME;
     }

@@ -41,6 +41,11 @@ export class Quality {
     return Math.min(SCALES[this.level], this.limit);
   }
 
+  /** Already drawing as little as possible. */
+  get isLowest(): boolean {
+    return this.level === 0;
+  }
+
   setLimit(limit: number): void {
     this.limit = limit;
   }

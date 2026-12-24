@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { useState } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -33,7 +34,7 @@ export function QuizList({
           // The list never changes its order, and two quizzes can share a name.
           // eslint-disable-next-line react/no-array-index-key
           key={index}
-          className="flex items-baseline justify-between gap-4 text-lg leading-snug"
+          className="flex items-baseline justify-between gap-4 text-lg leading-snug lg:text-[1.375rem]"
           style={itemStyle?.(index)}
         >
           <span
@@ -55,27 +56,47 @@ export function HardestQuestion({
   hardest,
   hideNames,
   className,
-  children,
+  showImage = false,
 }: {
   hardest: NonNullable<Semester["hardest"]>;
   hideNames: boolean;
   className?: string;
-  /** The image, where there is room for one. */
-  children?: React.ReactNode;
+  /** Only where there is room for one. */
+  showImage?: boolean;
 }) {
+  const [failed, setFailed] = useState(false);
   if (hideNames) {
     return (
       <p className={cn("text-lg", className)}>Treść i nazwa quizu są ukryte.</p>
     );
   }
+  // Without its picture the question would make no sense.
+  if (hardest.image !== null && (!showImage || failed)) {
+    return (
+      <p className={cn("text-lg wrap-anywhere lg:text-[1.375rem]", className)}>
+        To pytanie z obrazkiem z quizu „{hardest.quiz}”.
+      </p>
+    );
+  }
   return (
     <figure className={className}>
       <blockquote>
-        <MarkdownRenderer className="text-lg leading-snug wrap-anywhere text-inherit [&_*]:text-inherit [&_p]:my-0">
+        <MarkdownRenderer className="text-lg leading-snug wrap-anywhere text-inherit lg:text-[1.375rem] [&_*]:text-inherit [&_p]:my-0">
           {hardest.text}
         </MarkdownRenderer>
       </blockquote>
-      {children}
+      {hardest.image === null ? null : (
+        // Uploaded by users, any host and any size.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={hardest.image}
+          alt="Ilustracja do pytania"
+          className="mt-3 max-h-80 max-w-full rounded-md"
+          onError={() => {
+            setFailed(true);
+          }}
+        />
+      )}
       <figcaption className="mt-1.5 line-clamp-2 text-base wrap-anywhere opacity-80">
         Quiz: {hardest.quiz}
       </figcaption>
