@@ -8,6 +8,7 @@ import type { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 import { disposeObject, isMesh } from "../components/scene/three/utils";
+import { createAdaptiveQuality } from "./runtime/adaptive-quality";
 
 export interface ParticleObjectOptions {
   /** URL of the asset to display: GLB/glTF, SVG, PNG, JPEG, WebP, or GIF. Object URLs from a file input work too. The format is sniffed from the bytes, not the extension. */
@@ -114,6 +115,8 @@ const CAMERA_DIR = new THREE.Vector3(0, -1, 4).normalize();
 const MODEL_LIFT = 0.3;
 const RASTER_SIZE = 420;
 const ALBEDO_SIZE = 128;
+/** Of a cloud one unit wide: a hundredth of a pixel on screen. */
+const REST_EPSILON = 1e-5;
 
 const VERT = `
 in vec3 aColor;
@@ -602,6 +605,7 @@ function createParticleObject(
     return null;
   }
 
+  const quality = createAdaptiveQuality();
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(config.fov, 1, 0.1, 200);
   camera.position.copy(CAMERA_DIR).multiplyScalar(config.cameraDistance);
@@ -639,6 +643,8 @@ function createParticleObject(
   let homes: Float32Array | null = null;
   let velocities: Float32Array | null = null;
   let particleCount = 0;
+  /** Every particle is home and still, so there is nothing to simulate. */
+  let isAtRest = true;
   let assetSource: AssetSource | null = null;
   let builtCount = -1;
   let loadedSource: string | null = null;
@@ -790,6 +796,16 @@ function createParticleObject(
         assetSource = { kind: "image", data };
       }
       buildCloud();
+      // Drawn at once, the first frame would stall until the shader is built.
+      const cloud = points;
+      if (cloud !== null) {
+        cloud.visible = false;
+        await renderer.compileAsync(scene, camera);
+        cloud.visible = true;
+        if (isStale()) {
+          return;
+        }
+      }
       config.onLoad?.();
     } catch (error) {
       if (isStale()) {
@@ -847,7 +863,7 @@ function createParticleObject(
   function resize() {
     const width = Math.max(canvas.clientWidth, 1);
     const height = Math.max(canvas.clientHeight, 1);
-    const pr = Math.min(window.devicePixelRatio || 1, 1.25);
+    const pr = Math.min(window.devicePixelRatio || 1, 1.25) * quality.scale;
     renderer.setPixelRatio(pr);
     renderer.setSize(width, height, false);
     material.uniforms.uDpr.value = pr;
@@ -945,7 +961,12 @@ function createParticleObject(
     let pushAccel = 0;
     let shove = 0;
 
-    if (pointerActive && !reducedMotion && config.strength > 0) {
+    const isPushed = pointerActive && !reducedMotion && config.strength > 0;
+    if (!isPushed && isAtRest) {
+      return;
+    }
+
+    if (isPushed) {
       const width = Math.max(canvas.clientWidth, 1);
       const height = Math.max(canvas.clientHeight, 1);
       ndc.set((pointerX / width) * 2 - 1, -(pointerY / height) * 2 + 1);
@@ -985,6 +1006,7 @@ function createParticleObject(
 
     const swirl = Math.min(Math.max(config.swirl, 0), 2);
     const r2max = localRadius * localRadius;
+    let stir = 0;
 
     for (let index = 0; index < particleCount; index++) {
       const ix = index * 3;
@@ -1032,30 +1054,29 @@ function createParticleObject(
       v[ix] = vx;
       v[iy] = vy;
       v[iz] = vz;
+      stir = Math.max(
+        stir,
+        Math.abs(vx) + Math.abs(vy) + Math.abs(vz),
+        Math.abs(h[ix] - p[ix]) +
+          Math.abs(h[iy] - p[iy]) +
+          Math.abs(h[iz] - p[iz]),
+      );
     }
 
+    isAtRest = !isPushed && stir < REST_EPSILON;
     positionAttribute.needsUpdate = true;
   }
-
-  let inView = true;
-  const viewObserver =
-    typeof IntersectionObserver === "undefined"
-      ? null
-      : new IntersectionObserver((entries) => {
-          inView = entries.at(-1)?.isIntersecting ?? true;
-        });
-  viewObserver?.observe(canvas);
 
   let lastTime = 0;
   let elapsed = Math.random() * 100;
 
-  renderer.setAnimationLoop((time: number) => {
-    if (!inView) {
-      lastTime = 0;
-      return;
-    }
-    const delta = lastTime ? Math.min((time - lastTime) / 1000, 1 / 30) : 0;
+  const animate = (time: number): void => {
+    const sinceLast = lastTime ? time - lastTime : 0;
+    const delta = Math.min(sinceLast / 1000, 1 / 30);
     lastTime = time;
+    if (quality.sample(sinceLast)) {
+      resize();
+    }
     controls.update();
 
     if (!reducedMotion) {
@@ -1080,7 +1101,23 @@ function createParticleObject(
       simulate(delta);
     }
     renderer.render(scene, camera);
+  };
+
+  // Off screen the loop stops altogether, rather than waking to do nothing.
+  let inView = false;
+  const setInView = (next: boolean): void => {
+    if (next === inView) {
+      return;
+    }
+    inView = next;
+    lastTime = 0;
+    quality.reset();
+    renderer.setAnimationLoop(next ? animate : null);
+  };
+  const viewObserver = new IntersectionObserver((entries) => {
+    setInView(entries.at(-1)?.isIntersecting ?? true);
   });
+  viewObserver.observe(canvas);
 
   return {
     setOptions(next: ParticleObjectOptions) {
@@ -1102,7 +1139,7 @@ function createParticleObject(
       loadToken += 1;
       renderer.setAnimationLoop(null);
       observer.disconnect();
-      viewObserver?.disconnect();
+      viewObserver.disconnect();
       motionQuery.removeEventListener("change", onMotionChange);
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerleave", onPointerLeave);

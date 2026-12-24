@@ -1,23 +1,26 @@
 "use client";
 
 // Adapted from https://canvasui.dev/docs/components/bubble
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
+import type { ReactNode, RefObject } from "react";
 
-import {
-  createHtmlInCanvasCapture,
-  useSupportsHtmlInCanvas,
-} from "./runtime/html-in-canvas";
+import { createAdaptiveQuality } from "./runtime/adaptive-quality";
+import { createHtmlInCanvasCapture } from "./runtime/html-in-canvas";
+import { fitLensWindow } from "./runtime/lens-window";
+import type {
+  LensBounds,
+  LensWindow,
+  LensWindowLimits,
+} from "./runtime/lens-window";
 import {
   cappedDevicePixelRatio,
-  contentWidthRatio,
   createContentTexture,
   createFullscreenQuad,
-  createProgram,
+  createProgramInBackground,
   deleteProgram,
-  syncCanvasBackingSize,
   watchContextLoss,
 } from "./runtime/webgl";
+import type { LinkedProgram } from "./runtime/webgl";
 
 export interface BubbleOptions {
   size?: number;
@@ -32,27 +35,37 @@ export interface BubbleOptions {
   rim?: number;
   iridescence?: number;
   intensity?: number;
-  tint?: [number, number, number];
-  tintStrength?: number;
   colorA?: [number, number, number];
   colorB?: [number, number, number];
-  fallbackOpacity?: number;
 }
 
-export interface BubbleElements {
+/** The droplet's canvas, placed in CSS pixels of the box it moves over. */
+export interface LensFrame extends LensWindow {
+  canvas: HTMLCanvasElement;
+}
+
+interface BubbleElements {
+  /** The box the droplet moves over, showing the live content. */
+  stage: HTMLElement;
+  /** The hidden html-in-canvas host. */
   source: HTMLCanvasElement;
+  /** The copy of the live content inside `source`; what the droplet refracts. */
   content: HTMLElement;
   output: HTMLCanvasElement;
-  onContentReady?: () => void;
-  /** Called after each frame is drawn into `output`, while it can be read. */
-  onRender?: (output: HTMLCanvasElement) => void;
-  /** Called once if the browser drops the WebGL context; rendering stops. */
-  onContextLost?: () => void;
+  /**
+   * Called after each frame is drawn, while the canvas can be read, and with
+   * `null` once the droplet is gone.
+   */
+  onRender?: (lens: LensFrame | null) => void;
+  /**
+   * Called once if the shader does not build, the browser drops the WebGL
+   * context or the page stays far too slow; rendering stops.
+   */
+  onUnavailable?: () => void;
 }
 
-export interface BubbleInstance {
+interface BubbleInstance {
   setOptions: (options: BubbleOptions) => void;
-  resize: () => void;
   destroy: () => void;
 }
 
@@ -69,14 +82,20 @@ const DEFAULTS: Required<BubbleOptions> = {
   rim: 0.5,
   iridescence: 1,
   intensity: 0.9,
-  tint: [1, 1, 1],
-  tintStrength: 0,
   colorA: [0.2902, 0.4549, 0.7216],
   colorB: [0.4118, 0.4118, 0.4157],
-  fallbackOpacity: 1,
 };
 
 const MAX_TRAIL = 24;
+/** Room for a droplet trailing at an unhurried pace, at full resolution. */
+const ROOM = 1.35;
+/** The glints glide to a stop once the pointer has rested this long. */
+const REST_AFTER_S = 1.5;
+const REST_EASE_S = 1;
+/** How far a bobbing badge strays from where it was measured. */
+const BOB_MARGIN = 32;
+/** Each step captures the content again; slow bobbing needs no more. */
+const BOB_INTERVAL_S = 0.05;
 
 const VERT = `#version 300 es
 precision highp float;
@@ -85,15 +104,22 @@ void main () {
   gl_Position = vec4(aPos, 0.0, 1.0);
 }`;
 
+/*
+ * Works in pixels of the whole stage (y up), whichever part of it the canvas
+ * covers and however far it is stretched over it. The droplet is a smooth
+ * union of spheres whose centres all lie on z = 0, seen straight on, which
+ * `main` relies on.
+ */
 const FRAG = `#version 300 es
 precision highp float;
 out vec4 outColor;
 uniform sampler2D uContent;
 uniform vec2 uResolution;
-uniform float uMaxX;
+uniform vec2 uOrigin;
+uniform vec2 uStretch;
 uniform float uDpr;
+uniform float uFade;
 uniform float uTime;
-uniform float uHasContent;
 uniform int uCount;
 uniform vec2 uTrail[${String(MAX_TRAIL)}];
 uniform float uTrailLength;
@@ -106,19 +132,14 @@ uniform float uShine;
 uniform float uRim;
 uniform float uIridescence;
 uniform float uIntensity;
-uniform vec3 uTint;
-uniform float uTintStrength;
 uniform vec3 uColorA;
 uniform vec3 uColorB;
-uniform float uFallbackAlpha;
 
 const float EPS = 1e-4;
 const int ITR = 16;
 
 vec3 page (vec2 px, float lod) {
   vec2 uv = px / uResolution;
-  uv.x = clamp(uv.x, 0.0005, uMaxX - 0.0005);
-  uv.y = clamp(uv.y, 0.0005, 0.9995);
   return pow(textureLod(uContent, vec2(uv.x, 1.0 - uv.y), lod).rgb, vec3(2.2));
 }
 
@@ -154,28 +175,28 @@ float noise3D (vec3 p) {
     k5 * u.y * u.z + k6 * u.z * u.x + k7 * u.x * u.y * u.z;
 }
 
-float smoothMin (float d1, float d2, float k) {
-  float h = exp(-k * d1) + exp(-k * d2);
-  return -log(max(h, 1e-12)) / k;
-}
+// Squared distance to each centre in the plane, fixed along the view ray.
+float planar[${String(MAX_TRAIL)}];
 
-float map (vec3 p) {
+float map (float z) {
   float radius = uBaseRadius * uTrailLength;
-  float d = 1e5;
-  for (int i = 0; i < ${String(MAX_TRAIL)}; i++) {
-    if (i >= uCount) break;
-    float sphere = length(p - vec3(uTrail[i], 0.0)) -
-      (radius - uBaseRadius * float(i));
-    d = smoothMin(d, sphere, uBlend);
+  float sum = 0.0;
+  for (int i = 0; i < uCount; i++) {
+    float d = sqrt(planar[i] + z * z) - (radius - uBaseRadius * float(i));
+    sum += exp(-uBlend * d);
   }
-  return d;
+  return -log(max(sum, 1e-12)) / uBlend;
 }
 
-vec3 generateNormal (vec3 p) {
-  return normalize(vec3(
-    map(p + vec3(EPS, 0.0, 0.0)) - map(p + vec3(-EPS, 0.0, 0.0)),
-    map(p + vec3(0.0, EPS, 0.0)) - map(p + vec3(0.0, -EPS, 0.0)),
-    map(p + vec3(0.0, 0.0, EPS)) - map(p + vec3(0.0, 0.0, -EPS))));
+vec3 surfaceNormal (vec3 p) {
+  float radius = uBaseRadius * uTrailLength;
+  vec3 gradient = vec3(0.0, 0.0, 1e-6);
+  for (int i = 0; i < uCount; i++) {
+    float len = max(sqrt(planar[i] + p.z * p.z), 1e-6);
+    float weight = exp(-uBlend * (len - (radius - uBaseRadius * float(i))));
+    gradient += weight * vec3(p.xy - uTrail[i], p.z) / len;
+  }
+  return normalize(gradient);
 }
 
 vec3 dropletColor (vec3 normal, vec3 rayDir) {
@@ -188,73 +209,91 @@ vec3 dropletColor (vec3 normal, vec3 rayDir) {
 }
 
 void main () {
-  vec2 frag = gl_FragCoord.xy;
+  vec2 frag = gl_FragCoord.xy * uStretch + uOrigin;
   float minRes = min(uResolution.x, uResolution.y);
-  vec2 p = (frag * 2.0 - uResolution) / minRes;
-
-  vec3 ray = vec3(p, 1.0);
+  float soft = 3.0 * max(uStretch.x, uStretch.y) / minRes;
+  vec3 ray = vec3((frag * 2.0 - uResolution) / minRes, 1.0);
   vec3 rayDir = vec3(0.0, 0.0, -1.0);
-  float dist = 0.0;
-
-  for (int i = 0; i < ITR; ++i) {
-    dist = map(ray);
-    ray += rayDir * dist;
-    if (dist < EPS || dist > 8.0) break;
+  for (int i = 0; i < uCount; i++) {
+    vec2 offset = ray.xy - uTrail[i];
+    planar[i] = dot(offset, offset);
   }
 
-  float cov = 1.0 - smoothstep(0.0, 3.0 / minRes, dist);
+  // A ray comes closest to the droplet at z = 0, so one look there settles
+  // every pixel that misses it, without a march.
+  outColor = vec4(0.0);
+  if (map(0.0) > soft) {
+    return;
+  }
+  float dist = 0.0;
+  for (int i = 0; i < ITR; ++i) {
+    dist = map(ray.z);
+    ray.z -= dist;
+    if (dist < EPS) break;
+  }
+  float cov = 1.0 - smoothstep(0.0, soft, dist);
+  // The bottom of the stage dissolves, and the droplet with it.
+  cov *= clamp(frag.y / max(uFade, 1.0), 0.0, 1.0);
   if (!(cov > 0.001)) {
-    outColor = vec4(0.0);
     return;
   }
 
-  vec3 n = generateNormal(ray);
+  vec3 n = surfaceNormal(ray);
   vec3 glints = pow(max(dropletColor(n, rayDir), 0.0), vec3(7.0));
   vec3 L = normalize(vec3(-0.5, 0.7, 0.6));
   float spec = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), 60.0);
 
-  vec3 color;
-  float alpha = cov;
-  if (uHasContent > 0.5) {
-    float depth = uRefraction * uDpr;
-    float ca = uDispersion * 0.03;
-    vec3 rvR = refract(rayDir, n, 1.0 / (1.33 - ca));
-    vec3 rvG = refract(rayDir, n, 1.0 / 1.33);
-    vec3 rvB = refract(rayDir, n, 1.0 / (1.33 + ca));
-    vec2 offR = rvR.xy * (depth / max(abs(rvR.z), 0.35));
-    vec2 offG = rvG.xy * (depth / max(abs(rvG.z), 0.35));
-    vec2 offB = rvB.xy * (depth / max(abs(rvB.z), 0.35));
-    float lod = max(uFrost * 5.0, log2(1.0 + length(offG) * 0.05 / uDpr));
-    vec3 refr = vec3(
-      page(frag + offR, lod).r,
-      page(frag + offG, lod).g,
-      page(frag + offB, lod).b);
-    refr *= mix(vec3(1.0), uTint, clamp(uTintStrength, 0.0, 1.0));
-    float edge = pow(1.0 - clamp(n.z, 0.0, 1.0), 1.5);
-    refr *= 1.0 - 0.35 * uRim * edge;
-    color = pow(max(refr, 0.0), vec3(1.0 / 2.2));
-    color += glints * uIridescence;
-    color += vec3(spec * uShine * 0.9);
-  } else {
-    float edge = pow(1.0 - clamp(n.z, 0.0, 1.0), 1.5);
-    vec3 filmTint = mix(vec3(0.9), uTint, clamp(uTintStrength, 0.0, 1.0));
-    float fade = cov * clamp(uFallbackAlpha, 0.0, 1.0);
-    vec3 light = glints * uIridescence * 0.65 + vec3(spec * uShine * 1.5) +
-      filmTint * (0.55 * max(uRim, 0.4) * edge + 0.03);
-    float a = fade * clamp(0.08 + 0.4 * edge, 0.0, 1.0);
-    outColor = vec4(light * fade, a);
-    return;
-  }
-  outColor = vec4(color * alpha, alpha);
+  float depth = uRefraction * uDpr;
+  float ca = uDispersion * 0.03;
+  vec3 rvR = refract(rayDir, n, 1.0 / (1.33 - ca));
+  vec3 rvG = refract(rayDir, n, 1.0 / 1.33);
+  vec3 rvB = refract(rayDir, n, 1.0 / (1.33 + ca));
+  vec2 offR = rvR.xy * (depth / max(abs(rvR.z), 0.35));
+  vec2 offG = rvG.xy * (depth / max(abs(rvG.z), 0.35));
+  vec2 offB = rvB.xy * (depth / max(abs(rvB.z), 0.35));
+  float lod = max(uFrost * 5.0, log2(1.0 + length(offG) * 0.05 / uDpr));
+  vec3 refr = vec3(
+    page(frag + offR, lod).r,
+    page(frag + offG, lod).g,
+    page(frag + offB, lod).b);
+  float edge = pow(1.0 - clamp(n.z, 0.0, 1.0), 1.5);
+  refr *= 1.0 - 0.35 * uRim * edge;
+  vec3 color = pow(max(refr, 0.0), vec3(1.0 / 2.2));
+  color += glints * uIridescence;
+  color += vec3(spec * uShine * 0.9);
+  outColor = vec4(color * cov, cov);
 }`;
+
+/** An endless CSS animation and its paused double in the captured copy. */
+interface MirroredBob {
+  live: Animation;
+  copy: Animation;
+  /** Where it moves, in CSS pixels of the stage. */
+  bounds: LensBounds;
+}
+
+function endlessAnimations(root: HTMLElement): Animation[] {
+  return root
+    .getAnimations({ subtree: true })
+    .filter(
+      (animation) =>
+        animation.timeline === document.timeline &&
+        animation.effect?.getTiming().iterations === Infinity,
+    );
+}
+
+function overlaps(a: LensBounds, b: LensBounds): boolean {
+  return (
+    a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY
+  );
+}
 
 function createBubble(
   elements: BubbleElements,
   options: BubbleOptions = {},
 ): BubbleInstance | null {
   const config = { ...DEFAULTS, ...options };
-  const { source, content, output, onContentReady, onRender, onContextLost } =
-    elements;
+  const { stage, source, content, output, onRender, onUnavailable } = elements;
 
   const context = output.getContext("webgl2", {
     alpha: true,
@@ -263,150 +302,283 @@ function createBubble(
     antialias: false,
     premultipliedAlpha: true,
   });
-  if (context === null || context.isContextLost()) {
+  const capture = createHtmlInCanvasCapture(source, content);
+  if (context === null || context.isContextLost() || capture === null) {
     return null;
   }
   const gl = context;
 
-  const linked = createProgram(gl, VERT, FRAG, "Bubble");
-  if (linked === null) {
-    return null;
-  }
-  const { program, uniforms } = linked;
+  let linked: LinkedProgram | null = null;
+  let raf = 0;
+  let lastTime = 0;
+  let running = false;
+  let visible = true;
+  let destroyed = false;
+  let stopped = false;
 
-  const capture = createHtmlInCanvasCapture(source, content);
-  const htmlInCanvas = capture !== null;
-
-  let contentDirty = false;
-  let contentReady = false;
-  let wake: (() => void) | undefined;
-
-  capture?.setOnPaint(() => {
-    try {
-      capture.reset();
-      capture.draw();
-      contentDirty = true;
-      wake?.();
-    } catch {}
-  });
-
-  const quad = createFullscreenQuad(gl);
-  const contentTexture = createContentTexture(gl, true);
-
-  let contentMaxX = 1;
-  let pointerBounds = output.getBoundingClientRect();
-
-  function syncCanvasSize() {
-    const dpr = cappedDevicePixelRatio();
-    syncCanvasBackingSize(output, output, dpr);
-    contentMaxX = contentWidthRatio(content, output);
-    if (capture !== null) {
-      syncCanvasBackingSize(source, source, dpr);
-      capture.requestPaint();
+  function giveUp(): void {
+    if (!stopped && !destroyed) {
+      stopped = true;
+      running = false;
+      cancelAnimationFrame(raf);
+      onRender?.(null);
+      onUnavailable?.();
     }
   }
 
-  syncCanvasSize();
+  const cancelCompile = createProgramInBackground(
+    gl,
+    VERT,
+    FRAG,
+    "Bubble",
+    (result) => {
+      linked = result;
+      if (result === null) {
+        giveUp();
+      } else {
+        wakeIfNeeded();
+      }
+    },
+  );
 
-  function uploadContent() {
-    if (!htmlInCanvas || !contentDirty) {
+  const quad = createFullscreenQuad(gl);
+  const contentTexture = createContentTexture(gl, true);
+  const quality = createAdaptiveQuality({ onHopeless: giveUp });
+
+  // The copy paints only when it changes, so moving the droplet captures
+  // nothing. Always drawn whole and at one scale: a capture per position or
+  // size makes the browser rasterise all its text again.
+  let contentDirty = false;
+  let isCaptured = false;
+  capture.setOnPaint(() => {
+    capture.reset();
+    capture.draw();
+    contentDirty = true;
+    if (!isCaptured) {
+      // The first upload is the slow one; the pointer should not wait for it.
+      isCaptured = true;
+      uploadContent();
+    }
+    wakeIfNeeded();
+  });
+
+  let stageWidth = 1;
+  let stageHeight = 1;
+  let fadeHeight = 0;
+  let pointerBounds = stage.getBoundingClientRect();
+  let ratio = 1;
+  let bobs: MirroredBob[] | null = null;
+  let bobsSyncedAt = 0;
+  let lens: LensWindow | null = null;
+  let lensLimits: LensWindowLimits;
+
+  /** How far the smooth union of spheres swells past the head's centre. */
+  function reachOf(headRadius: number, trailLength: number): number {
+    const swell =
+      (Math.log(trailLength + 1) / Math.max(config.blend, 0.5)) *
+      (Math.min(stageWidth, stageHeight) / 2);
+    return headRadius + swell + 4;
+  }
+
+  // Rays bend towards the middle, so they only leave the droplet's own box
+  // where it is thinner than they reach.
+  function refractionMargin(headRadius: number): number {
+    return Math.max(Math.abs(config.refraction) - headRadius, 8);
+  }
+
+  // The output keeps one size: reallocating a canvas stalls the page, so a
+  // droplet that trails further is stretched over the longer area instead.
+  function measure(): void {
+    stageWidth = Math.max(stage.clientWidth, 1);
+    stageHeight = Math.max(stage.clientHeight, 1);
+    ratio = cappedDevicePixelRatio() * quality.scale;
+    const pixel = 1 / (window.devicePixelRatio || 1);
+    const reach = reachOf(DEFAULTS.size, MAX_TRAIL);
+    lensLimits = {
+      stageWidth,
+      stageHeight,
+      pixel,
+      side: Math.ceil((reach * 2 * ROOM) / pixel) * pixel,
+    };
+    sizeCanvas(
+      output,
+      Math.min(lensLimits.side, stageWidth),
+      Math.min(lensLimits.side, stageHeight),
+    );
+    sizeCanvas(source, stageWidth, stageHeight);
+    content.style.width = `${String(stageWidth)}px`;
+    content.style.height = `${String(stageHeight)}px`;
+    fadeHeight =
+      stage.querySelector<HTMLElement>("[data-bubble-fade]")?.offsetHeight ?? 0;
+    lens = null;
+    bobs = null;
+    capture?.requestPaint();
+  }
+
+  function sizeCanvas(
+    canvas: HTMLCanvasElement,
+    width: number,
+    height: number,
+  ): void {
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+    canvas.style.width = `${String(width)}px`;
+    canvas.style.height = `${String(height)}px`;
+  }
+
+  // The badges keep bobbing on the page's compositor. Their doubles stand
+  // still, so the copy does not repaint, except under the droplet.
+  function mirrorBobs(): MirroredBob[] {
+    const live = endlessAnimations(stage).filter(
+      ({ effect }) =>
+        effect instanceof KeyframeEffect &&
+        effect.target !== null &&
+        !content.contains(effect.target),
+    );
+    const copies = endlessAnimations(content);
+    const bounds = stage.getBoundingClientRect();
+    return copies.flatMap((copy, index) => {
+      copy.pause();
+      const twin = live.at(index);
+      const target =
+        copy.effect instanceof KeyframeEffect ? copy.effect.target : null;
+      if (twin === undefined || target === null || index >= live.length) {
+        return [];
+      }
+      const rect = target.getBoundingClientRect();
+      return [
+        {
+          live: twin,
+          copy,
+          bounds: {
+            minX: rect.left - bounds.left - BOB_MARGIN,
+            minY: rect.top - bounds.top - BOB_MARGIN,
+            maxX: rect.right - bounds.left + BOB_MARGIN,
+            maxY: rect.bottom - bounds.top + BOB_MARGIN,
+          },
+        },
+      ];
+    });
+  }
+
+  /** True if any of the bobbing elements is under the droplet. */
+  function syncBobs(area: LensBounds): boolean {
+    bobs ??= mirrorBobs();
+    const now = performance.now() / 1000;
+    const isDue = now - bobsSyncedAt >= BOB_INTERVAL_S;
+    let isAny = false;
+    for (const { live, copy, bounds } of bobs) {
+      if (overlaps(area, bounds)) {
+        if (isDue) {
+          copy.currentTime = live.currentTime;
+          bobsSyncedAt = now;
+        }
+        isAny = true;
+      }
+    }
+    return isAny;
+  }
+
+  const trailX = new Float32Array(MAX_TRAIL);
+  const trailY = new Float32Array(MAX_TRAIL);
+  const trailData = new Float32Array(MAX_TRAIL * 2);
+  let headX = 0;
+  let headY = 0;
+  let targetX = headX;
+  let targetY = headY;
+  let pointerClientX = 0;
+  let pointerClientY = 0;
+  let presence = 0;
+  let presenceTarget = 0;
+  let hasPointer = false;
+  let time = 0;
+  let restingFor = 0;
+  let isOverBob = false;
+  let renderedSize = config.size;
+  let renderedTrail = config.trail;
+
+  function hideLens(): void {
+    if (lens !== null) {
+      lens = null;
+      output.style.display = "none";
+      onRender?.(null);
+    }
+  }
+
+  function uploadContent(): void {
+    if (!contentDirty) {
       return;
     }
     contentDirty = false;
     gl.bindTexture(gl.TEXTURE_2D, contentTexture);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
     gl.generateMipmap(gl.TEXTURE_2D);
-    if (!contentReady) {
-      contentReady = true;
-      onContentReady?.();
-    }
   }
 
-  const trailX = new Float32Array(MAX_TRAIL);
-  const trailY = new Float32Array(MAX_TRAIL);
-  const trailData = new Float32Array(MAX_TRAIL * 2);
-  let headX = output.clientWidth / 2;
-  let headY = output.clientHeight / 2;
-  let targetX = headX;
-  let targetY = headY;
-  let pointerClientX = 0;
-  let pointerClientY = 0;
-  trailX.fill(headX);
-  trailY.fill(headY);
-  let presence = 0;
-  let presenceTarget = 0;
-  let hasPointer = false;
-  let time = 0;
-  let renderedSize = config.size;
-  let renderedTrail = config.trail;
-
-  function activeCount(): number {
-    return Math.min(Math.max(Math.ceil(renderedTrail), 1), MAX_TRAIL);
-  }
-
-  function render() {
-    draw();
-    onRender?.(output);
-  }
-
-  function draw() {
-    uploadContent();
-    const dpr = output.width / Math.max(output.clientWidth, 1);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, output.width, output.height);
-    gl.disable(gl.SCISSOR_TEST);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+  function render({ program, uniforms }: LinkedProgram): void {
     if (presence <= 0.004) {
+      hideLens();
       return;
     }
 
-    const count = activeCount();
+    const count = Math.min(Math.max(Math.ceil(renderedTrail), 1), MAX_TRAIL);
     const trailLength = Math.min(Math.max(renderedTrail, 1), MAX_TRAIL);
-    const minResolution = Math.min(output.width, output.height);
-    const headRadius = Math.max(renderedSize, 4) * dpr * presence;
-    const baseRadius = (headRadius * 2) / (minResolution * trailLength);
+    const minSide = Math.min(stageWidth, stageHeight);
+    const headRadius = Math.max(renderedSize, 4) * presence;
+    const baseRadius = (headRadius * 2) / (minSide * trailLength);
     const blend = Math.max(config.blend, 0.5);
 
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
+    const area = {
+      minX: Infinity,
+      minY: Infinity,
+      maxX: -Infinity,
+      maxY: -Infinity,
+    };
     for (let index = 0; index < count; index++) {
-      const dx = trailX[index] * dpr;
-      const dy = output.height - trailY[index] * dpr;
-      trailData[index * 2] = (dx * 2 - output.width) / minResolution;
-      trailData[index * 2 + 1] = (dy * 2 - output.height) / minResolution;
-      minX = Math.min(minX, dx);
-      maxX = Math.max(maxX, dx);
-      minY = Math.min(minY, dy);
-      maxY = Math.max(maxY, dy);
+      const x = trailX[index];
+      const y = trailY[index];
+      trailData[index * 2] = (x * 2 - stageWidth) / minSide;
+      trailData[index * 2 + 1] = (stageHeight - y * 2) / minSide;
+      area.minX = Math.min(area.minX, x);
+      area.maxX = Math.max(area.maxX, x);
+      area.minY = Math.min(area.minY, y);
+      area.maxY = Math.max(area.maxY, y);
+    }
+    const grow = (by: number): LensBounds => ({
+      minX: area.minX - by,
+      minY: area.minY - by,
+      maxX: area.maxX + by,
+      maxY: area.maxY + by,
+    });
+    const reach = reachOf(headRadius, trailLength);
+    isOverBob = syncBobs(grow(reach + refractionMargin(headRadius)));
+    uploadContent();
+    const previous = lens;
+    lens = fitLensWindow(previous, grow(reach), lensLimits);
+    const width = Math.min(lensLimits.side, stageWidth);
+    const height = Math.min(lensLimits.side, stageHeight);
+    if (lens !== previous) {
+      output.style.transform = `translate(${String(lens.left)}px, ${String(lens.top)}px) scale(${String(lens.width / width)}, ${String(lens.height / height)})`;
+    }
+    if (previous === null) {
+      output.style.display = "block";
     }
 
-    const pad =
-      headRadius +
-      ((Math.log(trailLength + 1) / blend) * minResolution) / 2 +
-      Math.abs(config.refraction) * dpr * 0.5 +
-      32 * dpr;
-    const sx = Math.max(0, Math.floor(minX - pad));
-    const sy = Math.max(0, Math.floor(minY - pad));
-    gl.enable(gl.SCISSOR_TEST);
-    gl.scissor(
-      sx,
-      sy,
-      Math.min(output.width - sx, Math.ceil(maxX - minX + pad * 2)),
-      Math.min(output.height - sy, Math.ceil(maxY - minY + pad * 2)),
-    );
-
+    gl.viewport(0, 0, output.width, output.height);
     gl.useProgram(program);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, contentTexture);
     gl.uniform1i(uniforms.uContent, 0);
-    gl.uniform2f(uniforms.uResolution, output.width, output.height);
-    gl.uniform1f(uniforms.uMaxX, contentMaxX);
-    gl.uniform1f(uniforms.uDpr, dpr);
+    gl.uniform2f(uniforms.uResolution, stageWidth * ratio, stageHeight * ratio);
+    gl.uniform2f(
+      uniforms.uOrigin,
+      lens.left * ratio,
+      (stageHeight - lens.top - lens.height) * ratio,
+    );
+    gl.uniform2f(uniforms.uStretch, lens.width / width, lens.height / height);
+    gl.uniform1f(uniforms.uDpr, ratio);
+    gl.uniform1f(uniforms.uFade, fadeHeight * ratio);
     gl.uniform1f(uniforms.uTime, time);
-    gl.uniform1f(uniforms.uHasContent, htmlInCanvas ? 1 : 0);
     gl.uniform1i(uniforms.uCount, count);
     gl.uniform2fv(uniforms["uTrail[0]"], trailData);
     gl.uniform1f(uniforms.uTrailLength, trailLength);
@@ -419,69 +591,37 @@ function createBubble(
     gl.uniform1f(uniforms.uRim, Math.min(Math.max(config.rim, 0), 2));
     gl.uniform1f(uniforms.uIridescence, Math.max(config.iridescence, 0));
     gl.uniform1f(uniforms.uIntensity, Math.max(config.intensity, 0));
-    gl.uniform3f(
-      uniforms.uTint,
-      config.tint[0],
-      config.tint[1],
-      config.tint[2],
-    );
-    gl.uniform1f(
-      uniforms.uTintStrength,
-      Math.min(Math.max(config.tintStrength, 0), 1),
-    );
-    gl.uniform3f(
-      uniforms.uColorA,
-      config.colorA[0],
-      config.colorA[1],
-      config.colorA[2],
-    );
-    gl.uniform3f(
-      uniforms.uColorB,
-      config.colorB[0],
-      config.colorB[1],
-      config.colorB[2],
-    );
-    gl.uniform1f(
-      uniforms.uFallbackAlpha,
-      Math.min(Math.max(config.fallbackOpacity, 0), 1),
-    );
+    gl.uniform3f(uniforms.uColorA, ...config.colorA);
+    gl.uniform3f(uniforms.uColorB, ...config.colorB);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    gl.disable(gl.SCISSOR_TEST);
+    onRender?.({ canvas: output, ...lens });
   }
 
-  let raf = 0;
-  let lastTime = performance.now();
-  let destroyed = false;
-  let lost = false;
-  let running = false;
-  let visible = true;
-
-  const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let reducedMotion = motionQuery.matches;
-
-  function frame(now: number) {
-    if (destroyed) {
-      return;
-    }
-    if (!visible) {
+  function frame(now: number): void {
+    if (destroyed || stopped || linked === null || !visible) {
       running = false;
       return;
     }
-    const delta = Math.min((now - lastTime) / 1000, 1 / 30);
+    const elapsed = lastTime === 0 ? 0 : now - lastTime;
     lastTime = now;
-    if (!reducedMotion) {
-      time += delta * Math.max(config.speed, 0);
+    if (quality.sample(elapsed)) {
+      measure();
     }
+    const delta = Math.min(elapsed / 1000, 1 / 30);
+
+    restingFor += delta;
+    const pace = Math.min(
+      Math.max(1 - (restingFor - REST_AFTER_S) / REST_EASE_S, 0),
+      1,
+    );
+    time += delta * Math.max(config.speed, 0) * pace;
 
     const follow = Math.min(Math.max(config.follow, 0.02), 1);
-    const kHead =
-      reducedMotion || follow >= 1
-        ? 1
-        : 1 - Math.exp(-delta * (3 + follow * 30));
-    const kScale = reducedMotion ? 1 : 1 - Math.exp(-delta * 10);
+    const kHead = follow >= 1 ? 1 : 1 - Math.exp(-delta * (3 + follow * 30));
+    const kScale = 1 - Math.exp(-delta * 10);
     // Morphed inside the renderer so changes never recreate the WebGL
     // instance; the fractional last trail sphere fades instead of popping.
-    const kMorph = reducedMotion ? 1 : 1 - Math.exp(-delta * 11);
+    const kMorph = 1 - Math.exp(-delta * 11);
 
     headX += (targetX - headX) * kHead;
     headY += (targetY - headY) * kHead;
@@ -503,60 +643,66 @@ function createBubble(
     }
     presence += (presenceTarget - presence) * kScale;
 
-    render();
+    render(linked);
 
-    const settled = reducedMotion
-      ? moved < 0.1 &&
-        Math.abs(presenceTarget - presence) < 0.002 &&
-        !contentDirty
-      : presence < 0.004 && presenceTarget === 0 && !contentDirty;
-    if (settled) {
+    // Gone, or lying still under a resting pointer with nothing changing
+    // beneath it.
+    const isGone = presenceTarget === 0 && presence <= 0.004;
+    const isAtRest =
+      pace === 0 &&
+      moved < 0.1 &&
+      !isOverBob &&
+      !contentDirty &&
+      Math.abs(presenceTarget - presence) < 0.002 &&
+      !isMorphing();
+    if (isGone || isAtRest) {
       presence = presenceTarget;
       running = false;
       return;
     }
-    raf = requestAnimationFrame(frame);
-  }
-
-  function start() {
-    if (destroyed || lost || running || !visible) {
-      return;
+    // `quality` may have given up on the effect during this frame.
+    if (running) {
+      raf = requestAnimationFrame(frame);
     }
-    running = true;
-    lastTime = performance.now();
-    raf = requestAnimationFrame(frame);
   }
 
-  function needsAnimation(): boolean {
+  function isMorphing(): boolean {
     return (
-      hasPointer ||
-      presenceTarget > 0.004 ||
-      presence > 0.004 ||
-      contentDirty ||
       Math.abs(renderedSize - config.size) > 0.05 ||
       Math.abs(renderedTrail - config.trail) > 0.05
     );
   }
 
+  function start(): void {
+    if (
+      destroyed ||
+      stopped ||
+      running ||
+      !visible ||
+      linked === null ||
+      !isCaptured
+    ) {
+      return;
+    }
+    running = true;
+    lastTime = 0;
+    quality.reset();
+    raf = requestAnimationFrame(frame);
+  }
+
+  /** Without a droplet there is nothing to keep current. */
   function wakeIfNeeded(): void {
-    if (needsAnimation()) {
+    if (hasPointer || presence > 0.004) {
       start();
     }
   }
 
-  wake = wakeIfNeeded;
+  const stopWatchingContext = watchContextLoss(output, giveUp);
 
-  const stopWatchingContext = watchContextLoss(output, () => {
-    lost = true;
-    running = false;
-    cancelAnimationFrame(raf);
-    onContextLost?.();
-  });
-
-  function onPointerMove(event: PointerEvent) {
+  function onPointerMove(event: PointerEvent): void {
     // Scrolling without a pointer intentionally leaves the cached bounds alone.
     if (!hasPointer) {
-      pointerBounds = output.getBoundingClientRect();
+      pointerBounds = stage.getBoundingClientRect();
     }
     pointerClientX = event.clientX;
     pointerClientY = event.clientY;
@@ -570,226 +716,190 @@ function createBubble(
       hasPointer = true;
     }
     presenceTarget = 1;
+    restingFor = 0;
     start();
   }
 
-  function onPointerLeave(event?: PointerEvent) {
+  function onPointerLeave(event: PointerEvent): void {
     // pointerout bubbles from every element left; only a null relatedTarget
     // means the pointer left the document.
-    if (event != null && event.relatedTarget !== null) {
+    if (event.relatedTarget !== null) {
       return;
     }
     presenceTarget = 0;
     hasPointer = false;
-    start();
+    if (presence > 0.004) {
+      start();
+    }
   }
 
-  function onPointerEnter() {
-    pointerBounds = output.getBoundingClientRect();
-  }
-
-  function reprojectPointer() {
-    if (!hasPointer) {
+  function reprojectPointer(): void {
+    if (!hasPointer || !visible) {
       return;
     }
-    pointerBounds = output.getBoundingClientRect();
-    targetX = pointerClientX - pointerBounds.left;
-    targetY = pointerClientY - pointerBounds.top;
-    wakeIfNeeded();
+    pointerBounds = stage.getBoundingClientRect();
+    const x = pointerClientX - pointerBounds.left;
+    const y = pointerClientY - pointerBounds.top;
+    if (x !== targetX || y !== targetY) {
+      targetX = x;
+      targetY = y;
+      start();
+    }
   }
 
-  // On the window: the hero's device layer sits above the captured subtree, so
-  // the content element would miss the pointer over the devices.
-  window.addEventListener("pointerenter", onPointerEnter, { passive: true });
-  window.addEventListener("pointermove", onPointerMove, { passive: true });
-  window.addEventListener("pointerout", onPointerLeave, { passive: true });
-  window.addEventListener("scroll", reprojectPointer, { passive: true });
-  window.addEventListener("resize", reprojectPointer, { passive: true });
-
-  function onScroll() {
+  // A scroll needs the frame budget more than the glints do.
+  function onScroll(): void {
+    restingFor = Math.max(restingFor, REST_AFTER_S + REST_EASE_S);
     reprojectPointer();
   }
-  content.addEventListener("scroll", onScroll, { passive: true });
 
-  function onMotionChange() {
-    reducedMotion = motionQuery.matches;
-    wakeIfNeeded();
-  }
-  motionQuery.addEventListener("change", onMotionChange);
+  measure();
+
+  // On the window: the hero's device layer sits above the stage's content, so
+  // the content would miss the pointer over the devices.
+  window.addEventListener("pointermove", onPointerMove, { passive: true });
+  window.addEventListener("pointerout", onPointerLeave, { passive: true });
+  window.addEventListener("scroll", onScroll, { passive: true });
 
   const observer = new ResizeObserver(() => {
-    syncCanvasSize();
+    if (
+      stage.clientWidth === stageWidth &&
+      stage.clientHeight === stageHeight
+    ) {
+      return;
+    }
+    measure();
+    reprojectPointer();
     wakeIfNeeded();
   });
-  observer.observe(output);
-  observer.observe(content);
+  observer.observe(stage);
 
   const intersection = new IntersectionObserver((entries) => {
     visible = entries.at(-1)?.isIntersecting ?? true;
     if (visible) {
+      reprojectPointer();
       wakeIfNeeded();
     }
   });
-  intersection.observe(output);
+  intersection.observe(stage);
 
   return {
     setOptions(next) {
       Object.assign(config, next);
-      wakeIfNeeded();
-    },
-    resize() {
-      syncCanvasSize();
-      wakeIfNeeded();
+      if (isMorphing()) {
+        wakeIfNeeded();
+      }
     },
     destroy() {
       destroyed = true;
       cancelAnimationFrame(raf);
+      cancelCompile();
       stopWatchingContext();
-      window.removeEventListener("pointerenter", onPointerEnter);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerout", onPointerLeave);
-      window.removeEventListener("scroll", reprojectPointer);
-      window.removeEventListener("resize", reprojectPointer);
-      content.removeEventListener("scroll", onScroll);
+      window.removeEventListener("scroll", onScroll);
       observer.disconnect();
       intersection.disconnect();
-      motionQuery.removeEventListener("change", onMotionChange);
       gl.deleteTexture(contentTexture);
-      deleteProgram(gl, linked);
+      if (linked !== null) {
+        deleteProgram(gl, linked);
+      }
       gl.deleteBuffer(quad);
-      capture?.setOnPaint(null);
+      capture.setOnPaint(null);
+      onRender?.(null);
     },
   };
 }
 
 export interface BubbleProps extends BubbleOptions {
+  /** A second render of what `stageRef` shows; only the droplet sees it. */
   children: ReactNode;
-  className?: string;
-  /**
-   * When false the bubble still renders but the content stays live DOM,
-   * avoiding a blank frame when above-the-fold content is swapped after
-   * hydration.
-   */
-  captureHtml?: boolean;
-  enabled?: boolean;
-  style?: React.CSSProperties;
-  /** Called when WebGL2 cannot be created or is lost; nothing renders. */
+  /** The positioned box the droplet moves over. */
+  stageRef: RefObject<HTMLElement | null>;
+  /** Called when the effect cannot run (any more); unmount it then. */
   onUnavailable?: () => void;
-  onRender?: (output: HTMLCanvasElement) => void;
+  onRender?: (lens: LensFrame | null) => void;
 }
 
+/**
+ * A droplet that follows the pointer over `stageRef` and refracts it. The
+ * page itself stays plain DOM: `children` are painted out of sight, for the
+ * droplet to sample, so the content costs nothing extra to show or animate.
+ * Needs html-in-canvas and WebGL2.
+ */
 export function Bubble({
   children,
-  className,
-  captureHtml = true,
-  enabled = true,
-  style,
+  stageRef,
   onUnavailable,
   onRender,
   ...options
-}: BubbleProps) {
+}: BubbleProps): React.JSX.Element {
   const sourceRef = useRef<HTMLCanvasElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const outputRef = useRef<HTMLCanvasElement>(null);
   const instanceRef = useRef<BubbleInstance | null>(null);
   // Later changes go through setOptions instead of a rebuild.
   const initialOptions = useRef(options);
-  const [failed, setFailed] = useState(false);
-  const [contentReady, setContentReady] = useState(false);
 
-  const supported = useSupportsHtmlInCanvas();
   const reportUnavailable = useEffectEvent(() => {
     onUnavailable?.();
   });
-  const handleRender = useEffectEvent((canvas: HTMLCanvasElement) => {
-    onRender?.(canvas);
+  const handleRender = useEffectEvent((lens: LensFrame | null) => {
+    onRender?.(lens);
   });
-  const native = captureHtml && supported && !failed;
 
   useEffect(() => {
+    const stage = stageRef.current;
     const source = sourceRef.current;
     const content = contentRef.current;
     const output = outputRef.current;
     if (
-      !enabled ||
-      failed ||
+      stage === null ||
       source === null ||
       content === null ||
       output === null
     ) {
       return;
     }
-    let active = true;
-    // A failed or lost context is final: the children stay plain DOM.
-    const fail = (): void => {
-      if (active) {
-        reportUnavailable();
-        setFailed(true);
-      }
-    };
     instanceRef.current = createBubble(
       {
+        stage,
         source,
         content,
         output,
-        onContentReady: () => {
-          if (active) {
-            setContentReady(true);
-          }
-        },
         onRender: handleRender,
-        onContextLost: fail,
+        onUnavailable: reportUnavailable,
       },
       initialOptions.current,
     );
     if (instanceRef.current === null) {
-      fail();
+      reportUnavailable();
     }
     return () => {
-      active = false;
       instanceRef.current?.destroy();
       instanceRef.current = null;
     };
-  }, [captureHtml, enabled, failed, supported]);
+  }, [stageRef]);
 
   useEffect(() => {
     instanceRef.current?.setOptions(options);
   });
 
   return (
-    <div className={className} style={{ position: "relative", ...style }}>
+    <>
       <canvas
         ref={sourceRef}
+        data-bubble-source=""
+        aria-hidden="true"
+        inert
         // @ts-expect-error experimental html-in-canvas attribute
         layoutsubtree="true"
-        suppressHydrationWarning
-        style={
-          native
-            ? { position: "absolute", inset: 0, width: "100%", height: "100%" }
-            : { display: "none" }
-        }
+        style={{ position: "absolute", top: 0, left: 0, zIndex: -1 }}
       >
-        {native ? (
-          <div
-            ref={contentRef}
-            style={{
-              position: "relative",
-              width: "100%",
-              height: "100%",
-              overflow: "hidden",
-            }}
-          >
-            {children}
-          </div>
-        ) : null}
-      </canvas>
-      {!native || !contentReady ? (
         <div
-          ref={native ? undefined : contentRef}
+          ref={contentRef}
           style={{
-            position: native ? "absolute" : "relative",
-            inset: native ? 0 : undefined,
-            zIndex: native ? 1 : undefined,
+            position: "relative",
             width: "100%",
             height: "100%",
             overflow: "hidden",
@@ -797,20 +907,21 @@ export function Bubble({
         >
           {children}
         </div>
-      ) : null}
+      </canvas>
       <canvas
         ref={outputRef}
-        aria-hidden
+        data-bubble-lens=""
+        aria-hidden="true"
         style={{
+          display: "none",
           position: "absolute",
-          inset: 0,
-          width: "100%",
-          height: "100%",
+          top: 0,
+          left: 0,
           pointerEvents: "none",
-          visibility:
-            enabled && (!native || contentReady) ? "visible" : "hidden",
+          transformOrigin: "0 0",
+          willChange: "transform",
         }}
       />
-    </div>
+    </>
   );
 }
