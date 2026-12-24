@@ -72,8 +72,8 @@ importers:
         specifier: ^0.3.0
         version: 0.3.0(@types/react@19.2.14)(react@19.2.5)
       '@solvro/feedback':
-        specifier: file:vendor/solvro-feedback-0.1.0-b438da6.tgz
-        version: file:apps/web/vendor/solvro-feedback-0.1.0-b438da6.tgz(@date-fns/tz@1.4.1)(@types/react@19.2.14)(date-fns@4.1.0)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
+        specifier: file:vendor/solvro-feedback-0.1.0-b8d57e4.tgz
+        version: file:apps/web/vendor/solvro-feedback-0.1.0-b8d57e4.tgz(@date-fns/tz@1.4.1)(@types/react@19.2.14)(date-fns@4.1.0)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@t3-oss/env-nextjs':
         specifier: ^0.13.10
         version: 0.13.11(typescript@5.9.3)(zod@4.4.3)
@@ -3443,8 +3443,8 @@ packages:
       '@next/eslint-plugin-next': '>=12.3.0'
       eslint: '>=9.0.0 <10.0.0'
 
-  '@solvro/feedback@file:apps/web/vendor/solvro-feedback-0.1.0-b438da6.tgz':
-    resolution: {integrity: sha512-CMfqx5detX1HDyWY4vAxyUCYtELcQiKMBpvjbnZKHz05uSWY0oeocbnisc1cKQkunTiY4JaBYtcrnl6mvG/Ssg==, tarball: file:apps/web/vendor/solvro-feedback-0.1.0-b438da6.tgz}
+  '@solvro/feedback@file:apps/web/vendor/solvro-feedback-0.1.0-b8d57e4.tgz':
+    resolution: {integrity: sha512-oMz7bvDx2wAieRDTsdZCayTNvfaNSaNJRUT/A37VSZYp8T/g+P3JmDkwyf4U7bnQTNGx1D3+K6PPlQIfs7ud6Q==, tarball: file:apps/web/vendor/solvro-feedback-0.1.0-b8d57e4.tgz}
     version: 0.1.0
     hasBin: true
     peerDependencies:
@@ -11773,7 +11773,7 @@ snapshots:
       - ts-declaration-location
       - typescript
 
-  '@solvro/feedback@file:apps/web/vendor/solvro-feedback-0.1.0-b438da6.tgz(@date-fns/tz@1.4.1)(@types/react@19.2.14)(date-fns@4.1.0)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)':
+  '@solvro/feedback@file:apps/web/vendor/solvro-feedback-0.1.0-b8d57e4.tgz(@date-fns/tz@1.4.1)(@types/react@19.2.14)(date-fns@4.1.0)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)':
     dependencies:
       '@base-ui/react': 1.10.0(@date-fns/tz@1.4.1)(@types/react@19.2.14)(date-fns@4.1.0)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       class-variance-authority: 0.7.1
