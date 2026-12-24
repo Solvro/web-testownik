@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { Semester } from "../story/semester";
 import { createPoster } from "./poster";
@@ -20,65 +20,83 @@ export interface PosterState {
   setRank: (rank: boolean) => void;
 }
 
-const NONE: Posters = {};
+/** Everything drawn for one report, by its options. Null is a failure. */
+type Drawn = ReadonlyMap<string, Poster | null>;
+
+const NOTHING: Drawn = new Map();
+
+const keyOf = (kind: PosterKind, rank: boolean) =>
+  `${kind} ${rank ? "with" : "without"} rank`;
 
 /**
  * The finished images, ready before anyone taps: iOS forgets the tap while an
  * image is being drawn and then refuses to open the share sheet.
+ *
+ * They are drawn one at a time and only while `enabled`. Each one is kept until
+ * the report changes or the page is left, so an address on show always works.
  */
 export function usePoster(semester: Semester, enabled: boolean): PosterState {
   const [kind, setKind] = useState<PosterKind>("numbers");
   const [rank, setRank] = useState(false);
-  const [result, setResult] = useState<{
-    rank: boolean;
-    posters: Posters;
-    failed: boolean;
-  } | null>(null);
-  const hasChart = semester.grid !== null;
+  const [drawn, setDrawn] = useState(NOTHING);
+  const work = useRef<{ busy: boolean; urls: string[] } | null>(null);
+  const kinds: PosterKind[] =
+    semester.grid === null ? ["numbers"] : ["numbers", "hours"];
+  const next = kinds.find((value) => !drawn.has(keyOf(value, rank)));
 
   useEffect(() => {
-    if (!enabled) {
-      return;
-    }
-    let posters: Posters = {};
-    let cancelled = false;
-    const release = () => {
-      for (const { url } of Object.values(posters)) {
+    const urls: string[] = [];
+    work.current = { busy: false, urls };
+    return () => {
+      work.current = null;
+      for (const url of urls) {
         URL.revokeObjectURL(url);
       }
+      setDrawn(NOTHING);
     };
-    const draw = async () => {
-      for (const next of hasChart
-        ? (["numbers", "hours"] as const)
-        : (["numbers"] as const)) {
-        const poster = await createPoster(semester, { kind: next, rank });
-        posters = { ...posters, [next]: poster };
-        // The effect can end while an image is being drawn.
-        if (cancelled) {
-          release();
-          return;
-        }
-        setResult({ rank, posters, failed: false });
-      }
-    };
-    draw().catch((error: unknown) => {
-      console.error("Wrapped poster:", error);
-      if (!cancelled) {
-        setResult({ rank, posters, failed: true });
-      }
-    });
-    return () => {
-      cancelled = true;
-      release();
-    };
-  }, [semester, rank, enabled, hasChart]);
+  }, [semester]);
 
-  // An image with another choice about the rank is not the one to share.
-  const current = result?.rank === rank ? result : null;
+  useEffect(() => {
+    const { current } = work;
+    if (!enabled || next === undefined || current === null || current.busy) {
+      return;
+    }
+    current.busy = true;
+    const finish = (poster: Poster | null) => {
+      if (work.current !== current) {
+        // Nobody will ever see it.
+        if (poster !== null) {
+          URL.revokeObjectURL(poster.url);
+        }
+        return;
+      }
+      current.busy = false;
+      if (poster !== null) {
+        current.urls.push(poster.url);
+      }
+      setDrawn((before) => new Map(before).set(keyOf(next, rank), poster));
+    };
+    createPoster(semester, { kind: next, rank }).then(
+      finish,
+      (error: unknown) => {
+        console.error("Wrapped poster:", error);
+        finish(null);
+      },
+    );
+    // `drawn` starts the next one, also after the options changed meanwhile.
+  }, [semester, rank, enabled, next, drawn]);
+
+  const posters: Posters = {};
+  for (const value of kinds) {
+    const poster = drawn.get(keyOf(value, rank));
+    if (poster != null) {
+      posters[value] = poster;
+    }
+  }
   return {
-    posters: current?.posters ?? NONE,
-    failed: current?.failed ?? false,
-    kinds: hasChart ? ["numbers", "hours"] : ["numbers"],
+    posters,
+    failed: kinds.some((value) => drawn.get(keyOf(value, rank)) === null),
+    kinds,
     kind,
     setKind,
     rank,
