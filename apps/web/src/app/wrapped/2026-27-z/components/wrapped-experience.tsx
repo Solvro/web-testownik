@@ -88,6 +88,16 @@ export function WrappedExperience() {
         </Notice>
       );
     }
+    if (isMissing && error.code === "wrapped_unknown_term") {
+      return (
+        <Notice
+          title="Tego semestru jeszcze tu nie ma"
+          actions={<PreviousLink />}
+        >
+          Serwer nie ma jeszcze zimowego podsumowania. Zajrzyj tu później.
+        </Notice>
+      );
+    }
     if (isMissing) {
       return (
         <Notice title="Wrapped jest teraz wyłączony" actions={<PreviousLink />}>

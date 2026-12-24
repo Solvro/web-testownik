@@ -52,6 +52,12 @@ export function lightSentence(minutes: number): string {
     return "W tym czasie światło minęłoby Voyagera\u00A01 i poleciało prawie drugie tyle.";
   }
   const times = Math.floor(ratio);
+  if (ratio === 2) {
+    return "Światło pokonałoby dystans dwóch dni świetlnych.";
+  }
+  if (ratio === times) {
+    return `W tym czasie światło doleciałoby ${times.toString()} razy dalej niż Voyager\u00A01.`;
+  }
   return times === 2
     ? "W tym czasie światło doleciałoby ponad dwa razy dalej niż Voyager\u00A01."
     : `W tym czasie światło doleciałoby ponad ${times.toString()} razy dalej niż Voyager\u00A01.`;
