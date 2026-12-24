@@ -29,6 +29,7 @@
     "@lottiefiles/dotlottie-react": "^0.17.13",
     "@monaco-editor/react": "^4.7.0",
     "@shadcn/react": "^0.3.0",
+    "@solvro/feedback": "file:vendor/solvro-feedback-0.1.0-b438da6.tgz",
     "@t3-oss/env-nextjs": "^0.13.10",
     "@tailwindcss/postcss": "^4.1.18",
     "@tanstack/react-form": "2.0.0-alpha.2",
