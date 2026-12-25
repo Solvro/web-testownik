@@ -336,9 +336,9 @@ it("stops on an empty response even if the count is stale", async () => {
   );
   scrollToEnd();
 
-  await waitFor(() =>
-    expect(screen.queryByRole("status")).not.toBeInTheDocument(),
-  );
+  await waitFor(() => {
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
   expect(screen.getAllByRole("article")).toHaveLength(10);
   expect(getClientPosts).toHaveBeenCalledTimes(1);
 });
