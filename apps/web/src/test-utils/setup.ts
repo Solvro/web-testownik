@@ -180,6 +180,8 @@ beforeAll(() => {
 afterEach(() => {
   server.resetHandlers();
 });
-afterAll(() => {
+afterAll(async () => {
+  // React Query notifies through a timer; let a queued one run before jsdom is torn down.
+  await new Promise((resolve) => setTimeout(resolve, 0));
   server.close();
 });
