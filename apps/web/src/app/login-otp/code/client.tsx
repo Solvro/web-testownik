@@ -28,6 +28,9 @@ function getErrorMessage(errorCode: string | undefined): string | null {
     case "invalid_otp": {
       return "Kod jest nieprawidłowy lub wygasł. Spróbuj ponownie.";
     }
+    case "rate_limit": {
+      return "Zbyt wiele prób. Poczekaj minutę i spróbuj ponownie.";
+    }
     case "missing_otp": {
       return "Brak kodu. Wprowadź 6-cyfrowy kod.";
     }

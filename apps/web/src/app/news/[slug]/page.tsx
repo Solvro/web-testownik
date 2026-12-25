@@ -86,6 +86,8 @@ export default async function NewsPostPage({ params }: NewsPostPageProps) {
       <MarkdownRenderer
         preserveLineBreaks={false}
         githubFlavored
+        // The post title is the only `h1` on the page.
+        components={{ h1: "h2" }}
         className="prose-headings:wrap-break-word prose-a:wrap-anywhere prose-pre:overflow-x-auto wrap-break-word [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden [&_table]:block [&_table]:overflow-x-auto"
       >
         {post.content}

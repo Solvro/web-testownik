@@ -1,8 +1,15 @@
 import type { MetadataRoute } from "next";
+import { connection } from "next/server";
 
 import { env } from "@/env";
+import { getNewsSlugs } from "@/lib/blog.server";
+import { newsPostUrl } from "@/lib/news";
 
-export default function sitemap(): MetadataRoute.Sitemap {
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  // Built on request, so new posts show up without a deploy. The blog requests are cached.
+  await connection();
+  const slugs = await getNewsSlugs();
+
   return [
     {
       url: env.NEXT_PUBLIC_SITE_URL,
@@ -19,6 +26,11 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "daily",
       priority: 0.8,
     },
+    ...slugs.map((slug) => ({
+      url: newsPostUrl(slug),
+      changeFrequency: "monthly" as const,
+      priority: 0.6,
+    })),
     {
       url: `${env.NEXT_PUBLIC_SITE_URL}/login`,
       changeFrequency: "monthly",

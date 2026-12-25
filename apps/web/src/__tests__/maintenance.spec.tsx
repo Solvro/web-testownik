@@ -16,6 +16,16 @@ function enterMaintenance() {
   });
 }
 
+function unavailable(code: string) {
+  return Response.json(
+    {
+      type: "server_error",
+      errors: [{ code, detail: "Service unavailable.", attr: null }],
+    },
+    { status: 503 },
+  );
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
   cleanup();
@@ -37,7 +47,7 @@ it("switches to maintenance without an app context provider", () => {
 });
 
 it.each([false, true])(
-  "shows maintenance for 503 after token refresh: %s",
+  "shows the overlay for an explicit maintenance error (refresh: %s)",
   async (refresh) => {
     render(
       <MaintenanceWrapper>
@@ -49,7 +59,7 @@ it.each([false, true])(
       fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
       fetchMock.mockResolvedValueOnce(new Response("{}", { status: 200 }));
     }
-    fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    fetchMock.mockResolvedValueOnce(unavailable("maintenance"));
     vi.stubGlobal("fetch", fetchMock);
 
     void new ProbeService("http://test.local").request();
@@ -60,16 +70,40 @@ it.each([false, true])(
   },
 );
 
-it("keeps the server-side 503 response on the existing error path", async () => {
-  vi.stubGlobal("window", null);
-  vi.stubGlobal(
-    "fetch",
-    vi.fn().mockResolvedValue(new Response("unavailable", { status: 503 })),
-  );
+it.each(["not_configured", undefined])(
+  "keeps other 503s on the page (code: %s)",
+  async (code) => {
+    render(
+      <MaintenanceWrapper>
+        <p>Quiz content</p>
+      </MaintenanceWrapper>,
+    );
+    const response =
+      code === undefined
+        ? new Response("unavailable", { status: 503 })
+        : unavailable(code);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
 
-  await expect(new ProbeService("http://test.local").request()).rejects.toThrow(
-    "503",
-  );
+    await expect(
+      new ProbeService("http://test.local").request(),
+    ).rejects.toMatchObject({
+      status: 503,
+      code,
+    });
+    expect(screen.getByText("Quiz content")).toBeVisible();
+  },
+);
+
+it("keeps server-side maintenance on the existing error path", async () => {
+  vi.stubGlobal("window", null);
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(unavailable("maintenance")));
+
+  await expect(
+    new ProbeService("http://test.local").request(),
+  ).rejects.toMatchObject({
+    status: 503,
+    code: "maintenance",
+  });
 });
 
 it.each([500, 502, 503, 504, 429, 200])(

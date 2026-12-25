@@ -1,17 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   screen,
   render as testingRender,
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { BlogPost } from "@testownik/core/blog/types";
 import type { ReactElement } from "react";
-import {
-  mockAllIsIntersecting,
-  resetIntersectionMocking,
-  setupIntersectionMocking,
-} from "react-intersection-observer/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import NewsPostPage, {
@@ -19,28 +16,28 @@ import NewsPostPage, {
 } from "@/app/news/[slug]/page";
 import { NewsFeed } from "@/app/news/news-feed";
 import NewsPage, { generateMetadata as listMetadata } from "@/app/news/page";
-import {
-  newsPostUrl,
-  newsUrl,
-  parseNewsPage,
-  serializeJsonLd,
-} from "@/lib/news";
-import type { BlogPost } from "@/services/blog.service";
+import sitemap from "@/app/sitemap";
+import { newsPostUrl, newsUrl, serializeJsonLd } from "@/lib/news";
 
-const { getPosts, getPost, notFound, getClientPosts } = vi.hoisted(() => ({
-  getClientPosts: vi.fn(),
-  getPosts: vi.fn(),
-  getPost: vi.fn(),
-  notFound: vi.fn(() => {
-    throw new Error("NEXT_NOT_FOUND");
+const { getPosts, getPost, getSlugs, notFound, getClientPosts } = vi.hoisted(
+  () => ({
+    getSlugs: vi.fn(),
+    getClientPosts: vi.fn(),
+    getPosts: vi.fn(),
+    getPost: vi.fn(),
+    notFound: vi.fn(() => {
+      throw new Error("NEXT_NOT_FOUND");
+    }),
   }),
-}));
+);
 
 vi.mock("@/lib/blog.server", () => ({
   blogService: { getPosts },
   getNewsPost: getPost,
+  getNewsSlugs: getSlugs,
 }));
 vi.mock("next/navigation", () => ({ notFound }));
+vi.mock("next/server", () => ({ connection: vi.fn() }));
 
 vi.mock("@/services", () => ({
   getBlogService: () => ({
@@ -60,8 +57,50 @@ function render(ui: ReactElement) {
   );
 }
 
+const observerCallbacks = new Set<() => void>();
+
+/** Reports every observed element as visible, as if the reader scrolled down. */
+function scrollToEnd() {
+  act(() => {
+    for (const notify of observerCallbacks) {
+      notify();
+    }
+  });
+}
+
 beforeEach(() => {
-  setupIntersectionMocking(vi.fn);
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      private readonly notify: () => void;
+      private readonly targets = new Set<Element>();
+
+      constructor(callback: IntersectionObserverCallback) {
+        this.notify = () => {
+          callback(
+            [...this.targets].map(
+              (target) =>
+                ({ target, isIntersecting: true }) as IntersectionObserverEntry,
+            ),
+            this as unknown as IntersectionObserver,
+          );
+        };
+        observerCallbacks.add(this.notify);
+      }
+
+      observe(target: Element) {
+        this.targets.add(target);
+      }
+
+      unobserve(target: Element) {
+        this.targets.delete(target);
+      }
+
+      disconnect() {
+        observerCallbacks.delete(this.notify);
+      }
+    },
+  );
 });
 
 const post: BlogPost = {
@@ -91,7 +130,8 @@ const post: BlogPost = {
 
 afterEach(() => {
   cleanup();
-  resetIntersectionMocking();
+  vi.unstubAllGlobals();
+  observerCallbacks.clear();
   vi.clearAllMocks();
 });
 
@@ -137,18 +177,12 @@ it("shows an empty state without a period selector", async () => {
   expect(notFound).not.toHaveBeenCalled();
 });
 
-it.each([undefined, "0", "-2", "2.5", "abc", ["2", "3"], "9007199254740991"])(
-  "normalizes invalid page input %j",
-  (value) => {
-    expect(parseNewsPage(value)).toBe(1);
-  },
-);
-
 it("generates canonical news and article metadata", async () => {
   getPost.mockResolvedValue(post);
   expect(listMetadata()).toMatchObject({
     title: "Co nowego",
     alternates: { canonical: newsUrl() },
+    openGraph: { images: [{ url: "/opengraph-image.png" }] },
   });
   expect(
     await postMetadata({ params: Promise.resolve({ slug: post.slug }) }),
@@ -189,6 +223,26 @@ it("renders the full article with LaTeX, intact code, GFM tables, and structured
   });
 });
 
+it("keeps the post title as the only top-level heading", async () => {
+  getPost.mockResolvedValue({ ...post, content: "# Nagłówek w treści" });
+  render(await NewsPostPage({ params: Promise.resolve({ slug: post.slug }) }));
+
+  expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  expect(
+    screen.getByRole("heading", { level: 2, name: "Nagłówek w treści" }),
+  ).toBeVisible();
+});
+
+it("lists every post in the sitemap", async () => {
+  getSlugs.mockResolvedValue(["nowosci", "wersja 2"]);
+  const entries = await sitemap();
+  const urls = entries.map(({ url }) => url);
+
+  expect(urls).toContain(newsUrl());
+  expect(urls).toContain(newsPostUrl("nowosci"));
+  expect(urls).toContain(newsPostUrl("wersja 2"));
+});
+
 it("handles deleted authors and keeps script delimiters escaped in structured data", async () => {
   getPost.mockResolvedValue({ ...post, author_name: null });
   render(await NewsPostPage({ params: Promise.resolve({ slug: post.slug }) }));
@@ -227,7 +281,7 @@ it("automatically appends posts and stops at the end", async () => {
   );
 
   expect(fetchPosts).not.toHaveBeenCalled();
-  mockAllIsIntersecting(true);
+  scrollToEnd();
 
   expect(
     await screen.findByRole("link", { name: "Ostatni wpis" }),
@@ -256,7 +310,7 @@ it("preserves existing posts after a failed load and lets the reader retry", asy
       }}
     />,
   );
-  mockAllIsIntersecting(true);
+  scrollToEnd();
 
   const retry = await screen.findByRole("button", { name: "Spróbuj ponownie" });
   expect(screen.getAllByRole("article")).toHaveLength(10);
@@ -280,11 +334,11 @@ it("stops on an empty response even if the count is stale", async () => {
       }}
     />,
   );
-  mockAllIsIntersecting(true);
+  scrollToEnd();
 
-  await waitFor(() =>
-    expect(screen.queryByRole("status")).not.toBeInTheDocument(),
-  );
+  await waitFor(() => {
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
   expect(screen.getAllByRole("article")).toHaveLength(10);
   expect(getClientPosts).toHaveBeenCalledTimes(1);
 });

@@ -5,9 +5,9 @@ The anonymous `/` route renders `LandingPage`; signed-in visitors can open
 
 ## Structure
 
-- `landing-page.tsx` composes the sections in `sections/`. The story, FAQ
-  and partner copy are in `landing-content.ts`, section ids and TOC labels in
-  `landing-sections.ts`, the partner numbers and offers in `../data/perks.ts`.
+- `landing-page.tsx` composes the sections in `sections/`. The story and FAQ
+  copy are in `landing-content.ts`, section ids and TOC labels in
+  `landing-sections.ts`.
 - Styling is Tailwind utilities, including on DOM created from script
   (`scene/scene-classes.ts`, the TOC peek stages). `landing.css` holds only
   what utilities cannot express: the registered progress property, keyframes,

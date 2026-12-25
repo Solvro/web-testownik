@@ -73,19 +73,6 @@ export function NavLinks({ variant = "desktop", onNavigate }: NavLinksProps) {
         >
           Oceny
         </Link>
-
-        <Link
-          href="/news"
-          onClick={onNavigate}
-          className={
-            pathname === "/news" || pathname.startsWith("/news/")
-              ? "text-foreground text-left font-medium"
-              : "text-muted-foreground hover:text-foreground text-left transition-colors"
-          }
-        >
-          Co nowego
-        </Link>
-
         <Button
           variant="ghost"
           onClick={() => {
@@ -157,18 +144,6 @@ export function NavLinks({ variant = "desktop", onNavigate }: NavLinksProps) {
               className={navigationMenuTriggerStyle()}
             >
               Oceny
-            </NavigationMenuLink>
-          </NavigationMenuItem>
-          <NavigationMenuItem>
-            <NavigationMenuLink
-              data-active={
-                pathname === "/news" || pathname.startsWith("/news/")
-              }
-              // eslint-disable-next-line jsx-a11y/anchor-has-content
-              render={<Link href="/news" />}
-              className={navigationMenuTriggerStyle()}
-            >
-              Co nowego
             </NavigationMenuLink>
           </NavigationMenuItem>
           <NavigationMenuItem>

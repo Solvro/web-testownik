@@ -18,6 +18,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useUpdateProfilePhoto } from "@/hooks/use-user-profile";
+import { ApiError } from "@/lib/api-error";
 import { PermissionAction, hasPermission } from "@/lib/auth/permissions";
 import {
   fetchProfileAvatar,
@@ -135,9 +136,11 @@ export function ProfilePhotoDialog({
           ? await fetchProfileAvatar(selection)
           : selection;
       await mutation.mutateAsync(photo);
-    } catch {
+    } catch (error_) {
       setError(
-        "Nie udało się zapisać zdjęcia. Sprawdź połączenie lub wybierz inne zdjęcie i spróbuj ponownie.",
+        error_ instanceof ApiError && error_.status < 500
+          ? error_.message
+          : "Nie udało się zapisać zdjęcia. Sprawdź połączenie lub wybierz inne zdjęcie i spróbuj ponownie.",
       );
       setSaving(false);
       return;

@@ -2,11 +2,9 @@
 
 /* eslint-disable react-you-might-not-need-an-effect/no-event-handler -- Loading follows IntersectionObserver visibility, including when the sentinel stays visible after a fetch. */
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { motion, useReducedMotion } from "framer-motion";
-import Image from "next/image";
+import { motion, useInView, useReducedMotion } from "framer-motion";
 import Link from "next/link";
-import { useEffect } from "react";
-import { useInView } from "react-intersection-observer";
+import { useEffect, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -41,10 +39,8 @@ export function NewsFeed({ initialPosts }: { initialPosts: BlogPostPage }) {
     refetchOnWindowFocus: false,
     retry: false,
   });
-  const { ref, inView } = useInView({
-    rootMargin: "400px",
-    fallbackInView: false,
-  });
+  const loadMoreRef = useRef<HTMLDivElement>(null);
+  const inView = useInView(loadMoreRef, { margin: "400px" });
 
   useEffect(() => {
     if (inView && hasNextPage && !isFetching && !isFetchNextPageError) {
@@ -74,15 +70,6 @@ export function NewsFeed({ initialPosts }: { initialPosts: BlogPostPage }) {
                   whileFocus="active"
                   className="group/news-post focus-visible:ring-primary flex h-full flex-1 flex-col overflow-hidden rounded-2xl focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
                 >
-                  <div className="relative aspect-[1.9/1] w-full shrink-0 overflow-hidden">
-                    <Image
-                      src="/news/default-cover.svg"
-                      alt=""
-                      fill
-                      sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 33vw"
-                      className="object-cover transition-transform duration-500 ease-out group-hover/news-post:scale-110 group-focus-visible/news-post:scale-110 motion-reduce:transition-none"
-                    />
-                  </div>
                   <div className="flex flex-1 flex-col items-start gap-3 p-5 sm:p-6">
                     <div className="text-muted-foreground flex w-full flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-xs">
                       <time dateTime={post.published_at}>
@@ -146,7 +133,10 @@ export function NewsFeed({ initialPosts }: { initialPosts: BlogPostPage }) {
         ))}
       </ul>
       {hasNextPage ? (
-        <div ref={ref} className="mt-8 flex flex-col items-center gap-3 py-4">
+        <div
+          ref={loadMoreRef}
+          className="mt-8 flex flex-col items-center gap-3 py-4"
+        >
           <p role="status" className="text-muted-foreground text-sm">
             {isFetchingNextPage
               ? "Wczytywanie kolejnych wpisów…"

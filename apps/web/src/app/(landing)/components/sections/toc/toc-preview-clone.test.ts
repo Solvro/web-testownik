@@ -1,22 +1,12 @@
 import { expect, it } from "vitest";
 
-import { finishPerkCounters, finishTimelineReveal } from "./toc-preview-clone";
+import { finishTimelineReveal } from "./toc-preview-clone";
 
 function html(markup: string): HTMLElement {
   const root = document.createElement("section");
   root.innerHTML = markup;
   return root;
 }
-
-it("shows the final perks counts", () => {
-  const clone = html(
-    '<span data-perk-count="500 000">0</span><span data-perk-count="12">3</span>',
-  );
-  finishPerkCounters(clone);
-  expect([...clone.querySelectorAll("span")].map((s) => s.textContent)).toEqual(
-    ["500 000", "12"],
-  );
-});
 
 it("shows unrevealed story events finished", () => {
   const clone = html(`

@@ -23,6 +23,8 @@ export function generateMetadata(): Metadata {
       url: newsUrl(),
       type: "website",
       locale: "pl_PL",
+      // Setting `openGraph` replaces the image inherited from the root layout.
+      images: [{ url: "/opengraph-image.png", width: 1200, height: 631 }],
     },
     twitter: {
       card: "summary_large_image",
