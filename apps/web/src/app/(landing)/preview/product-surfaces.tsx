@@ -604,7 +604,7 @@ export function PhoneQuizSurface({
         <div
           data-preview-scroll=""
           // The bottom inset keeps the card's corners clear of the screen's.
-          className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-auto px-[0.55rem] pt-1 pb-4 [-webkit-overflow-scrolling:touch] [scrollbar-width:none]"
+          className="min-h-0 flex-1 touch-pan-y [scrollbar-width:none] overflow-y-auto overscroll-auto px-[0.55rem] pt-1 pb-4 [-webkit-overflow-scrolling:touch]"
         >
           {screen.view === "stats" ? (
             <div className="px-1 text-[0.8em]">
