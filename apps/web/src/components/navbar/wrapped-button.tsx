@@ -4,7 +4,7 @@ import { SparklesIcon } from "lucide-react";
 import { useContext } from "react";
 
 import { AppContext } from "@/app-context";
-import { isWrappedPromoActive } from "@/app/wrapped/wrapped.config";
+import { isWrappedPromoActive } from "@/app/wrapped/editions";
 import { ButtonLink } from "@/components/ui/button";
 import { PermissionAction } from "@/lib/auth/permissions";
 

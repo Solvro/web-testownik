@@ -1,18 +1,11 @@
-import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 
-import { WrappedExperience } from "../components/wrapped-experience";
+import { SUMMER_2026, withSearchParameters } from "../editions";
 
-export const metadata: Metadata = {
-  title: "Wrapped - cały Testownik",
-  description: "Podsumowanie semestru całego Testownika w liczbach.",
-  openGraph: {
-    title: "Testownik Wrapped - cały Testownik",
-    description: "Podsumowanie semestru całego Testownika w liczbach.",
-    type: "website",
-    locale: "pl_PL",
-  },
-};
-
-export default function GlobalWrappedPage() {
-  return <WrappedExperience mode="global" />;
+export default async function GlobalWrappedPage({
+  searchParams,
+}: PageProps<"/wrapped/global">) {
+  redirect(
+    withSearchParameters(`${SUMMER_2026.path}/global`, await searchParams),
+  );
 }

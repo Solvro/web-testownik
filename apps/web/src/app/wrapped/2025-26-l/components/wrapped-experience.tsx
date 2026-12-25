@@ -15,6 +15,7 @@ import { ApiError } from "@/lib/api-error";
 import { PermissionAction } from "@/lib/auth/permissions";
 import { getWrappedService } from "@/services";
 
+import { SUMMER_2026 } from "../../editions";
 import { wrappedFontVariables } from "../fonts";
 import type { WrappedSettings } from "../wrapped.config";
 import {
@@ -74,7 +75,7 @@ function WrappedLogin({
   isGuest: boolean;
   isGlobal: boolean;
 }) {
-  const redirectPath = `/wrapped${isGlobal ? "/global" : ""}`;
+  const redirectPath = `${SUMMER_2026.path}${isGlobal ? "/global" : ""}`;
   const title = isGuest
     ? "Wrapped nie jest dostępne dla gości"
     : "Zaloguj się\n do Wrapped";
@@ -188,11 +189,11 @@ export function WrappedExperience({ mode }: { mode: "user" | "global" }) {
   };
 
   const { data, isPending, error, refetch } = useQuery({
-    queryKey: ["wrapped", mode],
+    queryKey: ["wrapped", SUMMER_2026.term, mode, user?.user_id],
     queryFn: async () =>
       mode === "global"
-        ? getWrappedService().getGlobalWrapped()
-        : getWrappedService().getWrapped(),
+        ? getWrappedService().getGlobalWrapped(SUMMER_2026.term)
+        : getWrappedService().getWrapped(SUMMER_2026.term),
     enabled: canViewWrapped,
     staleTime: 5 * 60 * 1000,
   });
