@@ -516,7 +516,7 @@ const PAW_FRAGMENT = /* glsl */ `
 precision highp float;
 in vec2 vP; flat in float vOwn; uniform float uPixel; layout(location=0) out vec4 o;
 void main(){
-  float d=length(vP), w=clamp(uPixel/.05,.12,1.2), a=1.-smoothstep(1.-w*.5,1.+w*.5,d), h=-.030*(1.-.4*d*d)*a+.006*exp(-pow((d-1.35)/.3,2.));
+  float fade=1.-smoothstep(.10,.16,uPixel), d=length(vP), w=clamp(uPixel/.05,.12,1.2), a=(1.-smoothstep(1.-w*.5,1.+w*.5,d))*fade, h=(-.030*(1.-.4*d*d)*a+.006*exp(-pow((d-1.35)/.3,2.))*fade);
   o=vec4(h,a*.9,a*.35,a*.6);
 }`;
 
@@ -531,18 +531,54 @@ export function createPaws(gl: WebGL2RenderingContext, paws: Float32Array) {
   gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
   gl.vertexAttribDivisor(0, 1);
   gl.bindVertexArray(null);
-  return (ground: readonly number[], over: number, pixel: number) => {
+  let box: [number, number, number, number] = [1e9, 1e9, -1e9, -1e9];
+  for (let index = 0; index < paws.length; index += 4) {
+    box = [
+      Math.min(box[0], paws[index] - 0.5),
+      Math.min(box[1], paws[index + 1] - 0.5),
+      Math.max(box[2], paws[index] + 0.5),
+      Math.max(box[3], paws[index + 1] + 0.5),
+    ];
+  }
+  return (ground: readonly number[], over: number, pixel: number): boolean => {
     // From very high up nobody sees them.
-    if (pixel < 0.16) {
-      gl.useProgram(program);
-      gl.uniformMatrix3fv(at.uGround, false, ground);
-      gl.uniform1f(at.uOver, over);
-      gl.uniform1f(at.uPixel, pixel);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      gl.bindVertexArray(array);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, paws.length / 4);
-      gl.disable(gl.BLEND);
+    if (pixel >= 0.16) {
+      return false;
     }
+    let [left, right, under, above, behind] = [0, 0, 0, 0, 0];
+    for (const [x, y] of [
+      [box[0], box[1]],
+      [box[2], box[1]],
+      [box[0], box[3]],
+      [box[2], box[3]],
+    ]) {
+      const w = ground[2] * x + ground[5] * y + ground[8];
+      const cx = ground[0] * x + ground[3] * y + ground[6];
+      const cy = ground[1] * x + ground[4] * y + ground[7];
+      left += cx < -w * over ? 1 : 0;
+      right += cx > w * over ? 1 : 0;
+      under += cy < -w * over ? 1 : 0;
+      above += cy > w * over ? 1 : 0;
+      behind += w <= 0 ? 1 : 0;
+    }
+    if (
+      left === 4 ||
+      right === 4 ||
+      under === 4 ||
+      above === 4 ||
+      behind === 4
+    ) {
+      return false;
+    }
+    gl.useProgram(program);
+    gl.uniformMatrix3fv(at.uGround, false, ground);
+    gl.uniform1f(at.uOver, over);
+    gl.uniform1f(at.uPixel, pixel);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.bindVertexArray(array);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, paws.length / 4);
+    gl.disable(gl.BLEND);
+    return true;
   };
 }

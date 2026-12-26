@@ -5,15 +5,16 @@ import type { Figures } from "./figures";
 import { figuresOf } from "./figures";
 import type { Acting } from "./golem";
 import { planGolem } from "./golem";
-import { brightens } from "./lapse";
 import type { Light } from "./light";
 import { lightAt, veiled } from "./light";
+import type { Vec3 } from "./math";
 import { clamp, ease, mix, smooth } from "./math";
 import { RISES, planned } from "./plan";
 import type { Part, Pose } from "./pose";
 import {
   cameraOf,
   flight,
+  following,
   framing,
   lifted,
   portrait,
@@ -33,8 +34,13 @@ const DAWDLE = 0.35;
 const NIGHTFALL = 17.4;
 /** When nobody knows an hour, or it is one of the day. */
 const LATE = 22;
-/** Seconds in which a step sinks in, heel first. */
+/** Seconds in which a step sinks in, heel first; and in the time-lapse. */
 const PRESS = 0.32;
+const HASTY = 0.12;
+/** The sun after the storm: more red and less blue. */
+const WARM: Vec3 = [1.13, 1, 0.74];
+/** Seconds between two places of the camera along the number. */
+const GLIDES = 1.3;
 /** Metres to the top of a head. */
 const HIGH = 1.75;
 /** Metres of the number that one sees beside the one who writes, and degrees that the camera looks less steeply there. */
@@ -76,7 +82,7 @@ export function createShot(
   const {
     ring,
     line,
-    tip,
+    track,
     field,
     text,
     all,
@@ -105,17 +111,7 @@ export function createShot(
   const people = figuresOf(walk);
 
   /** Prints made after so many seconds. */
-  const count = (time: number): number =>
-    clamp(
-      lapse === null || time <= lapse.from
-        ? stepsAt(time)
-        : Math.max(
-            lapse.madeAt(time),
-            time < lapse.to ? Math.min(stepsAt(time), beats.days[0].last) : 0,
-          ),
-      0,
-      prints,
-    );
+  const count = (time: number): number => clamp(stepsAt(time), 0, prints);
 
   // The camera: where it is at some moments, and a smooth way between them.
   const times: number[] = [];
@@ -267,8 +263,8 @@ export function createShot(
       const most = Math.max(
         ...places.map(([x, y]) => seenAt(pose, aspect, [x, y])[0]),
       );
-      if (most > 0.96) {
-        pose = { ...pose, far: pose.far * (1 + (most - 0.96) / 2) };
+      if (most > 0.92) {
+        pose = { ...pose, far: pose.far * (1 + (most - 0.92) / 2) };
       }
     }
     return pose;
@@ -329,71 +325,79 @@ export function createShot(
   };
   const whole = sectionOf("whole");
   const wholePose = beyondWords(wholePlaces, steep);
-  if (lapse !== null) {
-    // Beside the one who writes, along the number; then up, until one sees the winter go by.
-    const { days } = beats;
-    const until = lapse.record?.[0] ?? lapse.to;
-    const stays = lapse.from + (until - lapse.from) * 0.64;
-    let furthest = 0;
-    for (const [index, day] of days.entries()) {
-      const middle = lapse.middleOf(index);
-      if (text === null || middle > stays || day.record) {
-        break;
-      }
-      let sum = 0;
-      for (let print = day.first; print < day.last; print++) {
-        sum += tip[print * 4];
-      }
-      furthest = Math.max(
-        furthest,
-        (sum / Math.max(1, day.last - day.first) - text.left) /
-          (text.right - text.left),
-      );
-      if (index > 0) {
-        hold(middle, besideAt(furthest));
-      }
-    }
-    if (until - stays > 1.5 || lapse.record === null) {
-      // As much of it as is there by then.
-      const made =
-        tip[
-          ((beats.days.find(({ record }) => record)?.first ?? prints) - 1) * 4
-        ];
-      hold(
-        until - (lapse.record === null ? 0.6 : 0.9),
-        lapse.record === null || text === null
-          ? nearer(wholePose, 0.92)
-          : numberFrom(
-              0,
-              clamp(
-                (made - text.left) / (text.right - text.left) + 0.06,
-                0.4,
-                1,
-              ),
-              8,
-            ),
-      );
-    }
-    const { week } = walk;
-    if (lapse.record !== null && week !== null && text !== null) {
-      // Again beside the one who writes: this week is a scene of its own.
+  if (lapse !== null && track !== null && text !== null) {
+    // Along the number with the one who writes, as evenly as it grows. All of its height is in the picture: that is how far they run.
+    const placeAt = (time: number) => track.at(lapse.runAt(time).metres);
+    /** How far they have come, 0 to 1: the middle of where they are in these seconds. */
+    const around = (from: number, to: number) => {
       const xs = Array.from(
-        { length: week.to - week.from },
-        (_, index) => tip[(week.from + index) * 4],
-      ).toSorted((a, b) => a - b);
-      const between = (values: number[]) =>
-        (values[Math.floor(values.length * 0.04)] +
-          (values.at(-Math.ceil(values.length * 0.04)) ?? 0)) /
-        2;
-      const closer = besideAt(
-        (between(xs) - text.left) / (text.right - text.left),
+        { length: 41 },
+        (_, k) => placeAt(mix(from, to, k / 40))[0],
       );
-      hold(lapse.record[0] + 1.1, closer);
-      hold(lapse.record[2] - 0.2, nearer(closer, 0.93));
+      return (
+        (xs.reduce((sum, x) => sum + x, 0) / xs.length - text.left) /
+        (text.right - text.left)
+      );
+    };
+    let furthest = 0;
+    const along = (from: number, to: number) => {
+      const steps = Math.max(1, Math.round((to - from) / GLIDES));
+      for (let step = 0; step <= steps; step++) {
+        const time = mix(from, to, step / steps);
+        furthest = Math.max(
+          furthest,
+          around(
+            Math.max(lapse.from, time - GLIDES),
+            Math.min(lapse.written, time + GLIDES),
+          ),
+        );
+        hold(time, besideAt(furthest));
+      }
+    };
+    const { record } = lapse;
+    if (record === null) {
+      along(
+        lapse.from + 1.5,
+        lapse.written - (lapse.written < lapse.to ? 0.8 : 1.6),
+      );
+    } else {
+      if (record[0] - lapse.from > 3) {
+        along(lapse.from + 1.5, record[0] - 0.6);
+      }
+      // This week is a scene of its own: nearer, and all of it in one picture.
+      const until =
+        lapse.written - record[2] > 1.2 ? record[1] : lapse.written + 0.5;
+      const places = Array.from({ length: 60 }, (_, k): Place[] => {
+        const [x, y] = placeAt(mix(record[0] + 0.4, until, k / 59));
+        return [
+          [x, y, 0],
+          [x, y, HIGH],
+        ];
+      }).flat();
+      const week = besideAt(around(record[0], record[1]));
+      const closer = framing(
+        places,
+        aspect,
+        tall
+          ? { left: -0.66, right: 0.66, low: 0.12, high: 0.7 }
+          : { left: -0.25, right: 0.75, low: 0.12, high: 0.8 },
+        steep + NEARER,
+        Math.min(week.far, tall ? 14 : 16),
+      );
+      const there = closer.far < week.far * 0.95 ? closer : week;
+      hold(record[0] + 0.7, there);
+      hold(record[1] + 0.1, nearer(there, 0.95));
+      if (lapse.written - record[2] > 1.2) {
+        along(record[2] + 0.4, lapse.written - 0.7);
+      }
     }
   }
   hold(
-    Math.max((whole?.said ?? 0) + 0.2, lapse === null ? looked + 1.4 : 0),
+    lapse === null
+      ? Math.max((whole?.said ?? 0) + 0.2, looked + 1.4)
+      : text === null
+        ? lapse.from + 3
+        : Math.max(lapse.written + 1.6, lapse.to - 0.9),
     wholePose,
   );
   const answered = sectionOf("answers");
@@ -402,7 +406,8 @@ export function createShot(
     hold(storm[0] - 1.1, nearer(wholePose, 1.015));
     hold(storm[0] + 0.5, numberFrom(0, 0.56, STOOPS));
     hold(storm[1] - 0.35, numberFrom(0.44, 1, STOOPS));
-    hold(answered.calm + 0.4, wholePose);
+    hold(storm[1] + 0.45, nearer(numberFrom(0.44, 1, STOOPS), 0.97));
+    hold(answered.calm + 0.7, wholePose);
   }
   const calmTo =
     (sectionOf("answers") ?? sectionOf("quiz") ?? whole)?.to ?? looked;
@@ -584,13 +589,15 @@ export function createShot(
     }
   };
   if (lapse !== null) {
-    key(lapse.to, 13.2);
+    key(lapse.to, 12.9);
   }
-  key(whole?.to ?? 0, 13.9);
-  key(sectionOf("quiz")?.to ?? 0, 14.5);
-  key(sectionOf("answers")?.to ?? 0, 14.95);
+  key(whole?.to ?? 0, 13.2);
+  key(sectionOf("quiz")?.to ?? 0, 13.6);
+  key(sectionOf("answers")?.to ?? 0, 13.9);
   if (hours !== undefined) {
-    key(hours.said - 0.2, LOW_SUN - 0.05);
+    // The sun goes down while one looks: the shadows grow out of the posts, and only then one sees which one is the longest.
+    key(hours.from + 1.1, 14);
+    key(hours.calm, LOW_SUN - 0.02);
     key(hours.to - 0.2, LOW_SUN + 0.07);
   }
   if (others !== undefined) {
@@ -626,9 +633,24 @@ export function createShot(
     raised(time) *
     smooth(spans[0], spans[0] + 1.6, time) *
     (1 - smooth(spans[1] - 1.6, spans[1], time));
+  // In the time-lapse the camera goes along beside them where the planned way would lose them.
+  const aside =
+    lapse === null || track === null
+      ? () => 0
+      : following(
+          wanted,
+          aspect,
+          [lapse.starts - 1.5, lapse.to + 1.5],
+          (time) => {
+            const [x, y] = track.at(
+              lapse.runAt(clamp(time, lapse.starts, lapse.to)).metres,
+            );
+            return [x, y];
+          },
+        );
   const poseAt = (time: number): Pose => {
     const pose = wanted(time);
-    return { ...pose, y: pose.y - lift(time) };
+    return { ...pose, x: pose.x + aside(time), y: pose.y - lift(time) };
   };
 
   /** How much of the storm is over: it goes across the number from the left. */
@@ -680,7 +702,7 @@ export function createShot(
             (sectionOf("quiz")?.to ?? 0) - 0.1,
             (sectionOf("quiz")?.to ?? 0) + 1.3,
           ] as const)
-      : ([storm[1] + 0.2, storm[1] + 2.4] as const);
+      : ([storm[1] - 0.7, storm[1] + 0.8] as const);
   /** The edge of the cloud: snow on its left is in the sun. Metres. */
   const edgeAt = (time: number): number => {
     const comes =
@@ -700,6 +722,9 @@ export function createShot(
     (clears === null ? 0 : 1 - smooth(...clears, time)) *
     (cloud === null ? smooth(...(covers ?? [0, 1]), time) : 1);
 
+  /** Weeks since the term began: those of the print that is made. */
+  const weekAt = (time: number) =>
+    walk.kind[clamp(Math.floor(count(time)), 0, prints - 1) * 4 + 2];
   const start = semester.grid?.start.getTime() ?? 0;
   const monthOf = (time: number): number | null => {
     if (lapse === null || semester.grid === null) {
@@ -707,7 +732,7 @@ export function createShot(
     }
     const day = Math.min(
       semester.grid.days - 1,
-      Math.floor(lapse.weekAt(Math.min(time, lapse.to - 1e-3)) * WEEK),
+      Math.floor(weekAt(time) * WEEK),
     );
     return new Date(start + day * DAY_MS).getUTCMonth();
   };
@@ -749,11 +774,15 @@ export function createShot(
       term?.said ?? lapse.record?.[2] ?? lapse.from,
       (whole?.said ?? lapse.to) - 0.35,
     ];
+    // After the record week they come back only when there is time to read them.
+    const back =
+      lapse.record !== null && to - lapse.record[2] > 2.4
+        ? 1 - smooth(lapse.record[2] + 0.55, lapse.record[2] + 0.9, time)
+        : 1;
     const away =
       lapse.record === null
         ? 0
-        : smooth(lapse.record[0] - 0.1, lapse.record[0] + 0.25, time) *
-          (1 - smooth(lapse.record[2] + 0.55, lapse.record[2] + 0.9, time));
+        : smooth(lapse.record[0] - 0.1, lapse.record[0] + 0.25, time) * back;
     return (
       smooth(from, from + 0.4, time) *
       (1 - smooth(to - 0.35, to, time)) *
@@ -775,26 +804,15 @@ export function createShot(
   const figuresAt = (time: number): Figures => {
     people.clear();
     if (time > 0 && time < inside + 0.6) {
-      if (lapse !== null && time > lapse.from && time < lapse.to) {
-        const { day, index, part: share } = lapse.turnAt(time);
-        const seen = lapse.seenAt(time);
-        if (index === 0) {
-          people.add(stepsAt(time), speedAt(time), undefined, seen);
-        } else if (seen > 0) {
-          people.appear(day.last - 1, share, day.record ? 3.2 : 0.7, seen);
-        }
+      if (lapse !== null && time > lapse.starts && time < lapse.to) {
+        people.rush(time, lapse.runAt, stepsAt);
       } else {
-        const greets = {
+        people.add(stepsAt(time), speedAt(time), {
           look:
             smooth(look[0] - 0.7, look[0] + 0.1, time) *
             (1 - smooth(look[1] - 0.1, look[1] + 0.6, time)),
           wave: clamp((time - look[0] + 0.25) / (look[1] - look[0] + 0.75)),
-        };
-        const comes =
-          lapse === null || time < lapse.to
-            ? 1
-            : smooth(0.02, 0.25, time - lapse.to);
-        people.add(stepsAt(time), speedAt(time), greets, comes);
+        });
       }
     }
     if (others !== undefined && walk.others !== null) {
@@ -859,12 +877,23 @@ export function createShot(
   /** Clear until the time-lapse, and again after it. */
   const lightNow = (time: number, waits: number): Light => {
     const plain = lightAt(hourAt(time) + waits);
-    let light = plain;
-    if (lapse !== null && time > lapse.from) {
-      light =
-        time < lapse.to
-          ? lapse.lightAt(time, hourAt(lapse.from), lightAt(hourAt(lapse.to)))
-          : brightens(plain, time - lapse.to);
+    let light =
+      lapse !== null && time > lapse.from && time < lapse.to
+        ? lapse.lightAt(time, hourAt(lapse.from), plain)
+        : plain;
+    // After the storm the sun is warm: it catches the prints that are left.
+    const warm =
+      answered === undefined || storm === null
+        ? 0
+        : smooth(storm[1] - 0.7, storm[1] + 0.5, time) *
+          (1 - smooth(answered.to - 0.2, answered.to + 1.4, time));
+    if (warm > 0) {
+      light = {
+        ...light,
+        source: light.source.map(
+          (value, k) => value * mix(1, WARM[k], warm),
+        ) as Vec3,
+      };
     }
     // Under the cloud the driven snow is brighter than the field.
     const gale = galeAt(time);
@@ -896,8 +925,15 @@ export function createShot(
     if (lapse === null || time < lapse.from || time > lapse.to) {
       return 0;
     }
-    const share = (lapse.weekAt(time) / walk.weeks) * 2 * Math.PI;
-    return smooth(0.35, 0.95, Math.sin(share * 1.5 - 0.9)) * 0.75;
+    return (
+      smooth(
+        0.35,
+        0.95,
+        Math.sin(
+          ((time - lapse.from) / (lapse.to - lapse.from)) * 3 * Math.PI - 0.9,
+        ),
+      ) * 0.75
+    );
   };
 
   const scene: Timeline["scene"] = (time, idle = 0, over = 0) => {
@@ -914,17 +950,13 @@ export function createShot(
       night: darkness,
     } = lightNow(time, waits);
     const passes = lapse !== null && time > lapse.from && time < lapse.to;
-    const turn = passes ? lapse.turnAt(time) : null;
+    const presses = passes ? mix(PRESS, HASTY, lapse.runAt(time).hasty) : PRESS;
     return {
       time: time + idle + over,
       camera: cameraOf(poseAt(time)),
       now,
-      // By the steps of that time, not by the speed: when the walk gets faster,
-      // no print may rise again. In the time-lapse all of one turn come together.
-      press:
-        turn === null || turn.index === 0
-          ? clamp(now - count(time - PRESS), 0.75, 60)
-          : Math.max(2, (turn.day.last - turn.day.first) * 0.5),
+      // By the steps of that time, not by the speed: when the walk gets faster, no print may rise again.
+      press: clamp(now - count(time - presses), 0.75, prints),
       others: joined(time),
       week: mix(walk.kind[index * 4 + 2], walk.weeks, now >= prints ? 1 : 0),
       marked: markedAt(time),
@@ -964,6 +996,12 @@ export function createShot(
     sections,
     duration,
     scene,
+    climbs:
+      lapse === null
+        ? looked + 0.4
+        : text === null
+          ? lapse.from + 1.6
+          : lapse.written + 0.6,
     after: evening.start + evening.lasts,
     counts,
     monthly,

@@ -2,93 +2,34 @@ import type { Light } from "./light";
 import { between, lightAt, veiled } from "./light";
 import type { Vec3 } from "./math";
 import { clamp, mix, smooth } from "./math";
-import { whenIs } from "./pace";
+import type { Piece } from "./pace";
+import { pace, whenIs } from "./pace";
 import { through } from "./pose";
+import type { Track } from "./track";
+import type { Walk } from "./walk";
 
-/**
- * One turn of the sun in the time-lapse. It stands for a few days of the term:
- * all prints of these days come while it is light, wherever they are.
- */
-export interface Day {
-  /** Prints that were there before, and those that are there when it ends. */
-  first: number;
-  last: number;
-  /** Weeks since the term began. */
-  from: number;
-  to: number;
-  /** A part of the week with most answers: the sun is slower then. */
-  record: boolean;
-}
-
-/** Weeks that go by with one turn of the sun, and prints when no week is known. */
-const TURN = 2.45;
-const FEW = 7;
-/** Seconds of a turn: in passing, beside the record week, and in it. */
+/** Metres of a step at a walk, and at most; and at most so many steps a second. */
+const STRIDE = 0.66;
+const LONGEST = 1;
+const MOST = 9.5;
+/** Up to so many metres a second every step is made in its print. */
+const WALKS = 3;
+/** Seconds for as much way as the digits are high, and for all of it, at least and at most. */
+const EACH = 0.8;
+const LASTS = [5.6, 9.2] as const;
+/** Seconds of the week with most answers; there they are at most so fast, as a share of the rest. */
+const RECORD = [3, 3.8] as const;
+const CALMER = 0.5;
+/** Seconds that its number can still be read. */
+const READS = 0.75;
+/** Seconds of a turn of the sun, and of the last one. */
 const PASSES = 1.04;
-const SLOWS = 1.3;
-const RECORD = 3.5;
+const LAST = 2.1;
+/** How softly the speed changes, seconds. */
+const SOFT = 1.1;
 
-/** Cuts the prints from `start` on into turns of the sun. `week` is that of every print. */
-export function daysOf(
-  week: Float32Array,
-  start: number,
-  weeks: number,
-  record: number | null,
-  known: boolean,
-): Day[] {
-  const count = week.length;
-  if (count - start < 12) {
-    return [];
-  }
-  const begins = week[start];
-  const spans: [from: number, to: number, turns: number, record: boolean][] =
-    [];
-  const span = (from: number, to: number) => {
-    if (to - from > 0.15) {
-      const turns = known
-        ? Math.round((to - from) / TURN)
-        : clamp(Math.round((count - start) / FEW), 4, 9);
-      spans.push([from, to, Math.max(1, turns), false]);
-    }
-  };
-  if (record === null) {
-    span(begins, weeks);
-  } else {
-    span(begins, record);
-    spans.push([Math.max(begins, record), record + 1, 1, true]);
-    span(record + 1, weeks);
-  }
-  const days: Day[] = [];
-  let first = start;
-  for (const [from, to, turns, slow] of spans) {
-    for (let turn = 0; turn < turns; turn++) {
-      const ends = mix(from, to, (turn + 1) / turns);
-      let last = first;
-      while (last < count && week[last] < ends) {
-        last++;
-      }
-      days.push({
-        first,
-        last,
-        from: mix(from, to, turn / turns),
-        to: ends,
-        record: slow,
-      });
-      first = last;
-    }
-  }
-  const end = days.at(-1);
-  if (end !== undefined) {
-    end.last = count;
-  }
-  return days;
-}
-
-/** Shares of a turn: the light is there, the work begins and ends, the light goes. */
-const LIGHT = [0, 0.22, 0.54, 0.86] as const;
-const WORK = [0.05, 0.62] as const;
-/** Someone is there a little longer than that. */
-const THERE = [0.03, 0.15, 0.76, 0.9] as const;
+/** Shares of a turn: the light is there, it begins to go, it is gone. */
+const LIGHT = [0.2, 0.56, 0.88] as const;
 /** The hours of the sun in one turn. */
 const HOURS = [9.5, 14.7] as const;
 /** In the time-lapse the sun is golden in the morning and red before it sets, more than on a real day; and so is the sky. */
@@ -98,90 +39,272 @@ const VIOLET: Vec3 = [1, 0.95, 1];
 /** What is left of the sun between two turns, and how much brighter the sky is. */
 const GLOOM = [0.05, 1.95, 0.62] as const;
 
+/** The one who writes at one moment. */
+export interface Run {
+  /** Metres on their way, and metres a second. */
+  metres: number;
+  speed: number;
+  /** Steps, counted on from those before; metres of one. */
+  steps: number;
+  stride: number;
+  /** 0 as long as every step is in its print, 1 when they are too fast for that. */
+  hasty: number;
+}
+
+/**
+ * The term as a film of somebody who treads the number, much too fast: one take
+ * in which they walk the whole way, while one day after the other goes by.
+ */
 export interface Lapse {
+  /** From here on they are on this way, still at a walk. */
+  starts: number;
   from: number;
+  /** They are at the last print. */
   to: number;
-  /** Which turn of the sun it is, and how far. */
-  turnAt: (time: number) => { day: Day; index: number; part: number };
+  /** The number is there: what is left is the way back to the lane. */
+  written: number;
+  runAt: (time: number) => Run;
+  /** Prints that are made, with a part of the next one. */
   madeAt: (time: number) => number;
-  /** Weeks since the term began. */
-  weekAt: (time: number) => number;
-  /** 0 to 1: whether someone can be seen in this turn. */
-  seenAt: (time: number) => number;
-  /** From the hour when it begins to the light in which it ends. */
-  lightAt: (time: number, hour: number, after: Light) => Light;
-  /** When the record week begins, when all of it is made, and when it ends. */
+  /** From the hour when it begins to the light of the clock when it ends. */
+  lightAt: (time: number, hour: number, now: Light) => Light;
+  /** When the record week begins, when all of it is made, and until when its number stays. */
   record: [number, number, number] | null;
-  /** The middle of a turn: its work is half done. */
-  middleOf: (turn: number) => number;
-  /** The last moment before this one at which it is light and the work of a turn is done. */
+  /** The last moment before this one with the sun high over the field. */
   calmBefore: (time: number) => number;
 }
 
-export function lapseOf(days: readonly Day[], from: number): Lapse {
-  const times = [from];
-  for (const [index, { record }] of days.entries()) {
-    const beside =
-      days.at(index + 1)?.record === true ||
-      (index > 0 && days[index - 1].record);
-    times.push(times[index] + (record ? RECORD : beside ? SLOWS : PASSES));
+const SAMPLES = 120;
+
+/**
+ * From `starts` on, when they are at the first print of this way, at `out`
+ * steps a second; the time-lapse begins at `from`. It ends at `home` steps a second.
+ */
+export function lapseOf(
+  { week, text, count }: Walk,
+  track: Track,
+  starts: number,
+  from: number,
+  out: number,
+  home: number,
+): Lapse {
+  const { first, length, comes, single } = track;
+  // Where they begin the prints may be nearer to each other.
+  const near =
+    comes[Math.min(4, comes.length - 1)] / Math.min(4, comes.length - 1);
+  const [begins, ends] = [out * near, home * STRIDE];
+  // Metres at a walk: before it begins, and at its end.
+  const [slow, late] = [from + 0.3 - starts, 1];
+  const [before, after] = [slow * begins, late * ends];
+  const metresOf = (print: number) =>
+    comes[clamp(print - first, 0, comes.length - 1)];
+  const best =
+    week === null || week.to <= first
+      ? null
+      : ([metresOf(week.from), metresOf(week.to)] as const);
+  const tall = text === null ? 5 : text.top - text.bottom;
+  const others =
+    length -
+    before -
+    after -
+    (best === null ? 0 : best[1] - Math.max(before, best[0]));
+  const lasts = clamp((others / tall) * EACH, ...LASTS);
+  const speed = others / lasts;
+  const pieces: Piece[] = [[slow, begins]];
+  if (best === null) {
+    pieces.push([lasts, speed]);
+  } else {
+    const metres = best[1] - Math.max(before, best[0]);
+    const seconds = clamp(metres / (speed * CALMER), ...RECORD);
+    pieces.push(
+      [Math.max(0, best[0] - before) / speed, speed],
+      [seconds, metres / seconds],
+      [Math.max(0, length - after - Math.max(best[1], before)) / speed, speed],
+    );
   }
-  const to = times.at(-1) ?? from;
-  // The turns get slower and faster without a jump.
+  pieces.push([late, ends]);
+  const way = pace(
+    pieces.filter(([seconds]) => seconds > 0),
+    SOFT,
+  );
+  const most = starts + pieces.reduce((sum, [seconds]) => sum + seconds, 0) + 3;
+  const metresAt = (time: number) => way(time - starts);
+  const reach = (metres: number, since = starts) =>
+    whenIs(metresAt, metres, since, most);
+  const to = reach(length);
+  const written = track.written >= length ? to : reach(track.written);
+
+  /** Prints after so many metres. */
+  const madeBy = (metres: number): number => {
+    if (metres <= 0) {
+      return first + metres / near;
+    }
+    let low = 0;
+    let end = comes.length;
+    while (low < end) {
+      const half = (low + end) >> 1;
+      if (comes[half] <= metres) {
+        low = half + 1;
+      } else {
+        end = half;
+      }
+    }
+    const [a, b] = [comes[low - 1] ?? 0, comes[low] ?? length];
+    return Math.min(
+      count,
+      first + low - 1 + clamp((metres - a) / Math.max(1e-6, b - a)),
+    );
+  };
+
+  // Their steps: in the prints while they walk, then as fast as legs go, and in the prints again.
+  const samples = Math.ceil((to - starts) * SAMPLES) + 1;
+  const timeOf = (sample: number) => starts + sample / SAMPLES;
+  const speeds = Float32Array.from({ length: samples }, (_, sample) => {
+    const [a, b] = [-1, 1].map((k) =>
+      track.at(metresAt(timeOf(sample) + k / SAMPLES)),
+    );
+    return (Math.hypot(b[0] - a[0], b[1] - a[1]) * SAMPLES) / 2;
+  });
+  const planned = (time: number) =>
+    (metresAt(time + 0.01) - metresAt(time - 0.01)) / 0.02;
+  let leaves = 0;
+  while (
+    leaves < samples - 1 &&
+    planned(timeOf(leaves)) < WALKS &&
+    metresAt(timeOf(leaves)) < single[0]
+  ) {
+    leaves++;
+  }
+  let returns = samples - 1;
+  while (
+    returns > leaves &&
+    planned(timeOf(returns)) < WALKS &&
+    metresAt(timeOf(returns)) > single[1]
+  ) {
+    returns--;
+  }
+  const steps = new Float64Array(samples);
+  const madeAt = (time: number) =>
+    time >= to ? count : madeBy(metresAt(time));
+  for (let sample = 0; sample <= leaves; sample++) {
+    steps[sample] = madeAt(timeOf(sample));
+  }
+  const cadence = (metres: number) => {
+    const plain = metres / STRIDE;
+    const [knee, room] = [WALKS / STRIDE, MOST - WALKS / STRIDE];
+    return plain <= knee
+      ? plain
+      : knee + room * (1 - Math.exp((knee - plain) / room));
+  };
+  for (let sample = leaves + 1; sample <= returns; sample++) {
+    steps[sample] = steps[sample - 1] + cadence(speeds[sample]) / SAMPLES;
+  }
+  // On the same foot again as the print that comes then.
+  const [made, wanted] = [
+    steps[returns] - steps[leaves],
+    madeAt(timeOf(returns)) - steps[leaves],
+  ];
+  const fits = wanted + 2 * Math.round((made - wanted) / 2);
+  for (let sample = leaves + 1; sample <= returns; sample++) {
+    steps[sample] =
+      steps[leaves] +
+      (steps[sample] - steps[leaves]) * (made > 0 ? fits / made : 1);
+  }
+  const ahead = steps[returns] - madeAt(timeOf(returns));
+  for (let sample = returns + 1; sample < samples; sample++) {
+    steps[sample] = madeAt(timeOf(sample)) + ahead;
+  }
+  const valueAt = (values: Float32Array | Float64Array, time: number) => {
+    const at = clamp((time - starts) * SAMPLES, 0, samples - 1);
+    const low = Math.min(samples - 2, Math.floor(at));
+    return mix(values[low], values[low + 1], at - low);
+  };
+  const [leavesAt, returnsAt] = [timeOf(leaves), timeOf(returns)];
+
+  // Turns of the sun: one for the record week, the last one as long as the way back.
+  const times = [from];
+  const passing = (end: number) => {
+    const since = times.at(-1) ?? from;
+    const turns = Math.max(1, Math.round((end - since) / PASSES));
+    for (let turn = 1; turn <= turns; turn++) {
+      times.push(mix(since, end, turn / turns));
+    }
+  };
+  let record: Lapse["record"] = null;
+  if (best !== null) {
+    const [since, done] = [
+      Math.max(from + 0.1, reach(best[0])),
+      reach(best[1]),
+    ];
+    record = [since, done, Math.min(done + READS, to - 0.4)];
+    if (since - from > 0.4) {
+      passing(since);
+    }
+    times.push(record[2]);
+  }
+  if (to - LAST - (times.at(-1) ?? from) > 0.5) {
+    passing(to - LAST);
+  }
+  times.push(to);
   const turned = through(
     times,
     times.map((_, index) => index),
   );
+  const last = times.length - 2;
+  /** Which turn of the sun it is, and how far. */
   const turnAt = (time: number) => {
-    const at = time >= to ? days.length : turned(time);
-    const index = clamp(Math.floor(at), 0, days.length - 1);
-    return { day: days[index], index, part: at - index };
+    const at = turned(time);
+    const index = clamp(Math.floor(at), 0, last);
+    return { index, part: at - index };
   };
-  /** When the work of this turn is done and it is still light. */
-  const doneIn = (turn: number) =>
+  const calmIn = (turn: number) =>
     whenIs(
       (time) => turned(time) - turn,
-      WORK[1] + 0.02,
+      LIGHT[1] - 0.06,
       times[turn],
       times[turn + 1],
     );
-  const slow = days.findIndex(({ record }) => record);
+
   return {
+    starts,
     from,
     to,
-    turnAt,
-    madeAt: (time) => {
-      const { day, part } = turnAt(time);
-      return mix(day.first, day.last, smooth(...WORK, part));
+    written,
+    runAt: (time) => {
+      const now = clamp(time, starts, to);
+      const goes = planned(now);
+      return {
+        metres: metresAt(now),
+        speed: valueAt(speeds, now),
+        steps: valueAt(steps, now),
+        stride: clamp(
+          goes / Math.max(0.5, cadence(goes)),
+          STRIDE * 0.9,
+          LONGEST,
+        ),
+        hasty:
+          smooth(leavesAt - 0.45, leavesAt, now) *
+          (1 - smooth(returnsAt, returnsAt + 0.45, now)),
+      };
     },
-    weekAt: (time) => {
-      const { day, part } = turnAt(time);
-      return mix(day.from, day.to, part);
-    },
-    seenAt: (time) => {
-      const { day, index, part } = turnAt(time);
-      const [a, b, c, d] = THERE;
-      return day.last === day.first
-        ? 0
-        : (index === 0 ? 1 : smooth(a, b, part)) * (1 - smooth(c, d, part));
-    },
-    lightAt: (time, hour, after) => {
+    madeAt,
+    lightAt: (time, hour, now) => {
       const { index, part } = turnAt(time);
-      const [a, b, c, d] = LIGHT;
+      const [a, b, c] = LIGHT;
       const bright =
-        (index === 0 ? 1 : smooth(a, b, part)) * (1 - smooth(c, d, part));
+        (index === 0 ? 1 : smooth(0, a, part)) *
+        (index === last ? 1 : 1 - smooth(b, c, part));
       // Where the sun jumps back, nobody can see it.
+      const begun = index === 0 ? hour : HOURS[0];
       const sun =
-        part < d
-          ? lightAt(mix(index === 0 ? hour : HOURS[0], HOURS[1], part / d))
-          : between(
-              lightAt(HOURS[1]),
-              index === days.length - 1 ? after : lightAt(HOURS[0]),
-              smooth(d, 1, part),
-            );
-      const [early, late] = [
-        index === 0 ? 0 : 1 - smooth(b, 0.42, part),
-        smooth(0.44, 0.7, part),
+        index === last
+          ? between(lightAt(begun), now, smooth(0, 0.92, part))
+          : part < c
+            ? lightAt(mix(begun, HOURS[1], part / c))
+            : between(lightAt(HOURS[1]), lightAt(HOURS[0]), smooth(c, 1, part));
+      const [early, evening] = [
+        index === 0 ? 0 : 1 - smooth(a, 0.42, part),
+        index === last ? 0 : smooth(0.44, 0.7, part),
       ];
       // At noon it stands higher than in winter: a shadow ends above the words.
       const [x, y, z] = sun.light;
@@ -194,9 +317,11 @@ export function lapseOf(days: readonly Day[], from: number): Lapse {
         source: sun.source.map(
           (value, k) =>
             ((value * z * long) / high) *
-            mix(mix(1, GOLD[k], early), RED[k], late),
+            mix(mix(1, GOLD[k], early), RED[k], evening),
         ) as Vec3,
-        sky: sun.sky.map((value, k) => value * mix(1, VIOLET[k], late)) as Vec3,
+        sky: sun.sky.map(
+          (value, k) => value * mix(1, VIOLET[k], evening),
+        ) as Vec3,
       };
       return veiled(
         tinted,
@@ -205,22 +330,12 @@ export function lapseOf(days: readonly Day[], from: number): Lapse {
         GLOOM[2] * (1 - bright),
       );
     },
-    record: slow === -1 ? null : [times[slow], doneIn(slow), times[slow + 1]],
-    middleOf: (turn) => mix(times[turn], times[turn + 1], 0.4),
+    record,
     calmBefore: (time) => {
-      const turn = days.findLastIndex((_, index) => doneIn(index) < time);
-      return turn === -1 ? from : doneIn(turn);
+      const turn = times
+        .slice(0, -1)
+        .findLastIndex((_, index) => calmIn(index) < time);
+      return turn === -1 ? from : calmIn(turn);
     },
   };
 }
-
-/** Out of the last turn into the light of the clock. */
-export const brightens = (light: Light, seconds: number): Light => {
-  const bright = smooth(0, 0.7, seconds);
-  return veiled(
-    light,
-    mix(GLOOM[0], 1, bright),
-    mix(GLOOM[1], 1, bright),
-    GLOOM[2] * (1 - bright),
-  );
-};

@@ -15,7 +15,18 @@ import { createDrawing, groundUnder, widthAt } from "./draw";
 import type { Engine, Scene } from "./engine";
 import { createEngine } from "./engine";
 import { LoadError } from "./gl";
+import type { Point } from "./lines";
 import { clamp, ease, mix, viewOf } from "./math";
+import type { PickKind } from "./pick";
+import {
+  clipSegmentToBuildings,
+  createGolemCarrier,
+  hitsSolid3D,
+  inBuilding2D,
+  pickAt,
+  pxToNdc,
+  rayOf,
+} from "./pick";
 import type { FilmFailure, FilmProps } from "./props";
 import { paint, share } from "./share";
 import type { SectionId, Timeline } from "./timeline";
@@ -32,8 +43,11 @@ const CALM_PIXELS = 1_400_000;
 const STILL_PIXELS = 3_300_000;
 const STILL_AFTER = 180;
 const SHARE_AFTER = 500;
-/** Seconds of the way to another section, whatever lies between. */
+/** Seconds of the way to another section, whatever lies between; and when several quick taps go further than one. */
 const RUNS = 0.7;
+const FAST = 0.3;
+/** So soon after the last one, in milliseconds, a tap adds to it. */
+const QUICK = 450;
 /** Who goes back so soon after a calm picture wants the one before. */
 const BACK = 0.6;
 /** So often in a row the graphics may be lost before they have lasted `LASTS` milliseconds. */
@@ -75,6 +89,11 @@ interface Player {
     places: readonly (readonly [number, number])[],
     begins: boolean,
   ) => void;
+  pick: (place: readonly [number, number]) => PickKind;
+  hover: (place: readonly [number, number]) => void;
+  grab: (place: readonly [number, number]) => void;
+  moveGolem: (place: readonly [number, number]) => void;
+  dropGolem: (place: readonly [number, number] | null) => void;
   clear: () => void;
   share: (text: string) => void;
   /** The picture at this address is the face of the one who walks. */
@@ -128,6 +147,8 @@ export function Film({
   onNumbers,
   onClose,
   onFail,
+  onProgress,
+  autoStart = false,
 }: FilmProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const fadeRef = useRef<HTMLCanvasElement>(null);
@@ -140,6 +161,8 @@ export function Film({
     timer: number;
     held: boolean;
     drawing: boolean;
+    carrying: boolean;
+    blocked: boolean;
     from: readonly [number, number];
   } | null>(null);
   /** Whether somebody has drawn in the snow. */
@@ -163,6 +186,10 @@ export function Film({
   const fail = useEffectEvent((reason: FilmFailure) => {
     onFail(reason);
   });
+  const reportProgress = useEffectEvent((progress: number) => {
+    onProgress?.(progress);
+  });
+  const wantsAutoStart = useEffectEvent(() => autoStart);
   const faceNow = useEffectEvent(() => photo);
   const walk = useMemo(() => createWalk(semester), [semester]);
   const parts = useMemo(
@@ -218,7 +245,30 @@ export function Film({
     const labels = [...(hoursRef.current?.children ?? [])] as HTMLElement[];
 
     const start = async () => {
-      const engine: Engine = await createEngine(canvas, walk, drawing);
+      reportProgress(0.2);
+      const seenAssets = new Set<string>();
+      let resourceObserver: PerformanceObserver | null = null;
+      if (typeof PerformanceObserver !== "undefined") {
+        try {
+          resourceObserver = new PerformanceObserver((list) => {
+            for (const entry of list.getEntries()) {
+              if (entry.name.includes("/slady/")) {
+                seenAssets.add(entry.name);
+              }
+            }
+            reportProgress(0.2 + 0.72 * clamp(seenAssets.size / 11));
+          });
+          resourceObserver.observe({ type: "resource", buffered: true });
+        } catch {
+          resourceObserver = null;
+        }
+      }
+      let engine: Engine;
+      try {
+        engine = await createEngine(canvas, walk, drawing);
+      } finally {
+        resourceObserver?.disconnect();
+      }
       if (stopped) {
         engine.dispose();
         return;
@@ -245,8 +295,10 @@ export function Film({
         from: number;
         to: number;
         began: number;
+        lasts: number;
         plays: boolean;
       } | null = null;
+      let tapped = -Infinity;
       let before = 0;
       let slow = 0;
       let moved = 0;
@@ -296,10 +348,10 @@ export function Film({
         }
       };
       /** The part of the film at this moment. */
-      const indexNow = () =>
+      const indexAt = (moment: number) =>
         Math.max(
           0,
-          sections.findLastIndex(({ from }) => time >= from - 1e-3),
+          sections.findLastIndex(({ from }) => moment >= from - 1e-3),
         );
       const place = (scene: Scene) => {
         const counts = timeline.counts(time);
@@ -371,15 +423,25 @@ export function Film({
         dirty = true;
       };
       resize();
-      const quietFrom = sections.find(({ id }) => id === "whole")?.calm ?? 0;
+      const carrier = createGolemCarrier(walk.field.house);
       let lens: Scene["camera"] | null = null;
+      let lastScene: Scene | null = null;
+      let strokeEnd: Point | null = null;
+      let strokeStopped = false;
+      let reportedReady = false;
       const draw = () => {
-        if (calm !== time >= quietFrom) {
+        if (calm !== time >= timeline.climbs) {
           calm = !calm;
           resize();
           dirty = false;
         }
-        const scene = timeline.scene(time, idle, after);
+        const nowSec = performance.now() / 1000;
+        const raw = timeline.scene(time, idle, after);
+        const scene: Scene = {
+          ...raw,
+          golem: carrier.apply(raw.golem, nowSec),
+        };
+        lastScene = scene;
         lens = scene.camera;
         const waits = time === 0;
         const acts = after > 0 && after < timeline.after;
@@ -387,20 +449,29 @@ export function Film({
           scene,
           still,
           (running || waits || acts) && !jumped && run === null
-            ? (seconds) =>
-                timeline.scene(
+            ? (seconds) => {
+                const nextRaw = timeline.scene(
                   waits || acts ? time : time + seconds,
                   waits ? idle + seconds : idle,
                   acts ? after + seconds : after,
-                )
+                );
+                return {
+                  ...nextRaw,
+                  golem: carrier.apply(nextRaw.golem, nowSec + seconds),
+                };
+              }
             : null,
         );
         // Seen from its first picture on: before that it is black.
         canvas.style.opacity = "1";
+        if (!reportedReady) {
+          reportedReady = true;
+          reportProgress(1);
+        }
         jumped = false;
         place(scene);
         if (partRef.current !== null) {
-          partRef.current.value = indexNow().toString();
+          partRef.current.value = indexAt(time).toString();
         }
       };
       const setRunning = (value: boolean) => {
@@ -416,7 +487,7 @@ export function Film({
         frame = requestAnimationFrame(tick);
         const late = Math.max(0, now - before);
         if (run !== null) {
-          const part = clamp((now - run.began) / 1000 / RUNS);
+          const part = clamp((now - run.began) / 1000 / run.lasts);
           // Evenly, only not from a standstill.
           time = mix(
             run.from,
@@ -458,6 +529,8 @@ export function Film({
             after + Math.min(0.1, (now - moved) / 1000),
           );
           dirty = true;
+        } else if (carrier.isActive(now / 1000) && now - moved > 15) {
+          dirty = true;
         }
         before = now;
         if (dirty) {
@@ -477,6 +550,9 @@ export function Film({
       };
       /** To a moment; for a video also so long after the opening or the end was reached. */
       const seek = (seconds: number, waited = 0, stayed = 0) => {
+        if (Math.abs(seconds - time) > 0.5) {
+          carrier.reset();
+        }
         time = clamp(seconds, 0, duration);
         run = null;
         idle = waited;
@@ -513,7 +589,12 @@ export function Film({
         const { id, calm: rests } = sections[index];
         return id === "night" ? duration : rests + 0.1;
       };
-      const jump = (index: number) => {
+      const runTo = (to: number, plays: boolean, lasts = RUNS) => {
+        window.clearTimeout(pictureTimer);
+        after = 0;
+        run = { from: time, to, began: performance.now(), lasts, plays };
+      };
+      const jump = (index: number, lasts = RUNS) => {
         const section = sections[clamp(index, 0, sections.length - 1)];
         if (calmly.matches) {
           fadeTo(restOf(clamp(index, 0, sections.length - 1)));
@@ -522,14 +603,7 @@ export function Film({
         // The first one begins just after the opening picture.
         const to =
           index >= sections.length ? duration : Math.max(0.36, section.from);
-        window.clearTimeout(pictureTimer);
-        after = 0;
-        run = {
-          from: time,
-          to,
-          began: performance.now(),
-          plays: to < duration,
-        };
+        runTo(to, to < duration, lasts);
       };
       const begin = () => {
         if (calmly.matches) {
@@ -542,7 +616,15 @@ export function Film({
         setRunning(true);
       };
       const go = (ahead: 1 | -1) => {
-        const index = indexNow();
+        const now = performance.now();
+        const quick = now - tapped < QUICK;
+        tapped = now;
+        // Whoever taps again at once means the place to which the last tap leads.
+        const there = run?.to ?? time;
+        const lasts = quick ? FAST : RUNS;
+        if (there === 0 && ahead === -1) {
+          return;
+        }
         if (time === 0) {
           if (ahead === 1) {
             begin();
@@ -550,14 +632,14 @@ export function Film({
           return;
         }
         if (ahead === 1) {
-          if (time < duration) {
-            jump(index + 1);
+          if (there < duration) {
+            jump(there === 0 ? 0 : indexAt(there) + 1, lasts);
           }
           return;
         }
         // Back to the last picture on which everything was said; there it stays.
         const back = sections.findLastIndex(
-          (_, one) => restOf(one) < time - BACK,
+          (_, one) => restOf(one) < there - BACK,
         );
         if (calmly.matches) {
           if (back !== -1) {
@@ -565,14 +647,7 @@ export function Film({
           }
           return;
         }
-        window.clearTimeout(pictureTimer);
-        after = 0;
-        run = {
-          from: time,
-          to: back === -1 ? 0 : restOf(back),
-          began: performance.now(),
-          plays: false,
-        };
+        runTo(back === -1 ? 0 : restOf(back), false, lasts);
       };
       /** Nothing waits for it: until it is there, they have a face of their own. */
       const face = (url: string | null) => {
@@ -620,23 +695,155 @@ export function Film({
           if (lens === null) {
             return;
           }
-          const { left, top, width, height } = stage.getBoundingClientRect();
-          const points = places.flatMap(([x, y]) => {
-            const where = [
-              ((x - left) / width) * 2 - 1,
-              1 - ((y - top) / height) * 2,
-            ] as const;
-            const point =
-              lens === null
-                ? null
-                : groundUnder(lens, aspect, where, walk.field);
-            return point === null ? [] : [point];
-          });
           if (begins) {
             drawing.lift();
+            strokeEnd = null;
+            strokeStopped = false;
           }
-          drawing.draw(points, widthAt(lens));
-          setDrawn(!drawing.empty);
+          if (strokeStopped) {
+            return;
+          }
+          const rect = stage.getBoundingClientRect();
+          const viewport = { width: rect.width, height: rect.height };
+          const points: Point[] = [];
+          for (const [x, y] of places) {
+            const ndc = pxToNdc(viewport, [x - rect.left, y - rect.top]);
+            const ground = groundUnder(lens, aspect, ndc, walk.field);
+            if (ground === null) {
+              strokeStopped = true;
+              break;
+            }
+            const { from, direction } = rayOf(lens, aspect, ndc);
+            const reach = Math.hypot(
+              ground[0] - from[0],
+              ground[1] - from[1],
+              -from[2],
+            );
+            const hit3D =
+              hitsSolid3D(
+                from,
+                direction,
+                reach,
+                walk.field.house,
+                walk.village,
+              ) !== null;
+            if (strokeEnd === null) {
+              if (
+                hit3D ||
+                inBuilding2D(ground, walk.field.house, walk.village)
+              ) {
+                strokeStopped = true;
+                break;
+              }
+              points.push(ground);
+              strokeEnd = ground;
+            } else {
+              const clipped = clipSegmentToBuildings(
+                strokeEnd,
+                ground,
+                walk.field.house,
+                walk.village,
+              );
+              if (clipped.hit) {
+                points.push(clipped.end);
+                strokeStopped = true;
+                break;
+              }
+              if (hit3D) {
+                strokeStopped = true;
+                break;
+              }
+              points.push(ground);
+              strokeEnd = ground;
+            }
+          }
+          if (points.length > 0) {
+            drawing.draw(points, widthAt(lens));
+            setDrawn(!drawing.empty);
+            dirty = true;
+            prepare();
+          }
+          if (strokeStopped) {
+            drawing.lift();
+          }
+        },
+        pick: ([x, y]) => {
+          if (lastScene === null) {
+            return "snow";
+          }
+          const rect = stage.getBoundingClientRect();
+          return pickAt(
+            lastScene,
+            walk,
+            aspect,
+            { width: rect.width, height: rect.height },
+            [x - rect.left, y - rect.top],
+          );
+        },
+        hover: ([x, y]) => {
+          if (carrier.isCarried()) {
+            stage.style.cursor = "grabbing";
+            return;
+          }
+          if (lastScene === null) {
+            stage.style.cursor = "";
+            return;
+          }
+          const rect = stage.getBoundingClientRect();
+          const kind = pickAt(
+            lastScene,
+            walk,
+            aspect,
+            { width: rect.width, height: rect.height },
+            [x - rect.left, y - rect.top],
+          );
+          stage.style.cursor = kind === "golem" ? "grab" : "";
+        },
+        grab: ([x, y]) => {
+          if (lastScene === null || lens === null) {
+            return;
+          }
+          const nowSec = performance.now() / 1000;
+          carrier.grab(lastScene.golem, nowSec);
+          const rect = stage.getBoundingClientRect();
+          const ndc = pxToNdc({ width: rect.width, height: rect.height }, [
+            x - rect.left,
+            y - rect.top,
+          ]);
+          const ground = groundUnder(lens, aspect, ndc, walk.field);
+          if (ground !== null) {
+            carrier.drag(ground, nowSec);
+          }
+          stage.style.cursor = "grabbing";
+          dirty = true;
+        },
+        moveGolem: ([x, y]) => {
+          if (lens === null) {
+            return;
+          }
+          const rect = stage.getBoundingClientRect();
+          const ndc = pxToNdc({ width: rect.width, height: rect.height }, [
+            x - rect.left,
+            y - rect.top,
+          ]);
+          const ground = groundUnder(lens, aspect, ndc, walk.field);
+          if (ground !== null) {
+            carrier.drag(ground, performance.now() / 1000);
+            dirty = true;
+          }
+        },
+        dropGolem: (spot) => {
+          let ground: Point | null = null;
+          if (spot !== null && lens !== null) {
+            const rect = stage.getBoundingClientRect();
+            const ndc = pxToNdc({ width: rect.width, height: rect.height }, [
+              spot[0] - rect.left,
+              spot[1] - rect.top,
+            ]);
+            ground = groundUnder(lens, aspect, ndc, walk.field);
+          }
+          carrier.release(ground, performance.now() / 1000);
+          stage.style.cursor = "";
           dirty = true;
           prepare();
         },
@@ -685,6 +892,9 @@ export function Film({
       }
       readyAt = performance.now();
       setReady(true);
+      if (wantsAutoStart() && lostAt === null) {
+        begin();
+      }
       release = () => {
         stopped = true;
         cancelAnimationFrame(frame);
@@ -759,6 +969,16 @@ export function Film({
       return;
     }
     window.clearTimeout(touch.timer);
+    if (touch.carrying) {
+      playerRef.current?.dropGolem(
+        taps ? [event.clientX, event.clientY] : null,
+      );
+      playerRef.current?.hold(false);
+      if (event.pointerType !== "touch") {
+        playerRef.current?.hover([event.clientX, event.clientY]);
+      }
+      return;
+    }
     if (touch.held || touch.drawing) {
       playerRef.current?.hold(false);
     } else if (taps && begun) {
@@ -801,10 +1021,27 @@ export function Film({
           return;
         }
         event.currentTarget.setPointerCapture(event.pointerId);
+        const from = [event.clientX, event.clientY] as const;
+        const kind = playerRef.current?.pick(from) ?? "snow";
+        if (kind === "golem") {
+          playerRef.current?.hold(true);
+          playerRef.current?.grab(from);
+          touchRef.current = {
+            held: false,
+            drawing: false,
+            carrying: true,
+            blocked: false,
+            from,
+            timer: 0,
+          };
+          return;
+        }
         const touch = {
           held: false,
           drawing: false,
-          from: [event.clientX, event.clientY] as const,
+          carrying: false,
+          blocked: kind === "blocked",
+          from,
           timer: window.setTimeout(() => {
             touch.held = true;
             playerRef.current?.hold(true);
@@ -815,7 +1052,20 @@ export function Film({
       onPointerMove={(event) => {
         const touch = touchRef.current;
         const player = playerRef.current;
-        if (touch === null || player === null) {
+        if (player === null) {
+          return;
+        }
+        if (touch === null) {
+          if (event.pointerType !== "touch") {
+            player.hover([event.clientX, event.clientY]);
+          }
+          return;
+        }
+        if (touch.carrying) {
+          player.moveGolem([event.clientX, event.clientY]);
+          return;
+        }
+        if (touch.blocked) {
           return;
         }
         const { from } = touch;
@@ -1025,7 +1275,6 @@ export function Film({
               </span>
             ))}
           </p>
-          <p className="text-lg leading-tight font-medium">Rysuj po śniegu</p>
           <div className="mt-1 grid items-center justify-items-center gap-x-9 gap-y-1 landscape:grid-flow-col">
             <button
               type="button"

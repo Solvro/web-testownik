@@ -67,8 +67,41 @@ void paint(){
   float sunk=vAt.z-vGround; if(sunk<.006) discard;
   vec3 r=vAt-uCam, dir=normalize(r), n=normalize(vNormal); bool back=!gl_FrontFacing&&s!=13, skin=s==10; if(back) n=-n;
   if(s==11){
-    // The profile picture as it is, in the light of the day: a little darker away from the sun, under the hat and at night.
-    vec3 c=texture(uPhoto,vec2(vOn.x,1.-vOn.y)).rgb*(.86+.16*smoothstep(-.6,.8,dot(n,uLight)))*mix(.62,1.,smoothstep(.1,.75,vOpen))*mix(vec3(1.),vec3(.66,.70,.82),uNightly); o=vec4(c,1.)*vSeen; return;
+    // The profile picture inside a slightly frosted hood window: fine hexagonal ice crystals growing in from the rim, a breath of haze, clear face in the middle.
+    vec2 uv=vec2(vOn.x,1.-vOn.y), q=(vOn-.5)*2.;
+    // Follow the rounded squircle shape of the hood opening, slightly narrower horizontally to hug the face.
+    float rimD=pow(pow(abs(q.x),2.4)+pow(abs(q.y),2.4),1./2.4);
+    float faceD=length(q*vec2(1.18,.95));
+    vec2 dir2=q/max(length(q),1e-4);
+    // Seam-free organic frost reach and fine dendritic ice needles along hexagonal crystal directions.
+    float wisp=(puff(vec3(q*3.4,1.7))-.5)*.22+(puff(vec3(q*7.5,4.1))-.5)*.10;
+    vec2 h1=vec2(q.x*.866+q.y*.5,-q.x*.5+q.y*.866), h2=vec2(q.x*.866-q.y*.5,q.x*.5+q.y*.866);
+    float ridge1=1.-abs(2.*puff(vec3(dir2*11.+q*4.,rimD*16.+1.3))-1.);
+    float ridge2=1.-abs(2.*puff(vec3(h1*22.+wisp*3.,6.2))-1.);
+    float ridge3=1.-abs(2.*puff(vec3(h2*34.-wisp*4.,9.7))-1.);
+    float needle=pow(ridge1,2.2)*.55+pow(ridge2*ridge3,1.3)*.75;
+    float sparkle=pow(smoothstep(.52,.94,ridge2*ridge3),2.2);
+    float grow=smoothstep(.56,.96,rimD+wisp*.95)*smoothstep(.52,.78,faceD);
+    float crystal=grow*smoothstep(.22,.72,needle);
+    float rimIce=smoothstep(.76,1.02,rimD+wisp*.42)*(.52+.48*smoothstep(.15,.75,ridge1));
+    float frost=clamp(max(rimIce,crystal*.92),0.,1.)*smoothstep(.48,.70,faceD);
+    // A breath of haze softens the outer ring while keeping the middle of the face clear and sharp.
+    float breath=smoothstep(.52,1.02,rimD+wisp*.45)*smoothstep(.44,.82,faceD);
+    vec2 refractUv=clamp(uv+(vec2(ridge2,ridge3)-.5)*.010*frost,0.01,0.99);
+    vec3 sharp=texture(uPhoto,uv).rgb, hazy=textureLod(uPhoto,refractUv,breath*1.8+frost*1.9).rgb;
+    vec3 pic=mix(sharp,hazy,clamp(breath*.55+frost*.80,0.,1.));
+    float sunFace=smoothstep(-.6,.8,dot(n,uLight));
+    pic*=(.86+.16*sunFace)*mix(.66,1.,smoothstep(.1,.75,vOpen))*mix(vec3(1.),vec3(.66,.70,.82),uNightly);
+    // Subtle winter air harmony so the photo sits naturally inside the snowy scene.
+    vec3 iceLight=film(vec3(.88,.93,.98)*(uSky*(.88+.22*n.z)+uSource*(.20+.66*max(dot(n,uLight),0.))));
+    pic=mix(pic,pic*vec3(.96,.98,1.02)+iceLight*.035,.16);
+    vec3 frostCol=mix(iceLight,vec3(.93,.96,1.),.28+sparkle*.35);
+    vec3 c=mix(pic,frostCol,breath*.20+frost*.62)+sparkle*frost*vec3(.28,.32,.36)*(1.-.55*uNightly)*(.4+.6*sunFace);
+    // Soft frosty transition right at the rim under the fur.
+    float edgeSoft=smoothstep(.84,1.03,rimD);
+    c=mix(c,iceLight*.78,edgeSoft*.42);
+    c=mix(c,film(uHorizon),1.-exp(-length(r)*uHaze));
+    o=vec4(edges(c,vN,uNightly),1.)*vSeen; return;
   }
   vec3 cloth=vCloth.rgb;
   if(s==13){
@@ -134,8 +167,8 @@ void main(){ a=vec4(equal(ivec4(vSun),ivec4(0,1,2,3)))*vSeen; b=uSuns==4?a:vec4(
 export const WHOLE_VERTEX = /* glsl */ `
 void main(){ vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1)*4.-1.; gl_Position=vec4(c,0.,1.); }`;
 
-/** The mean of the eight, over four pixels. */
+/** The mean of the eight (or four when uFew > 0.5), over four pixels. */
 export const COMPOSE_FRAGMENT = /* glsl */ `
 precision highp float;
-uniform sampler2D uA, uB; uniform vec2 uSize; layout(location=0) out vec4 o;
-void main(){ float s=0.; for(int k=0;k<4;k++){ vec2 at=(gl_FragCoord.xy+(vec2(k&1,k>>1)-.5)*.9)/uSize; s+=dot(texture(uA,at)+texture(uB,at),vec4(1.)); } o=vec4(s/32.); }`;
+uniform sampler2D uA, uB; uniform vec2 uSize; uniform float uFew; layout(location=0) out vec4 o;
+void main(){ float s=0.; for(int k=0;k<4;k++){ vec2 at=(gl_FragCoord.xy+(vec2(k&1,k>>1)-.5)*.9)/uSize; s+=dot(uFew>.5?texture(uA,at):texture(uA,at)+texture(uB,at),vec4(1.)); } o=vec4(s/(uFew>.5?16.:32.)); }`;

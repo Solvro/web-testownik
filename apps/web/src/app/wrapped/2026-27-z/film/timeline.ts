@@ -47,6 +47,8 @@ export interface Timeline {
    * and `after` seconds since its end.
    */
   scene: (time: number, idle?: number, after?: number) => Scene;
+  /** The moment in which the camera rises fastest to the whole number: whatever changes in the picture then is not seen. */
+  climbs: number;
   /** For so long something still moves after the end. */
   after: number;
   counts: (time: number) => Counts;

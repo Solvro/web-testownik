@@ -876,7 +876,11 @@ export function createVillagePass(
       0,
     ]),
   );
-  const lamps = buffered(new Float32Array(count + strings + 1));
+  const lampData = new Float32Array(count + strings + 1);
+  let lampsUploaded = false;
+  let lastOwn = -1;
+  let lastLampSum = -1;
+  const lamps = buffered(lampData);
   const drawn = (
     kind: number,
     plainer: 0 | 1,
@@ -1048,6 +1052,17 @@ export function createVillagePass(
   };
   /** Whether the camera is so far up that nobody sees the difference. */
   let high = false;
+  let anyLit = false;
+  const villageBox = (() => {
+    let [x0, y0, x1, y1] = [1e9, 1e9, -1e9, -1e9];
+    for (let k = 0; k < houses.length; k += THING) {
+      x0 = Math.min(x0, houses[k] - 18);
+      y0 = Math.min(y0, houses[k + 1] - 18);
+      x1 = Math.max(x1, houses[k] + 18);
+      y1 = Math.max(y1, houses[k + 1] + 18);
+    }
+    return [x0, y0, x1, y1] as const;
+  })();
   const solids = (parts: readonly Part[]) => {
     for (const { array, corners, many } of parts) {
       if (many > 0) {
@@ -1057,25 +1072,58 @@ export function createVillagePass(
     }
   };
   /** Left, bottom, right and top in the picture, -1 to 1; null when none is there. */
-  const seen = (view: View): [number, number, number, number] | null => {
+  const seen = (
+    view: View,
+    eye: Vec3,
+  ): [number, number, number, number] | null => {
     const g = view.ground;
+    const { right, up, forward, tanX, tanY } = view;
     const bounds: [number, number, number, number] = [9, 9, -9, -9];
-    high = g[2] * ownX + g[5] * ownY + g[8] > FAR;
+    let nearest = 1e9;
     for (let k = 0; k < houses.length; k += THING) {
-      const [x, y] = [houses[k], houses[k + 1]];
-      const w = g[2] * x + g[5] * y + g[8];
-      if (w > 1) {
-        const u = (g[0] * x + g[3] * y + g[6]) / w;
-        const v = (g[1] * x + g[4] * y + g[7]) / w;
-        const [wide, tall] = [13 / w / view.tanX, 15 / w / view.tanY];
-        if (u + wide > -1 && u - wide < 1 && v + tall > -1 && v - tall < 1) {
-          bounds[0] = Math.min(bounds[0], u - wide);
-          bounds[1] = Math.min(bounds[1], v - tall);
-          bounds[2] = Math.max(bounds[2], u + wide);
-          bounds[3] = Math.max(bounds[3], v + tall);
+      const [cx, cy] = [houses[k], houses[k + 1]];
+      // Quick center depth reject before checking the 8 corners of the lot + roof.
+      const cz =
+        (cx - eye[0]) * forward[0] +
+        (cy - eye[1]) * forward[1] -
+        eye[2] * forward[2];
+      if (cz < -14) {
+        continue;
+      }
+      let [u0, v0, u1, v1] = [9, 9, -9, -9];
+      let anyFront = false;
+      for (const dx of [-9, 9]) {
+        for (const dy of [-9, 9]) {
+          for (const dz of [0, 9.5]) {
+            const [rx, ry, rz] = [
+              cx + dx - eye[0],
+              cy + dy - eye[1],
+              dz - eye[2],
+            ];
+            const z = rx * forward[0] + ry * forward[1] + rz * forward[2];
+            if (z <= 0.5) {
+              continue;
+            }
+            anyFront = true;
+            const u =
+              (rx * right[0] + ry * right[1] + rz * right[2]) / z / tanX;
+            const v = (rx * up[0] + ry * up[1] + rz * up[2]) / z / tanY;
+            u0 = Math.min(u0, u);
+            v0 = Math.min(v0, v);
+            u1 = Math.max(u1, u);
+            v1 = Math.max(v1, v);
+          }
         }
       }
+      if (anyFront && u1 > -1 && u0 < 1 && v1 > -1 && v0 < 1) {
+        nearest = Math.min(nearest, cz);
+        bounds[0] = Math.min(bounds[0], Math.max(-1, u0));
+        bounds[1] = Math.min(bounds[1], Math.max(-1, v0));
+        bounds[2] = Math.max(bounds[2], Math.min(1, u1));
+        bounds[3] = Math.max(bounds[3], Math.min(1, v1));
+      }
     }
+    high = g[2] * ownX + g[5] * ownY + g[8] > FAR || nearest > 95;
     return bounds[0] > bounds[2] ? null : bounds;
   };
 
@@ -1083,21 +1131,28 @@ export function createVillagePass(
     seen,
     /** How bright the houses are, and ours. */
     light: (values: Float32Array, own: number) => {
-      gl.bindBuffer(gl.ARRAY_BUFFER, lamps);
+      let sum = 0;
+      let lit = own > 0.001;
+      for (const value of values) {
+        sum += value;
+        if (value > 0.001) {
+          lit = true;
+        }
+      }
+      anyLit = lit;
+      if (lampsUploaded && sum === lastLampSum && own === lastOwn) {
+        return;
+      }
+      lampsUploaded = true;
+      lastLampSum = sum;
+      lastOwn = own;
+      lampData.set(values, 0);
       // The chain of lights is put out like the houses, little by little.
-      const share = clamp(
-        (values.reduce((sum, value) => sum + value, 0) / values.length - 0.2) /
-          0.8,
-      );
-      gl.bufferData(
-        gl.ARRAY_BUFFER,
-        Float32Array.from([
-          ...values,
-          ...Array.from({ length: strings }, () => share * 0.4),
-          own,
-        ]),
-        gl.DYNAMIC_DRAW,
-      );
+      const share = clamp((sum / values.length - 0.2) / 0.8) * 0.4;
+      lampData.fill(share, count, count + strings);
+      lampData[count + strings] = own;
+      gl.bindBuffer(gl.ARRAY_BUFFER, lamps);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, lampData);
     },
     /** Lays the shadows into the picture `target` of this size, which shows `box`. */
     shade: (
@@ -1106,6 +1161,16 @@ export function createVillagePass(
       target: WebGLFramebuffer,
       [width, tall]: readonly number[],
     ) => {
+      const ReachX = Math.abs(light[0] / Math.max(light[2], 0.08)) * 10;
+      const ReachY = Math.abs(light[1] / Math.max(light[2], 0.08)) * 10;
+      if (
+        villageBox[2] + ReachX < box[0] - box[2] ||
+        villageBox[0] - ReachX > box[0] + box[2] ||
+        villageBox[3] + ReachY < box[1] - box[3] ||
+        villageBox[1] - ReachY > box[1] + box[3]
+      ) {
+        return;
+      }
       const { map, into, smooth: even } = room(width, tall);
       gl.bindFramebuffer(gl.FRAMEBUFFER, into);
       gl.clearColor(1, 1, 1, 1);
@@ -1152,6 +1217,9 @@ export function createVillagePass(
     },
     /** `lit` hands over light and lens. */
     glow: (lit: (at: Uniforms) => void) => {
+      if (!anyLit) {
+        return;
+      }
       gl.useProgram(glow.program);
       lit(glow.at);
       gl.enable(gl.BLEND);
@@ -1186,10 +1254,12 @@ export function createVillagePass(
         4,
         (chimneys.length / 4) * PUFFS,
       );
-      gl.useProgram(halo.program);
-      lit(halo.at);
-      gl.bindVertexArray(pools);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count + strings + 1);
+      if (anyLit) {
+        gl.useProgram(halo.program);
+        lit(halo.at);
+        gl.bindVertexArray(pools);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count + strings + 1);
+      }
       gl.depthMask(true);
       gl.disable(gl.BLEND);
     },

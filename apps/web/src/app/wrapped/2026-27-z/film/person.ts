@@ -101,9 +101,12 @@ const SINKS = 0.035;
 /** Metres from the ankle forward to the middle of the print, and back to the heel. */
 const MIDDLE = 0.07;
 const HEEL = 0.07;
-/** Figures at least so many pixels tall are drawn in full, and so many with a full shadow. */
-const NEAR = 150;
+/** Figures at least so many pixels tall use the near body mesh, 8-sun shadows, and full shadow mesh. */
+const NEAR = 70;
+const FEW_SUNS = 180;
 const NEAR_SHADOW = 600;
+/** Beside the numbers of all models: figures that one can see through. */
+const SOFT = 50;
 /** Points of the sun that lay the shadows. */
 const SUNS = 8;
 /** Side of the profile picture in pixels. */
@@ -131,21 +134,65 @@ export function readPeople(buffer: ArrayBuffer) {
 }
 type People = ReturnType<typeof readPeople>;
 
+/** Catmull-Rom interpolation on four values. */
+function cubic(p0: number, p1: number, p2: number, p3: number, t: number) {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return (
+    0.5 *
+    (2 * p1 +
+      (-p0 + p2) * t +
+      (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+      (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+  );
+}
+
+/** Smooth C1 maximum of 0 and x, cushioned over [-k, k]. */
+const softMax = (x: number, k: number) =>
+  x <= -k ? 0 : x >= k ? x : ((x + k) * (x + k)) / (4 * k);
+
 /** A value of a closed curve, `at` counted in frames. */
 function curve(values: number[], at: number) {
-  const whole = Math.floor(at);
   const n = values.length;
-  return mix(values[whole % n], values[(whole + 1) % n], at - whole);
+  const whole = Math.floor(at);
+  const f = at - whole;
+  const index = ((whole % n) + n) % n;
+  return cubic(
+    values[(index - 1 + n) % n],
+    values[index],
+    values[(index + 1) % n],
+    values[(index + 2) % n],
+    f,
+  );
 }
 
 /** The same for one of three numbers of each frame. */
 function curveOf(values: number[], at: number, k: number) {
   const n = values.length / 3;
   const whole = Math.floor(at);
-  return mix(
-    values[(whole % n) * 3 + k],
-    values[((whole + 1) % n) * 3 + k],
-    at - whole,
+  const f = at - whole;
+  const index = ((whole % n) + n) % n;
+  return cubic(
+    values[((index - 1 + n) % n) * 3 + k],
+    values[index * 3 + k],
+    values[((index + 1) % n) * 3 + k],
+    values[((index + 2) % n) * 3 + k],
+    f,
+  );
+}
+
+/** Monotonic non-closed curve (goes / lift): smooth Catmull-Rom with clamped ends. */
+function swingCurve(values: number[], at: number) {
+  const n = values.length;
+  const clamped = clamp(at, 0, n - 1);
+  const index = Math.min(n - 2, Math.floor(clamped));
+  const f = clamped - index;
+  return cubic(
+    values[Math.max(0, index - 1)],
+    values[index],
+    values[index + 1],
+    values[Math.min(n - 1, index + 2)],
+    f,
   );
 }
 
@@ -401,7 +448,7 @@ export function createPoser({ head, turns }: People) {
 
   /**
    * One figure into `rows` from `at`. `looks` is the direction from its head to
-   * the camera: radians to its left, and up.
+   * the camera: radians to its left, and up. `turn` is [lead, lean] in radians.
    */
   return (
     outfit: number,
@@ -411,6 +458,7 @@ export function createPoser({ head, turns }: People) {
     looks: readonly [number, number],
     rows: Float32Array,
     at: number,
+    turning: readonly [number, number] = [0, 0],
   ) => {
     const { rest } = meshes[outfit];
     const turnsOf = own[outfit];
@@ -418,7 +466,16 @@ export function createPoser({ head, turns }: People) {
     const size = f(15);
     const [cos, sin] = [Math.cos(f(3)), Math.sin(f(3))];
     const [inside, rests, look, waves] = [f(19), f(20), f(21), f(22)];
-    const strides = Math.hypot(f(12) - f(8), f(13) - f(9)) / 2 / size;
+    // Smooth stride length across the step so gait blending never jumps at step boundaries.
+    const strideOf = (ax: number, ay: number, bx: number, by: number) => {
+      const span = Math.hypot(bx - ax, by - ay) / size;
+      return Math.sqrt(Math.max(0, span * span - 0.04));
+    };
+    const strides = mix(
+      strideOf(f(8), f(9), f(4), f(5)),
+      strideOf(f(4), f(5), f(12), f(13)),
+      smooth(0, 1, inside),
+    );
     // Left lands at 0, right at a half.
     const cycle = (f(7) > 0 ? 0.5 : 0) + inside / 2;
 
@@ -463,6 +520,37 @@ export function createPoser({ head, turns }: People) {
     tilted(SPINE1, -0.03 * leans);
     tilted(SPINE2, -0.045 * leans);
     turned(SPINE2, 0, 0.013 * rests * Math.sin(seconds * 1.7));
+    // Turning while walking: head leads first, then shoulders (with arms), then hip, with a gentle lean into the turn.
+    const [rawLead, rawBank] = turning;
+    const lead = rawLead * (1 - look);
+    const bank = rawBank * (1 - look);
+    if (Math.abs(lead) > 1e-4) {
+      const shoulder = lead * 0.45;
+      turned(SPINE1, lead * 0.22, 0);
+      turned(SPINE2, shoulder, 0);
+      for (const side of [0, OTHER]) {
+        turned(CLAVICLE + side, shoulder, 0);
+        turned(UPPER + side, shoulder, 0);
+        turned(FORE + side, shoulder, 0);
+        turned(HAND + side, shoulder, 0);
+      }
+      turned(NECK, lead * 0.72, 0);
+      turned(HEAD, lead, 0);
+    }
+    if (Math.abs(bank) > 1e-4) {
+      tilted(PELVIS, bank * 0.65);
+      tilted(SPINE, bank * 0.85);
+      tilted(SPINE1, bank);
+      tilted(SPINE2, bank);
+      for (const side of [0, OTHER]) {
+        tilted(CLAVICLE + side, bank);
+        tilted(UPPER + side, bank);
+        tilted(FORE + side, bank);
+        tilted(HAND + side, bank);
+      }
+      tilted(NECK, bank * 0.7);
+      tilted(HEAD, bank * 0.45);
+    }
     // Looking up: the neck and the back follow the head a little, the shoulders rise.
     if (look > 0) {
       const [left, up] = [
@@ -485,7 +573,11 @@ export function createPoser({ head, turns }: People) {
     };
     const swings = 0.5 + inside / 2;
     const [ways, faster] = [feet[slow], feet[slow + 1]];
-    const off = mix(ways.off, faster.off, fast);
+    const off = clamp(
+      mix(ways.off, faster.off, fast) - Math.max(0, strides - 0.88) * 0.28,
+      0.51,
+      0.72,
+    );
     const tilt = (now: number) =>
       mix(
         curve(ways.pitch, now * ways.frames),
@@ -539,23 +631,26 @@ export function createPoser({ head, turns }: People) {
         over(side, f(12), f(13), f(14), f(18), tilt(0), to);
         const [first, second] = [ways, faster].map(
           ({ goes, lift, off: leaves, frames }) => {
-            // Each walk has its own moment at which the foot leaves the ground.
-            const step = (leaves + part * (1 - leaves)) * frames;
+            // Each walk has its own moment at which the foot leaves the ground; ease toe-off smoothly.
+            const eased =
+              part < 0.2 ? (part * part) / 0.36 : (part - 0.1) / 0.9;
+            const step = (leaves + eased * (1 - leaves)) * frames;
             return [
-              curve(goes, Math.min(step, frames - 1e-3)),
-              curve(lift, step),
+              Math.max(0, swingCurve(goes, step)),
+              Math.max(0, swingCurve(lift, step)),
             ];
           },
         );
         const way = clamp(mix(first[0], second[0], fast));
-        const lift = mix(first[1], second[1], fast);
+        const lift = mix(first[1], second[1], fast) * smooth(0, 0.2, part);
         to[0] = mix(x, to[0], way);
         to[1] = mix(y, to[1], way);
         // Through snow the feet are lifted a little higher.
         to[2] =
           mix(z, to[2], way) +
           (lift + 0.05 * Math.sin(Math.PI * part) ** 2) * (1 - rests);
-        heading[side] = mix(wrapped(f(17) - f(3)), wrapped(f(18) - f(3)), way);
+        const h0 = wrapped(f(17) - f(3));
+        heading[side] = h0 + wrapped(f(18) - f(17)) * way;
       }
       if (rests > 0 && !stands) {
         // In the middle of a step it stands beside the other foot, not wider than a person stands.
@@ -603,10 +698,12 @@ export function createPoser({ head, turns }: People) {
       rest[0] +
       hx +
       0.022 * (1 - rests) * Math.sin(cycle * TURN) -
-      0.042 * leans;
+      0.042 * leans +
+      bank * 0.12;
     // It is over the ankles, and they are behind the middle of the prints.
     p[1] = hy + MIDDLE;
     p[2] = rest[2] + hz - SINKS;
+    const drops = [0, 0];
     for (const [side, bone] of [
       [0, THIGH],
       [1, THIGH + OTHER],
@@ -614,11 +711,14 @@ export function createPoser({ head, turns }: People) {
       place(bone, PELVIS, rest);
       const [ax, ay, az] = ankles[side];
       const leg = legs[outfit][side];
-      const long = (leg.thigh + leg.shin) * 0.9985;
+      // Keep knees out of the straight-leg singularity with a smooth hip drop.
+      const long = (leg.thigh + leg.shin) * 0.98;
       const flat = Math.hypot(ax - p[bone * 3], ay - p[bone * 3 + 1]);
-      const most = az + Math.sqrt(Math.max(0.01, long * long - flat * flat));
-      p[2] -= Math.max(0, p[bone * 3 + 2] - most);
+      const rem = 0.04 + softMax(long * long - flat * flat - 0.04, 0.08);
+      const most = az + Math.sqrt(rem);
+      drops[side] = softMax(p[bone * 3 + 2] - most, 0.04);
     }
+    p[2] -= 0.5 * (drops[0] + drops[1] + Math.hypot(drops[0] - drops[1], 0.01));
     for (const [bone, above] of CHAIN) {
       place(bone, above, rest);
     }
@@ -635,10 +735,9 @@ export function createPoser({ head, turns }: People) {
       const [x, y, z] = ankles[side];
       const [bx, by, bz] = [p[thigh * 3], p[thigh * 3 + 1], p[thigh * 3 + 2]];
       const [dx, dy, dz] = [x - bx, y - by, z - bz];
-      const reach = Math.min(
-        Math.hypot(dx, dy, dz),
-        (leg.thigh + leg.shin) * 0.9995,
-      );
+      const maxReach = (leg.thigh + leg.shin) * 0.994;
+      const span = Math.hypot(dx, dy, dz);
+      const reach = span - softMax(span - maxReach, 0.012);
       // The knee goes where hip and boot point.
       const way = heading[side] * 0.5;
       const [kx, ky] = [Math.sin(way), -Math.cos(way)];
@@ -715,6 +814,8 @@ export function createPoser({ head, turns }: People) {
   };
 }
 
+/** In which order these figures are drawn. */
+const rankOf = (key: number) => (key % 100 >= SOFT ? 2 : key % 100 < 4 ? 1 : 0);
 /** Which clothes: 0 is the owner of the number, the others have three kinds. */
 export const outfitOf = (own: number) =>
   own === 0 ? 0 : 1 + (Math.floor(own * 977) % 3);
@@ -890,8 +991,8 @@ export function createPersonPass(
   let room = 0;
   let sorted = new Float32Array(0);
 
-  /** Every model that is drawn: outfit, 0 near, 2 far, 1 near with the shadow of the far one, first instance, how many, 1 before the garden. */
-  let groups: [number, number, number, number, number][] = [];
+  /** Every model that is drawn: outfit, 0 near, 2 far, 1 near with the shadow of the far one, first instance, how many, 1 before the garden, 1 for what a slow shutter leaves of the owner of the number. */
+  let groups: [number, number, number, number, number, number][] = [];
   let filled: View | null = null;
   /** Part of the picture in which they are, in clip numbers: left, bottom, right, top. */
   const bounds = [
@@ -999,14 +1100,40 @@ export function createPersonPass(
         wrapped(Math.atan2(ey, ex) - data[from + 3]),
         Math.atan2(ez, Math.hypot(ex, ey)),
       ] as const;
-      pose(outfit, data, from, scene.time, looks, rows, index * BONES * 12);
+      const turn: readonly [number, number] =
+        scene.figures.turn === undefined
+          ? [0, 0]
+          : [scene.figures.turn[index * 2], scene.figures.turn[index * 2 + 1]];
+      pose(
+        outfit,
+        data,
+        from,
+        scene.time,
+        looks,
+        rows,
+        index * BONES * 12,
+        turn,
+      );
+      const refTall = Math.sqrt(740_610 * (gl.canvas.height / gl.canvas.width));
       const tall =
-        ((1.8 * size) / (Math.max(nearest, 0) + 1) / tanY / 2) *
-        gl.canvas.height;
-      const key =
-        before * 100 +
-        outfit * 3 +
-        (tall < NEAR ? 2 : tall < NEAR_SHADOW ? 1 : 0);
+        ((1.8 * size) / (Math.max(nearest, 0) + 1) / tanY / 2) * refTall;
+      // 0: near body + 8-sun near shadow; 1: near body + 8-sun far shadow; 2: near body + 4-sun far shadow; 3: far body + 4-sun far shadow.
+      const distance =
+        outfit === 0
+          ? tall < FEW_SUNS
+            ? 2
+            : tall < 400
+              ? 1
+              : 0
+          : tall < NEAR
+            ? 3
+            : tall < FEW_SUNS
+              ? 2
+              : tall < NEAR_SHADOW
+                ? 1
+                : 0;
+      const trail = outfit === 0 && data[from + 23] < 1;
+      const key = before * 100 + (trail ? SOFT + 3 : outfit * 4 + distance);
       const list = lists.get(key);
       if (list === undefined) {
         lists.set(key, [index]);
@@ -1015,19 +1142,20 @@ export function createPersonPass(
       }
     }
     let first = 0;
-    // The owner of the number last: the fur of the hood lies over whoever is behind it.
-    const order = [...lists.keys()];
-    for (const key of [
-      ...order.filter((one) => one % 100 >= 3),
-      ...order.filter((one) => one % 100 < 3),
-    ]) {
+    // The owner of the number after the others: the fur of the hood lies over whoever is behind it. Last what one can see through.
+    for (const key of [...lists.keys()].toSorted(
+      (a, b) => rankOf(a) - rankOf(b),
+    )) {
       const list = lists.get(key) ?? [];
+      const trail = rankOf(key) === 2 ? 1 : 0;
+      const model = (key % 100) - trail * SOFT;
       groups.push([
-        Math.floor((key % 100) / 3),
-        (key % 100) % 3,
+        Math.floor(model / 4),
+        model % 4,
         first,
         list.length,
         Math.floor(key / 100),
+        trail,
       ]);
       for (const index of list) {
         const from = index * FIGURE;
@@ -1075,11 +1203,11 @@ export function createPersonPass(
 
   /** Draws all groups, or only those before or behind; every figure `times` times. */
   const drawAll = (times: number, part: number | null = null) => {
-    for (const [outfit, distance, first, count, before] of groups) {
+    for (const [outfit, distance, first, count, before, trail] of groups) {
       if (part !== null && part !== before) {
         continue;
       }
-      const far = distance === 2 || (distance === 1 && times > 1) ? 1 : 0;
+      const far = distance === 3 || (distance >= 1 && times > 1) ? 1 : 0;
       const model =
         far === 0 ? head.meshes[outfit].near : head.meshes[outfit].far;
       gl.bindVertexArray(arrays[outfit][far][times === 1 ? 0 : 1]);
@@ -1101,7 +1229,7 @@ export function createPersonPass(
         OWN * 4,
         first * OWN * 4 + 32,
       );
-      const layers = times > 1 && distance === 2 ? times / 2 : times;
+      const layers = times > 1 && distance >= 2 ? times / 2 : times;
       if (times > 1) {
         gl.uniform1i(fall.at.uSuns, layers);
         for (const index of EACH) {
@@ -1109,6 +1237,12 @@ export function createPersonPass(
         }
       }
       const fur = times === 1 ? (model[4] ?? 0) : 0;
+      const through = trail === 1 && times === 1;
+      if (through) {
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+      }
       gl.drawElementsInstanced(
         gl.TRIANGLES,
         model[1] - fur,
@@ -1116,6 +1250,10 @@ export function createPersonPass(
         model[3],
         count * layers,
       );
+      if (through) {
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+      }
       if (fur > 0) {
         // One can see through it at its edge.
         gl.uniform1f(cloth.at.uSoft, 1);
@@ -1200,14 +1338,19 @@ export function createPersonPass(
         }
       }
       const [left, under, across, high] = pixels(fallen, width, height, 4);
+      if (across < 1 || high < 1) {
+        return;
+      }
       gl.bindFramebuffer(gl.FRAMEBUFFER, sunTarget);
-      // Those far away have four layers: one map holds them.
-      const few = groups.every(([, distance]) => distance === 2);
+      // Those below FEW_SUNS use four layers: one map holds them.
+      const few = groups.every(([, distance]) => distance >= 2);
       gl.drawBuffers([
         gl.COLOR_ATTACHMENT0,
         few ? gl.NONE : gl.COLOR_ATTACHMENT1,
       ]);
       gl.viewport(0, 0, width, height);
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(left, under, across, high);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.enable(gl.BLEND);
@@ -1219,11 +1362,12 @@ export function createPersonPass(
       bind(rowMap, 0, fall.at.uRows);
       drawAll(SUNS);
       gl.bindFramebuffer(gl.FRAMEBUFFER, sheet.target);
-      gl.enable(gl.SCISSOR_TEST);
-      gl.scissor(left, under, across, high);
       gl.useProgram(compose.program);
       bind(suns[0], 0, compose.at.uA);
-      bind(suns[few ? 0 : 1], 1, compose.at.uB);
+      if (!few) {
+        bind(suns[1], 1, compose.at.uB);
+      }
+      gl.uniform1f(compose.at.uFew, few ? 1 : 0);
       gl.uniform2f(compose.at.uSize, width, height);
       gl.bindVertexArray(empty);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -1342,24 +1486,27 @@ export function createPersonPass(
             0,
           );
         }
-        const [left, under] = sheet.place;
+        const [left, under, sheetWide, sheetHigh] = sheet.place;
         gl.bindFramebuffer(gl.FRAMEBUFFER, smoothed);
         gl.viewport(-left, -under, width, height);
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(0, 0, sheetWide, sheetHigh);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         gl.uniform2f(at.uCorner, left, under);
         drawAll(1, index);
+        gl.disable(gl.SCISSOR_TEST);
         gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, smoothed);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, sheet.target);
         gl.blitFramebuffer(
           0,
           0,
-          smoothSize[0],
-          smoothSize[1],
+          sheetWide,
+          sheetHigh,
           0,
           0,
-          smoothSize[0],
-          smoothSize[1],
+          sheetWide,
+          sheetHigh,
           gl.COLOR_BUFFER_BIT,
           gl.NEAREST,
         );
@@ -1369,6 +1516,11 @@ export function createPersonPass(
       gl.viewport(0, 0, width, height);
       gl.activeTexture(gl.TEXTURE0);
     },
+    /** The prepared foreground sheet (in front of the garden) for opaque early-out in ground shading. */
+    frontSheet: () =>
+      sheets[1].place === null
+        ? null
+        : { map: sheets[1].map, place: sheets[1].place },
     /** Lays the people before the garden, or those in it and behind it, over what is already in the picture. */
     draw: (before: boolean) => {
       const { map, place } = sheets[before ? 1 : 0];
@@ -1451,7 +1603,7 @@ export function createPersonPass(
         (sum, [outfit, distance, , count]) =>
           sum +
           (count *
-            (distance < 2
+            (distance < 3
               ? head.meshes[outfit].near
               : head.meshes[outfit].far)[1]) /
             3,

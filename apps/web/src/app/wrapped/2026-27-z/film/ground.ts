@@ -197,7 +197,7 @@ export function createGround(
       levels > 1 ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR,
     );
     if (levels > 1 && aniso !== null) {
-      gl.texParameterf(target, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+      gl.texParameterf(target, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
     }
     if (target === gl.TEXTURE_2D) {
       gl.texStorage2D(target, levels, format, width, tall);

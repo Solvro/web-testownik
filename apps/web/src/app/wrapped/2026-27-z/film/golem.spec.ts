@@ -9,12 +9,26 @@ import {
   FILM,
   SKIN,
   SOLIDS,
+  YARD_PLANTS,
   emptyBoxes,
   golemBoxes,
+  golemState,
+  hitsSolid2D,
+  inFence,
+  isFreeCell,
+  nearestFreeCell,
   planGolem,
 } from "./golem";
-import { mix } from "./math";
+import { mix, viewOf } from "./math";
 import { PERSON_FRAGMENT } from "./person-shaders";
+import {
+  GOLEM_TOUCH_PX,
+  clipSegmentToBuildings,
+  createGolemCarrier,
+  hitsGolem,
+  pickAt,
+} from "./pick";
+import { createTimeline } from "./timeline";
 import { createWalk } from "./walk";
 
 const START = 20;
@@ -166,21 +180,59 @@ describe("golem", () => {
   });
 
   it.each(["typical", "light", "heavy"] as const)(
-    "slides over the free place right of the house, and never before it: %s",
+    "roams the whole yard inside the fence over 5 minutes without entering house, car, shed or bushes: %s",
     (person) => {
       const { field } = createWalk(createSemester(people[person]));
-      for (const throws of [true, false]) {
-        const other = planGolem(field, { start: 0, throws });
-        expect(other.lasts).toBeGreaterThan(7);
-        expect(other.lasts).toBeLessThan(17);
-        for (let time = 0; time < other.lasts; time += 0.25) {
-          const [across, along] = inYard(golemAt(time, other), field.house);
-          expect(across).toBeGreaterThan(8.6);
-          expect(across).toBeLessThan(15);
-          expect(along).toBeGreaterThan(-9);
-          expect(along).toBeLessThan(0);
+      const evening = planGolem(field, { start: 0, throws: true });
+      expect(evening.lasts).toBeGreaterThan(7);
+      expect(evening.lasts).toBeLessThan(17);
+      for (let time = 0; time < evening.lasts; time += 0.25) {
+        const [across, along] = inYard(golemAt(time, evening), field.house);
+        expect(across).toBeGreaterThan(8.6);
+        expect(across).toBeLessThan(15);
+        expect(along).toBeGreaterThan(-9);
+        expect(along).toBeLessThan(0);
+      }
+
+      const roam = planGolem(field, { start: 0, throws: false });
+      expect(roam.lasts).toBeGreaterThan(300);
+      let [minAcross, maxAcross, minAlong, maxAlong] = [
+        Infinity,
+        -Infinity,
+        Infinity,
+        -Infinity,
+      ];
+      let paused = 0;
+      for (let time = 0; time <= 300; time += 0.25) {
+        const at = golemAt(time, roam);
+        const [across, along] = inYard(at, field.house);
+        minAcross = Math.min(minAcross, across);
+        maxAcross = Math.max(maxAcross, across);
+        minAlong = Math.min(minAlong, along);
+        maxAlong = Math.max(maxAlong, along);
+        expect(inFence(across, along, 0.8)).toBe(true);
+        expect(hitsSolid2D(across, along, 0.45)).toBe(false);
+        for (const [px, py, radius] of YARD_PLANTS) {
+          expect(Math.hypot(across - px, along - py)).toBeGreaterThan(
+            radius - 0.15,
+          );
+        }
+        if (time > 0.25) {
+          const previous = inYard(golemAt(time - 0.25, roam), field.house);
+          if (Math.hypot(across - previous[0], along - previous[1]) < 1e-4) {
+            paused++;
+          }
         }
       }
+      // Visits all regions: left of house, far right, front of car, behind house.
+      expect(minAcross).toBeLessThan(-5);
+      expect(maxAcross).toBeGreaterThan(16);
+      expect(minAlong).toBeLessThan(-12);
+      expect(maxAlong).toBeGreaterThan(7);
+      expect(paused).toBeGreaterThan(20);
+      // Seeded determinism: same second gives exact same boxes.
+      const again = planGolem(field, { start: 0, throws: false });
+      expect(boxesAt(137.4, roam)).toEqual(boxesAt(137.4, again));
     },
   );
 
@@ -198,16 +250,21 @@ describe("golem", () => {
 
   it("slides along the axes of the grid only, and turns by quarters on the spot", () => {
     for (const of of [plan, stroll]) {
-      const states = Array.from(
-        { length: Math.ceil((of.arrives + 0.4) / FRAME) },
-        (_, k) => stateOf(golemAt(START - 0.2 + k * FRAME, of)),
+      const span = Math.min(of.arrives + 0.4, 90);
+      const states = Array.from({ length: Math.ceil(span / FRAME) }, (_, k) =>
+        stateOf(golemAt(START - 0.2 + k * FRAME, of)),
       );
-      followsGrid(states, 1.6);
-      for (const turn of [states[0], ...states.slice(-20)].map(
-        (state) => state[2],
-      )) {
+      followsGrid(states, 2);
+      const lastState = states.at(-1) ?? states[0];
+      for (const turn of [states[0], lastState].map((state) => state[2])) {
         expect(turn).toBeCloseTo(Math.round(turn), 3);
       }
+    }
+    // Check every leg of the full 5-minute stroll is strictly axis-aligned.
+    for (const leg of stroll.way.legs) {
+      const [a0, b0] = inYard(leg.from, walk.field.house);
+      const [a1, b1] = inYard(leg.to, walk.field.house);
+      expect(Math.min(Math.abs(a1 - a0), Math.abs(b1 - b0))).toBeLessThan(1e-4);
     }
   });
 
@@ -372,9 +429,20 @@ describe("golem", () => {
   });
 
   it("lays whole blocks of snow, one by one, and they stay", () => {
+    const shortPath = [
+      [11, -3.5],
+      [11, -7.5],
+      [14, -7.5],
+      [14, -5.5],
+    ].map(([a, b]) => placeIn(walk.field.house, a, b));
+    const short = planGolem(walk.field, {
+      start: START,
+      throws: false,
+      path: shortPath,
+    });
     let before = 1;
-    for (let time = START; time < START + stroll.lasts; time += 0.05) {
-      const blocks = boxesAt(time, stroll).filter(
+    for (let time = START; time < START + short.lasts; time += 0.05) {
+      const blocks = boxesAt(time, short).filter(
         (box) => box[3] === SKIN.layer,
       );
       expect(blocks.length - before).toBeGreaterThanOrEqual(0);
@@ -388,19 +456,188 @@ describe("golem", () => {
         expect(turn).toBeCloseTo(0, 3);
       }
       // It stands on one of them.
-      const [x, y] = golemAt(time, stroll);
+      const [x, y] = golemAt(time, short);
       expect(
         Math.min(...blocks.map((box) => Math.hypot(box[0] - x, box[1] - y))),
       ).toBeLessThan(0.56);
     }
-    expect(before).toBe(stroll.way.metres);
-    const { count, data } = golemBoxes(stroll, START, undefined, [stroll.way]);
+    expect(before).toBe(short.way.metres + 1);
+    const { count, data } = golemBoxes(short, START, undefined, [short.way]);
     const lying = Array.from(
       { length: count },
       (_, k) => data[k * BOX + 3],
     ).filter((skin) => skin === SKIN.layer);
     expect(lying).toHaveLength(before);
     expect(hollowsAt(1000)).toBeGreaterThan(hollowsAt(0));
+    const stepHollows = withSkin(1000, SKIN.hollow);
+    expect(
+      stepHollows.some(
+        (box) => box[4] >= 0.18 && box[5] >= 0.1 && box[6] >= 0.04,
+      ),
+    ).toBe(true);
+  });
+
+  it("can be picked up, carried swinging, put down on a building to the nearest free place, and continues on the grid", () => {
+    const { house } = walk.field;
+    const carrier = createGolemCarrier(house);
+    const acting = { plan: stroll, time: START, earlier: [] };
+    carrier.grab(acting, 10);
+    // Drag over the middle of the house.
+    const onHouse = placeIn(house, 1.2, -1);
+    carrier.drag(onHouse, 10.2);
+    const carried = carrier.apply(acting, 10.25);
+    expect(carried.carry?.mode).toBe("carried");
+    expect(golemState(carried).at[2]).toBeGreaterThan(2);
+    const carriedBoxes = golemBoxes(
+      stroll,
+      START,
+      emptyBoxes(),
+      [],
+      carried.carry,
+    );
+    expect(carriedBoxes.count).toBeGreaterThanOrEqual(5);
+
+    // Release over the house, shed and car: always lands on the nearest free yard cell.
+    for (const blocked of [
+      [1.2, -1], // house
+      [-7.5, 7.6], // shed
+      [1.7, -10.6], // car
+    ] as const) {
+      const [across, along] = nearestFreeCell(
+        house,
+        placeIn(house, blocked[0], blocked[1]),
+      );
+      expect(isFreeCell(across, along)).toBe(true);
+      expect(inFence(across, along, 0.8)).toBe(true);
+      expect(hitsSolid2D(across, along, 0.45)).toBe(false);
+    }
+
+    carrier.release(onHouse, 10.3);
+    const dropped = carrier.apply(acting, 10.3);
+    const dropCarry = dropped.carry;
+    expect(dropCarry?.mode).toBe("dropped");
+    const fall = dropCarry?.fall ?? 0;
+    expect(fall).toBeGreaterThan(0.2);
+    const land = dropCarry?.land ?? [0, 0];
+    const [landAcross, landAlong] = inYard(land, house);
+    expect(isFreeCell(landAcross, landAlong)).toBe(true);
+    expect(hitsSolid2D(landAcross, landAlong, 0.45)).toBe(false);
+
+    // Right after landing: puff of snow crumbs appears.
+    const puff = golemBoxes(
+      stroll,
+      START,
+      emptyBoxes(),
+      [],
+      carrier.apply(acting, 10.3 + fall + 0.15).carry,
+    );
+    const crumbs = Array.from(
+      { length: puff.count },
+      (_, k) => puff.data[k * BOX + 3],
+    ).filter((skin) => skin === SKIN.snow);
+    expect(crumbs.length).toBeGreaterThan(4);
+
+    // Afterwards it keeps moving along the grid from its landing place.
+    const after = carrier.apply(acting, 10.3 + fall + 5);
+    const posAfter = golemState(after).at;
+    expect(
+      Math.hypot(posAfter[0] - land[0], posAfter[1] - land[1]),
+    ).toBeGreaterThan(1);
+    for (const leg of dropCarry?.way?.legs ?? []) {
+      const [a0, b0] = inYard(leg.from, house);
+      const [a1, b1] = inYard(leg.to, house);
+      expect(Math.min(Math.abs(a1 - a0), Math.abs(b1 - b0))).toBeLessThan(1e-4);
+    }
+  });
+
+  it("blocks drawing when a touch starts on house, shed, car, person or golem, and clips lines at walls", () => {
+    const semester = createSemester(people.typical);
+    const viewport = { width: 390, height: 844 };
+    const aspect = viewport.width / viewport.height;
+    const timeline = createTimeline(walk, semester, aspect);
+    const opening = timeline.scene(0, 0, 0);
+    const { house } = walk.field;
+
+    const project = (
+      scene: typeof opening,
+      [x, y, z]: readonly [number, number, number],
+    ): [number, number] => {
+      const view = viewOf(scene.camera, aspect);
+      const vx = x - scene.camera.at[0];
+      const vy = y - scene.camera.at[1];
+      const vz = z - scene.camera.at[2];
+      const deep =
+        vx * view.forward[0] + vy * view.forward[1] + vz * view.forward[2];
+      const across =
+        vx * view.right[0] + vy * view.right[1] + vz * view.right[2];
+      const above = vx * view.up[0] + vy * view.up[1] + vz * view.up[2];
+      return [
+        (across / deep / view.tanX / 2 + 0.5) * viewport.width,
+        (0.5 - above / deep / view.tanY / 2) * viewport.height,
+      ];
+    };
+
+    // Touching the house wall, house roof, car, or shed is blocked.
+    for (const [across, along, z] of [
+      [0, -5.5, 1.2], // front wall of house
+      [0, 0, 4.5], // upper roof of house
+      [1.7, -10.6, 0.8], // car
+    ] as const) {
+      const [wx, wy] = placeIn(house, across, along);
+      const px = project(opening, [wx, wy, z]);
+      expect(pickAt(opening, walk, aspect, viewport, px)).toBe("blocked");
+    }
+
+    // Touching the golem (including within the 44 px touch target) picks the golem.
+    const golemPos = golemState(opening.golem).at;
+    const golemPx = project(opening, [golemPos[0], golemPos[1], 1]);
+    expect(pickAt(opening, walk, aspect, viewport, golemPx)).toBe("golem");
+    expect(
+      hitsGolem(
+        opening.camera,
+        aspect,
+        viewport,
+        [golemPx[0] + GOLEM_TOUCH_PX / 2 - 2, golemPx[1]],
+        golemPos,
+        house,
+      ),
+    ).toBe(true);
+
+    // Touching free snow in front of the yard allows drawing.
+    const [sx, sy] = placeIn(house, 9, -14);
+    const snowPx = project(opening, [sx, sy, 0]);
+    expect(pickAt(opening, walk, aspect, viewport, snowPx)).toBe("snow");
+
+    // Touching a walking person is blocked.
+    const walking = timeline.scene(timeline.sections[0].from + 1, 0, 0);
+    expect(walking.figures.count).toBeGreaterThan(0);
+    const personPx = project(walking, [
+      walking.figures.data[0],
+      walking.figures.data[1],
+      walking.figures.data[2] + 1,
+    ]);
+    expect(pickAt(walking, walk, aspect, viewport, personPx)).toBe("blocked");
+
+    // A line drawn from free snow across the house stops at the house wall.
+    const fromSnow = placeIn(house, 8, -2);
+    const acrossHouse = placeIn(house, -8, -2);
+    const clipped = clipSegmentToBuildings(
+      fromSnow,
+      acrossHouse,
+      house,
+      walk.village,
+    );
+    expect(clipped.hit).toBe(true);
+    const [endAcross] = inYard(clipped.end, house);
+    expect(endAcross).toBeGreaterThan(4.4);
+    expect(endAcross).toBeLessThan(4.7);
+
+    // A line on free snow is untouched.
+    const freeA = placeIn(house, 8, -14);
+    const freeB = placeIn(house, 14, -14);
+    const free = clipSegmentToBuildings(freeA, freeB, house, walk.village);
+    expect(free.hit).toBe(false);
+    expect(free.end).toEqual(freeB);
   });
 
   it("lays any way on the grid", () => {

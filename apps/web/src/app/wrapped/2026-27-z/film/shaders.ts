@@ -46,9 +46,8 @@ out vec3 vAt; out vec4 vOwn; out vec2 vIn, vOn; out float vDeep, vPress, vSoft, 
 const vec2 HALF=vec2(.4,.3);
 void main(){
   vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
-  // A wrong answer has the moment in its mark in which the storm fills it: 2 is the first one, 3 the last.
-  float full=abs(aPlace.w)>1.5?smoothstep(0.,.09,uFilled*1.09-abs(aPlace.w)+2.):0.;
-  if(full>=1.){ gl_Position=vec4(2.,2.,2.,1.); return; }
+  // A wrong answer has the moment in its mark in which the storm fills a part of it: 2 is the first one, 3 the last.
+  float wrong=step(1.5,abs(aPlace.w)), full=wrong*.56*smoothstep(0.,.09,uFilled*1.09-abs(aPlace.w)+2.), clear=(1.-wrong)*uFilled;
   // Crumbs lie far from the boot. Where they are too small to see, or trodden
   // down, there is no need to draw their part of the picture.
   vec2 tight=mix(vec2(1.),vec2(.54,.42),max(uTight,smoothstep(.12,.4,aKind.w)));
@@ -63,7 +62,7 @@ void main(){
   vAt=vec3(c.x*.5+.5,(c.y*sign(aPlace.w))*.5+.5,floor(aKind.x)); vOn=p;
   float snow=max(0.,uWeek-aKind.z)*uRest;           // new snow since then
   float own=uFirst+float(gl_InstanceID), marked=step(uMarked.x,own)*step(own+.5,uMarked.y)*uMarked.z;
-  vSoft=snow*(1.-marked)+full*1.6; vDeep=aKind.y*exp(-snow*(1.-marked)*.6)*(1.+.35*marked)*(1.-full)*(1.-full);
+  vSoft=snow*(1.-marked)*(1.-.8*clear)+full*1.6; vDeep=aKind.y*exp(-snow*(1.-marked)*(1.-clear)*.6)*(1.+max(.35*marked,.22*clear))*(1.-full)*(1.-full);
   vPress=clamp((uNow-own)/uPress,0.,1.);
   vTrod=aKind.w;
 }`;
@@ -81,7 +80,7 @@ void main(){
   vec2 t=vAt.xy*vec2(512.,384.); vec2 tx=dFdx(t), ty=dFdy(t); float far=max(dot(tx,tx),dot(ty,ty));
   float near=min(dot(tx,tx),dot(ty,ty)), soft=vSoft*17.+vTrod*20., wide=mix(far,near,.6)*.55;
   float lod=.5*log2(max(wide+soft*soft,1.));
-  if(uFar>0.){
+  if(uFar>=1.){
     // Smaller than a few pixels: how deep, and the share that is pressed down.
     float h=textureLod(uPrints,vAt,lod).r*vDeep*(.72+.5*vOwn.w)*roll*uDeep; if(h>0.) h=min(h,.016)*.42;
     vec2 e=smoothstep(vec2(1.),vec2(.80,.76),abs(vIn)); h*=e.x*e.y;
@@ -91,25 +90,27 @@ void main(){
     h=h*(1.-burst)-burst*.038*uDeep; a+=burst;
     o=vec4(h,a,(1.-smoothstep(0.,.6,vSoft))*smoothstep(.0022,.009,abs(h))*(1.-.6*vTrod),a); return;
   }
+  float nearDetail=1.-uFar;
   // Lumps of a few centimetres, the same for every print that lies here.
   float grit=.5*log2(max(max(dot(dFdx(vOn),dFdx(vOn)),dot(dFdy(vOn),dFdy(vOn)))*155000.,1.));
   vec2 l1=textureLod(uLumps,vOn/1.3,max(grit,3.)).rg-.5, l2=textureLod(uLumps,vOn/2.9+.37,max(grit-1.,3.)).rg-.5;
-  float lump=clamp((l1.x+l1.y)*2.6+(l2.x-l2.y)*2.2,-1.,1.);
+  float lump=clamp((l1.x+l1.y)*2.6+(l2.x-l2.y)*2.2,-1.,1.)*nearDetail;
   // The edge gives way here and there, and the foot is a little askew.
-  vec3 at=vAt; at.xy+=(vOwn.zw-.5)*.02+.006*sin(vec2(at.y*17.+vOwn.x*40.,at.x*13.+vOwn.y*40.))+vec2(l2.x,l1.y)*.03;
+  vec3 at=vAt; at.xy+=((vOwn.zw-.5)*.02+.006*sin(vec2(at.y*17.+vOwn.x*40.,at.x*13.+vOwn.y*40.))+vec2(l2.x,l1.y)*.03)*nearDetail;
   float h=textureLod(uPrints,at,lod).r, body=textureLod(uPrints,at,max(lod,1.)+2.6).r;
-  h+=(h-body)*1.1*smoothstep(-.02,-.05,body)*(1.-vTrod);   // the sole, as clear as low light shows it
+  h+=(h-body)*1.1*smoothstep(-.02,-.05,body)*(1.-vTrod)*nearDetail;   // the sole, as clear as low light shows it
   // Some drag the heel, some kick the toe forward.
   float slip=(vOwn.z-.5)*2.; slip=sign(slip)*smoothstep(.3,1.,abs(slip))*.085;
-  h=min(h,textureLod(uPrints,at+vec3(slip,(vOwn.w-.5)*.05,0.),lod+1.2).r*(.25+.35*vOwn.x));
+  h=mix(h,min(h,textureLod(uPrints,at+vec3(slip,(vOwn.w-.5)*.05,0.),lod+1.2).r*(.25+.35*vOwn.x)),nearDetail);
   // Heel, toe or one side carries more of the weight.
-  h*=1.+(vAt.x-.5)*(vOwn.y-.5)*2.6+(vAt.y-.5)*(vOwn.x-.5)*3.;
+  h*=1.+((vAt.x-.5)*(vOwn.y-.5)*2.6+(vAt.y-.5)*(vOwn.x-.5)*3.)*nearDetail;
   h*=vDeep*(.72+.5*vOwn.w)*roll*uDeep;
   // What it pushed out lies in crumbs, not in a ring.
   if(h>0.) h=min(h,.016)*clamp(.42+lump*1.1,0.,1.);
   vec2 e=smoothstep(vec2(1.),vec2(.80,.76),abs(vIn)); h*=e.x*e.y;
   // Near: inside or outside. Far: the share of the pixel that is pressed down.
-  float a=mix(smoothstep(0.,.014,-h),clamp(-h/(.05*mix(1.,vDeep,.75)*uDeep),0.,1.)*pow(min(vDeep,1.),1.3),smoothstep(3.2,5.2,.5*log2(max(wide,1.))));
+  float aFar=clamp(-h/(.05*mix(1.,vDeep,.75)*uDeep),0.,1.)*pow(min(vDeep,1.),1.3);
+  float a=mix(smoothstep(0.,.014,-h),aFar,max(uFar,smoothstep(3.2,5.2,.5*log2(max(wide,1.)))));
   // On trodden snow a boot finds a floor: it leaves its sole, but no wall and no crumbs.
   float floored=(-.060+(h+.060)*.62)*a; h=mix(h,h<0.?floored:h*.08,vTrod);
   // Beside older prints the snow between them breaks down too.
@@ -138,10 +139,11 @@ in vec2 vN; layout(location=0) out vec4 o;
 uniform sampler2D uH, uMicro, uShadeA, uShadeB, uMask, uMacro, uSlopes, uLooks, uDrifts, uAround; uniform mediump sampler2DArray uSunny;
 uniform vec4 uFieldBox, uAroundBox; uniform vec2 uSunAt; // where the drifts are; which two of sixteen suns
 uniform mat3 uGround; uniform vec3 uCam, uRight, uUp, uForward; uniform vec2 uTan, uSize;
-uniform float uOver, uTime, uExposure, uRelief, uSteps, uNightly;
+uniform float uOver, uTime, uExposure, uRelief, uSteps, uNightly, uRefTall, uHasPrints;
 uniform vec3 uLight, uHorizon, uSource, uSky;         // direction, sun or moon, sky
 uniform vec4 uBoxA, uBoxB; uniform float uShare;      // two maps of what is large, one a moment older: centre, half size
-uniform float uGrain, uHaze, uMasked, uMarked; uniform sampler2D uTint;
+uniform float uGrain, uHaze, uMasked, uMarked; uniform sampler2D uTint, uCoverA, uCoverB;
+uniform vec4 uCoverBoxA, uCoverBoxB;
 
 ${NOISE}
 float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
@@ -152,38 +154,50 @@ ${FILM}
 ${EDGES}
 ${PLACE}
 ${RELIEF}
-vec4 largeAt(vec2 p){ return mix(texture(uShadeA,(p-uBoxA.xy)/uBoxA.zw*.5+.5),texture(uShadeB,(p-uBoxB.xy)/uBoxB.zw*.5+.5),uShare); }
+vec4 largeAt(vec2 p){ vec4 b=texture(uShadeB,(p-uBoxB.xy)/uBoxB.zw*.5+.5); return uShare>=.999?b:mix(texture(uShadeA,(p-uBoxA.xy)/uBoxA.zw*.5+.5),b,uShare); }
 /** How high one of the sixteen suns has to stand to be seen from here. */
 float needs(int k, vec2 at, vec2 dx, vec2 dy){ float v=textureGrad(uSunny,vec3(at,float(k>>2)),dx,dy)[k&3]; return v*v*${HIGHEST.toFixed(2)}; }
 
 void main(){
   vec3 dir=normalize(uForward+uRight*vN.x*uTan.x+uUp*vN.y*uTan.y);
   float down=max(-dir.z,1e-4), reach=uCam.z/down;
-  vec2 p=uCam.xy+dir.xy*reach, px1=dFdx(p), px2=dFdy(p);
-  float px=reach*uTan.y*2./uSize.y;                   // metres per pixel, across the view
+  vec2 p=uCam.xy+dir.xy*reach; float resScale=uSize.y/uRefTall;
+  vec2 px1=dFdx(p)*resScale, px2=dFdy(p)*resScale;
+  float px=reach*uTan.y*2./uRefTall;                  // metres per reference pixel, invariant to canvas scale
   // 0. the lane: walk down the view ray over its real heights, in steps as long as the free way allows
-  vec2 aslant=dir.xy/down, lane=onLane(p), mapped=mapOf(lane), mx=dFdx(mapped), my=dFdy(mapped); float z=0.;
+  vec2 aslant=dir.xy/down, lane=onLane(p), mapped=mapOf(lane), mx=dFdx(mapped)*resScale, my=dFdy(mapped)*resScale; float z=0.;
   if(abs(mx.y)+abs(my.y)>.4){ mx=vec2(0.); my=mx; }    // the seam where the map begins again
+  // Skip ground shading where an opaque foreground person or house completely overwrites this pixel.
+  vec2 fc=gl_FragCoord.xy;
+  if(fc.x>=uCoverBoxA.x&&fc.y>=uCoverBoxA.y&&fc.x<uCoverBoxA.z&&fc.y<uCoverBoxA.w){
+    if(texelFetch(uCoverA,ivec2(fc-uCoverBoxA.xy),0).a>.995) discard;
+  }
+  if(fc.x>=uCoverBoxB.x&&fc.y>=uCoverBoxB.y&&fc.x<uCoverBoxB.z&&fc.y<uCoverBoxB.w){
+    if(texelFetch(uCoverB,ivec2(fc-uCoverBoxB.xy),0).a>.995) discard;
+  }
   { const float TOP=.95; vec2 s=vec2(dot(aslant,ASIDE),dot(aslant,ALONG)); s.x-=(.0405*cos(lane.y*.045)+.039*cos(lane.y*.13))*s.y; float far=lane.x-s.x*TOP;
     if(min(abs(lane.x),abs(far))<7.4||lane.x*far<0.){
-      float lod=max(0.,log2(px/.026)), k=1./(1.+1.7*length(s)), last=TOP, was=TOP; z=TOP;
-      for(int i=0;i<26;i++){ vec2 l=lane-s*z; float gap=z-(abs(l.x)<7.5?heightAt(l,lod):0.);
-        if(gap<=.0015){ for(int n=0;n<3;n++){ float m=mix(z,last,clamp(-gap/max(was-gap,1e-4),.08,.92)); vec2 q=lane-s*m; float g=m-(abs(q.x)<7.5?heightAt(q,lod):0.); if(g<=0.){ z=m; gap=g; } else { last=m; was=g; } } break; }
-        last=z; was=gap; z-=max(gap*k,.006+px*.12); }
+      float lod=max(0.,log2(px/.026)), k=1./(1.+1.7*length(s));
+      // Only start low when the entire ray up to TOP stays inside the flat road between the banks.
+      float start=(abs(lane.x)<1.3&&abs(far)<1.3)?.12:TOP;
+      float last=start, was=start; z=start;
+      int maxSteps=px>.08?8:24; float stepMin=px>.08?.035+px*.22:.007+px*.12;
+      for(int i=0;i<24;i++){ if(i>=maxSteps) break; vec2 l=lane-s*z; float hLane=abs(l.x)<7.5?heightAt(l,lod):0., gap=z-hLane;
+        if(gap<=.002){ if(z>-.002||abs(hLane)>.002){ for(int n=0;n<2;n++){ float m=mix(z,last,clamp(-gap/max(was-gap,1e-4),.08,.92)); vec2 q=lane-s*m; float g=m-(abs(q.x)<7.5?heightAt(q,lod):0.); if(g<=0.){ z=m; gap=g; } else { last=m; was=g; } } } break; }
+        last=z; was=gap; z-=max(gap*k,stepMin); }
       p-=aslant*z; lane=onLane(p); mapped=mapOf(lane);
     } }
   // 1. relief: walk down the view ray until it meets the snow
   float h=0.;
   // One blurred look at the prints: where there are none, nothing has to be searched.
-  vec4 wide=textureLod(uH,uvOf(p),clamp(log2(.3/px),1.5,5.)); bool walked=wide.g+wide.b>1e-4;
+  vec4 wide=uHasPrints>.5?textureLod(uH,uvOf(p),clamp(log2(.3/px),1.5,5.)):vec4(0.); bool walked=wide.g+wide.b>1e-4;
   if(uRelief>0.&&walked){
     vec2 slope=dir.xy/down; const float TOP=.036, LOW=-.105;
-    float n=uRelief, z=TOP, last=TOP, dz=(TOP-LOW)/n, was=0.;
-    for(float i=0.;i<n;i++){ z=TOP-dz*(i+1.); float g=H(p-slope*z); if(g>=z){ 
-      // Between two steps: halve the gap, then a straight line.
-      for(int k=1;k<3;k++){ float m=(last+z)*.5, gm=H(p-slope*m); if(gm>=m){ z=m; g=gm; } else { last=m; was=gm; } }
+    float n=4., z=TOP, last=TOP, dz=(TOP-LOW)/n, was=0.;
+    for(float i=0.;i<4.;i++){ z=TOP-dz*(i+1.); float g=H(p-slope*z); if(g>=z){
+      float m=(last+z)*.5, gm=H(p-slope*m); if(gm>=m){ z=m; g=gm; } else { last=m; was=gm; }
       float a=last-was, b=g-z; z=mix(last,z,a/max(a+b,1e-5)); break; } last=z; was=g; }
-    p=p-slope*z;
+    p=p-slope*(z*uRelief);
   }
   vec4 snow=walked?textureLod(uH,uvOf(p),0.):vec4(0.); h=snow.r;
   float cover=snow.g, fresh=snow.b, packed=cover*(.35+.65*fresh);
@@ -224,35 +238,40 @@ void main(){
   if(abs(lane.x)<7.45){
     vec3 s=textureGrad(uSlopes,mapped,mx,my).rgb; vec4 look=textureGrad(uLooks,mapped,mx,my);
     // What is smaller than a hand would only flicker while the camera moves: it counts in full from near by alone.
-    float near=smoothstep(.009,.003,px); vec2 large=textureGrad(uSlopes,mapped,max(abs(mx),vec2(.25/SPAN.x,0.)),max(abs(my),vec2(0.,.25/SPAN.y))).rg; s.rg=.5+(large-.5)*mix(.82,.95,near)+(s.rg-large)*mix(.3,.85,near);
+    float near=smoothstep(.009,.003,px);
+    if(px<.045){ vec2 large=textureGrad(uSlopes,mapped,max(abs(mx),vec2(.25/SPAN.x,0.)),max(abs(my),vec2(0.,.25/SPAN.y))).rg; s.rg=.5+(large-.5)*mix(.82,.95,near)+(s.rg-large)*mix(.3,.85,near); }
+    else s.rg=.5+(s.rg-.5)*.82;
     vec2 k=(s.xy*2.-1.)*${STEEP.toFixed(1)}; k-=k/max(length(k),1e-3)*min(length(k),.004);
     gd=gd*(1.-s.z)+ASIDE*k.x+ALONG*k.y; rough=s.z; sky=look.r; dirt=look.g; thin=look.b; glaze=max(glaze,look.a*.8);
     // The sun behind the banks: its height for this place was found out before.
-    int n=int(uSunAt.x); float must=mix(needs(n,mapped,mx,my),needs(n+1,mapped,mx,my),uSunAt.y), blur=rise*mix(.16,.4,uNightly)+.006; lies=mix(1.,smoothstep(-blur,blur,rise-must),mix(.94,1.,near)*smoothstep(7.4,5.4,abs(lane.x)));   // where its map ends the shadow runs out
+    int n=int(uSunAt.x); float must=uSunAt.y<.002?needs(n,mapped,mx,my):mix(needs(n,mapped,mx,my),needs(n+1,mapped,mx,my),uSunAt.y), blur=rise*mix(.16,.4,uNightly)+.006; lies=mix(1.,smoothstep(-blur,blur,rise-must),mix(.94,1.,near)*smoothstep(7.4,5.4,abs(lane.x)));   // where its map ends the shadow runs out
     // And what lies right here, too small for that.
-    if(near>0.&&lies>0.){ vec2 lt=vec2(dot(to,ASIDE),dot(to,ALONG)); float t=.022+px*.5; for(int i=0;i<4;i++){ lies=min(lies,1.-smoothstep(.0,.010+t*.06,heightAt(lane+lt*t,0.)-z-t*rise-.004)*near); t*=1.8; } }
+    if(near>0.&&lies>0.){ vec2 lt=vec2(dot(to,ASIDE),dot(to,ALONG)); float t=.024+px*.5; for(int i=0;i<3;i++){ lies=min(lies,1.-smoothstep(.0,.010+t*.06,heightAt(lane+lt*t,0.)-z-t*rise-.004)*near); t*=2.1; } }
   }
-  vec2 gs=grad(uMicro,p/1.3,.9)*(mix(.135,.40,fresh)+.22*rough*smoothstep(.011,.003,px))*(1.-packed*.4)*(1.-glaze*.6);
+  vec2 gs=px<.085?grad(uMicro,p/1.3,.9)*(mix(.135,.40,fresh)+.22*rough*smoothstep(.011,.003,px))*(1.-packed*.4)*(1.-glaze*.6)*smoothstep(.085,.055,px):vec2(0.);
   if(rough>0.&&px<.008) gs+=grad(uMicro,p.yx/.61+.3,.9)*.30*rough*smoothstep(.008,.003,px);
   if(px<.06) gs+=grad(uMicro,p/8.7,.9)*.11*smoothstep(.06,.025,px)*(1.-packed);   // the crust is never quite even
   g+=gd+gs; gsoft+=gd+gs*.6;
   vec3 N=normalize(vec3(-g,1.)), Ns=normalize(vec3(-gsoft,1.));
   // 4. how much sky a point sees: hollows against their surroundings
   float occ=0.;
-  if(walked) for(int i=0;i<3;i++){ float r=.018*pow(2.6,float(i)); if(r<=px) continue; float m=textureLod(uH,uv,log2(r/px)).r; occ+=max(0.,(m-h)/r)*(i==0?.35:i==1?.6:.8); }
+  if(walked) for(int i=0;i<3;i++){ float r=.018*pow(2.6,float(i)), w=smoothstep(r,r*.5,px); if(w<=0.) continue; float m=textureLod(uH,uv,log2(max(r/px,1.))).r; occ+=w*max(0.,(m-h)/r)*(i==0?.35:i==1?.6:.8); }
   float open=1./(1.+occ*1.1)*mix(sky,1.,.35*uNightly)*made.b;
   // 5. shadow in the prints: walk towards the light over the same height
-  float jit=ign(gl_FragCoord.xy)*.9;
-  float vis=1., far=min((.035-h)/max(rise,.02),1.5);
-  float lookLod=clamp(log2(far*.5/px),2.,7.); vec4 ahead=textureLod(uH,uvOf(p+to*far*.5),lookLod);
-  if(ahead.g+ahead.b+wide.g+wide.b>1e-4){
-    #define CLEAR(t) ((h+(t)*rise+.0012-H(p+to*(t)))/(.0050+(t)*.024+px*rise*.8)+1.)
-    float at=.5;
-    for(float i=0.;i<uSteps;i++){ float s=(i+jit+.15)/uSteps, t=s*s*far+px*.6, v=CLEAR(t); if(v<vis){ vis=v; at=s; } if(vis<=0.) break; }
-    // The crest of a rim is narrower than a step: look again around the closest one.
-    if(vis>0.&&vis<1.&&px<.045) for(float k=-1.;k<=1.;k++){ float s=max(at+(k*.36+.1)/uSteps,0.), t=s*s*far+px*.6; vis=min(vis,CLEAR(t)); }
+  float vis=1., marchW=uHasPrints>.5?1.-smoothstep(.075,.095,px):0.;
+  if(marchW>0.){
+    float jit=ign(floor(gl_FragCoord.xy/resScale))*.9;
+    float far=min((.035-h)/max(rise,.02),1.5);
+    float lookLod=clamp(log2(far*.5/px),2.,7.); vec4 ahead=textureLod(uH,uvOf(p+to*far*.5),lookLod);
+    if(ahead.g+ahead.b+wide.g+wide.b>1e-4){
+      #define CLEAR(t) ((h+(t)*rise+.0012-H(p+to*(t)))/(.0050+(t)*.024+px*rise*.8)+1.)
+      float at=.5;
+      for(float i=0.;i<uSteps;i++){ float s=(i+jit+.15)/uSteps, t=s*s*far+px*.6, v=CLEAR(t); if(v<vis){ vis=v; at=s; } if(vis<=0.) break; }
+      // The crest of a rim is narrower than a step: look again around the closest one.
+      if(vis>0.&&vis<1.&&px<.045) for(float k=-1.;k<=1.;k+=2.){ float s=max(at+(k*.4+.08)/uSteps,0.), t=s*s*far+px*.6; vis=min(vis,CLEAR(t)); }
+    }
+    vis=mix(1.,clamp(vis,0.,1.),marchW);
   }
-  vis=clamp(vis,0.,1.);
   // A print smaller than a pixel still holds its shadow: count the share of it.
   // Where prints lie on prints the ground is rough, and some of it stands in the light.
   float sub=smoothstep(.022,.085,px)*(1.-pow(1.-cover,mix(1.25,2.6,smoothstep(.06,.17,px))));
@@ -311,7 +330,7 @@ void main(){
   }
   c=mix(c,uHorizon,(1.-exp(-reach*uHaze)));
   vec3 f=edges(film(c),vN,uNightly);
-  float n=hash(gl_FragCoord.xy+floor(uTime*24.)*vec2(17.3,9.1))-.5; f+=n*uGrain;
+  float n=hash(floor(gl_FragCoord.xy/resScale)+floor(uTime*24.)*vec2(17.3,9.1))-.5; f+=n*uGrain;
   o=vec4(f,1.);
 }`;
 
@@ -493,6 +512,7 @@ void main(){
     float at=vP.y-foot.y-lean*vRise*t-lean*vRise*t*t/span*.6, r=.0020+.003*smoothstep(.75,.9,t/span);
     dark+=(clamp(at+r,-s,s)-clamp(at-r,-s,s))/(2.*s);
   }
+  dark*=1.-smoothstep(.055,.09,uPixel);
   o=vec4(mix(vec3(1.),vShade,min(dark,.9)),1.);
 }`;
 

@@ -1,5 +1,5 @@
 import type { Semester } from "../story/semester";
-import type { Day, Lapse } from "./lapse";
+import type { Lapse } from "./lapse";
 import { lapseOf } from "./lapse";
 import { clamp } from "./math";
 import type { Piece } from "./pace";
@@ -17,6 +17,10 @@ const COMES = 2.8;
 const LOOKS = 1.5;
 /** Steps from there to the first print: with half a step both feet are side by side. */
 export const NEAR = 4.5;
+/** Steps a second at the end of the time-lapse. From there on the steps are longer: so many of them a second, and for so many seconds. */
+const TURNS = 2.2;
+const GOES = 1.82;
+const BENDS = 0.6;
 /** Steps a second on the way home, at least and at most. */
 const HOME = [1.55, 2.5] as const;
 /** Seconds in which the camera goes up until the whole village is in the picture. */
@@ -31,7 +35,6 @@ export interface Beats {
   /** Steps since the first print, and how many of them a second. */
   stepsAt: (time: number) => number;
   lapse: Lapse | null;
-  days: readonly Day[];
   /** The storm fills the wrong prints; null when nothing was wrong. */
   storm: [number, number] | null;
   /** Clouds come over the number, all but a part of it. */
@@ -45,7 +48,7 @@ export interface Beats {
 
 /** Everything that happens, in seconds. */
 export function planned(walk: Walk, semester: Semester): Beats {
-  const { ring, count, text, others, days, fills } = walk;
+  const { ring, count, text, others, track, fills } = walk;
   const sections: Section[] = [];
   let at = 0;
   const begin = (id: SectionId): Section => {
@@ -59,7 +62,7 @@ export function planned(walk: Walk, semester: Semester): Beats {
   };
 
   // Down the lane, a look at us, and out into the snow, one step after the other.
-  const first = days.at(0)?.first ?? ring?.to ?? count;
+  const first = track?.first ?? ring?.to ?? count;
   const single = Math.min(ring?.from ?? count, 6);
   const pieces: Piece[] = [
     [COMES, OUT],
@@ -96,28 +99,42 @@ export function planned(walk: Walk, semester: Semester): Beats {
     at = question.calm + 0.9;
   }
 
-  const lapse = days.length === 0 ? null : lapseOf(days, at);
+  const before = COMES * OUT + NEAR;
+  // Straight on from the last step that is counted.
+  const out = pace([...pieces, [6, ROUND]]);
+  const lapse =
+    track === null
+      ? null
+      : lapseOf(
+          walk,
+          track,
+          whenIs((time) => out(time) - before, first, starts, at + 6),
+          at,
+          ROUND,
+          TURNS,
+        );
   if (lapse !== null) {
     if (lapse.record === null || lapse.record[0] - lapse.from > 1.6) {
       const term = begin("semester");
       term.said = at + 0.5;
-      at = lapse.record?.[0] ?? lapse.to;
+      at = lapse.record?.[0] ?? lapse.written;
       term.calm = lapse.calmBefore(at);
     }
     if (lapse.record !== null) {
       const week = begin("week");
       week.said = lapse.record[0] + 0.3;
-      at = lapse.record[2] + 0.2;
+      at = lapse.record[2];
       week.calm = lapse.record[1];
     }
   } else if (count > first) {
     // So few steps that each of them is seen.
     at += (count - first) / OUT;
   }
+  // Its words come when it can be read, and stay until nobody is at work any more.
+  at = Math.max(at, lapse?.written ?? at);
   const whole = begin("whole");
-  at = Math.max(at, (lapse?.to ?? at) - 0.1);
   whole.said = at + 0.3;
-  whole.calm = whole.said + 0.6;
+  whole.calm = Math.max(whole.said + 0.6, lapse?.to ?? 0);
   at = whole.calm + PEACE;
 
   const quiz = semester.quizzes.at(0);
@@ -141,14 +158,16 @@ export function planned(walk: Walk, semester: Semester): Beats {
       storm = [at + 1.1, at + 1.1 + clamp(fills.length / 80, 3.3, 4.3)];
     }
     answers.said = at + 0.36;
-    answers.calm = (storm?.[1] ?? at + 0.4) + 0.8;
+    // Near by one sees what is left, then all of it.
+    answers.calm = storm === null ? at + 1.2 : storm[1] + 1.4;
     at = answers.calm + PEACE;
   }
   if (walk.field.hours !== null) {
     const hours = begin("hours");
     hours.said = at + 1.8;
-    hours.calm = hours.said + 0.6;
-    at = hours.calm + PEACE + 0.3;
+    // The shadows still grow while one looks.
+    hours.calm = hours.said + 1.5;
+    at = hours.calm + 1.2;
   }
   if (others !== null) {
     const people = begin("others");
@@ -176,8 +195,8 @@ export function planned(walk: Walk, semester: Semester): Beats {
   night.to = night.calm + 0.4;
 
   // The way out and the way home, each with speeds that never jump.
-  const home = (since: number): Piece[] => {
-    const cadence = clamp(homeward / (inside - since), HOME[0], HOME[1] * 1.1);
+  const home = (since: number, wanted: number): Piece[] => {
+    const cadence = clamp(wanted / (inside - since), HOME[0], HOME[1] * 1.1);
     const slow = sections
       .filter(({ from, id }) => from > since && id !== "night" && id !== "rank")
       .flatMap(({ said, to }) => [[said + 0.4, to - 0.2] as const]);
@@ -193,10 +212,9 @@ export function planned(walk: Walk, semester: Semester): Beats {
       (all, [seconds, speed]) => all + seconds * speed,
       0,
     );
-    const scale = Math.min(homeward / sum, cadence * 1.3);
+    const scale = Math.min(wanted / sum, cadence * 1.3);
     return parts.map(([seconds, speed]) => [seconds, speed * scale]);
   };
-  const before = COMES * OUT + NEAR;
   const made =
     pieces.reduce((sum, [seconds, cadence]) => sum + seconds * cadence, 0) -
     before;
@@ -205,14 +223,21 @@ export function planned(walk: Walk, semester: Semester): Beats {
     const since =
       pieces.reduce((sum, [seconds]) => sum + seconds, 0) +
       (count - made) / OUT;
-    const way = pace([...pieces, [(count - made) / OUT, OUT], ...home(since)]);
+    const way = pace([
+      ...pieces,
+      [(count - made) / OUT, OUT],
+      ...home(since, homeward),
+    ]);
     stepsAt = (time) => Math.min(way(time) - before, count + homeward - 1);
   } else {
-    const out = pace([...pieces, [6, ROUND]]);
-    const back = pace(home(lapse.to));
+    const back = pace([
+      [BENDS, GOES],
+      ...home(lapse.to + BENDS, homeward - BENDS * GOES),
+    ]);
     stepsAt = (time) =>
       time < lapse.to
-        ? out(time) - before
+        ? Math.min(out(time) - before, first) +
+          Math.max(0, lapse.madeAt(time) - first)
         : Math.min(count + back(time - lapse.to), count + homeward - 1);
   }
   const stands = whenIs(stepsAt, -NEAR - 0.02, 0, starts);
@@ -221,7 +246,6 @@ export function planned(walk: Walk, semester: Semester): Beats {
     look: [Math.min(stands, COMES), COMES + LOOKS],
     stepsAt,
     lapse,
-    days,
     storm,
     cloud,
     late,

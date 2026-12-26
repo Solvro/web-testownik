@@ -14,6 +14,10 @@ export interface FilmProps {
   onClose: () => void;
   /** The film cannot be shown, or not any more: something else has to take its place. */
   onFail: (reason: FilmFailure) => void;
+  /** Loading progress from 0 to 1 (1 once the first picture has been drawn). */
+  onProgress?: (progress: number) => void;
+  /** Starts playing as soon as the film is ready. */
+  autoStart?: boolean;
 }
 
 /** No WebGL2; its files did not arrive; the graphics were lost and did not come back. */

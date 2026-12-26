@@ -88,7 +88,7 @@ const OVER = 1.1;
 const CHUNK = 48;
 
 /** Seconds between two maps of the large shadows. */
-const RENEW = 0.2;
+const RENEW = 0.32;
 const HASTY = 0.075;
 /** What is highest and furthest out of house, shed and car: across, along, up. */
 const HOME_CORNERS = [
@@ -713,8 +713,9 @@ export async function createEngine(
     return height;
   };
 
-  const drawPrints = (scene: Scene, view: View) => {
+  const drawPrints = (scene: Scene, view: View): boolean => {
     const { at, program } = print;
+    let any = false;
     gl.useProgram(program);
     gl.uniformMatrix3fv(at.uGround, false, view.ground);
     gl.uniform1f(at.uOver, OVER);
@@ -725,9 +726,10 @@ export async function createEngine(
     // From far away a pixel averages rim and sole; deeper prints make up for it.
     const reach = reachOf(scene.camera);
     const deep = 1 + 0.5 * clamp((reach - 8) / 60);
-    const pixel = (reach * view.tanY * 2) / canvas.height;
+    const refTall = Math.sqrt(740_610 * (canvas.height / canvas.width));
+    const pixel = (reach * view.tanY * 2) / refTall;
     gl.uniform1f(at.uTight, clamp((pixel - 0.007) / 0.008));
-    gl.uniform1f(at.uFar, pixel > 0.055 ? 1 : 0);
+    gl.uniform1f(at.uFar, smooth(0.038, 0.062, pixel));
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, prints);
     gl.uniform1i(at.uPrints, 0);
@@ -757,6 +759,7 @@ export async function createEngine(
       gl.uniform1f(at.uPress, Math.max(1e-3, press));
       const last = Math.min(total, Math.ceil(now));
       const draw = (first: number, count: number) => {
+        any = true;
         for (const [slot, buffer] of buffers.entries()) {
           gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
           gl.enableVertexAttribArray(slot);
@@ -779,12 +782,17 @@ export async function createEngine(
         }
       }
     };
-    walked(mine, scene.now, scene.press, true);
+    if (scene.now > 0) {
+      walked(mine, scene.now, scene.press, true);
+    }
     if (theirs !== null && scene.others > 0) {
       walked(theirs, scene.others, 60, false);
     }
     gl.disable(gl.BLEND);
-    drawPaws(view.ground, OVER, pixel);
+    if (drawPaws(view.ground, OVER, pixel)) {
+      any = true;
+    }
+    return any;
   };
 
   const tintOf = sized(gl.R8);
@@ -805,7 +813,8 @@ export async function createEngine(
     gl.uniformMatrix3fv(at.uGround, false, view.ground);
     gl.uniform1f(at.uOver, OVER);
     // From far away a print would be smaller than a pixel.
-    const pixel = (reachOf(camera) * view.tanY * 2) / canvas.height;
+    const refTall = Math.sqrt(740_610 * (canvas.height / canvas.width));
+    const pixel = (reachOf(camera) * view.tanY * 2) / refTall;
     gl.uniform1f(at.uWide, Math.max(1, pixel / 0.07) * 1.15);
     gl.enable(gl.BLEND);
     gl.blendEquation(gl.MAX);
@@ -886,7 +895,7 @@ export async function createEngine(
   }));
   type Shade = (typeof shades)[number];
   const shadeSize = () =>
-    canvas.height > canvas.width ? [640, 1280] : [1280, 640];
+    canvas.height > canvas.width ? [512, 1024] : [1024, 512];
   const SHADE_PARTS: ((shade: Shade, scene: Scene, view: View) => void)[] = [
     // The shadow of the house, and of drifts and banks.
     (shade, { light, night, windows }) => {
@@ -954,7 +963,7 @@ export async function createEngine(
   const plan = (shade: Shade, scene: Scene, more: number) => {
     const view = viewOf(scene.camera, canvas.width / canvas.height);
     shade.scene = scene;
-    shade.size = [canvas.width, canvas.height].join(" ");
+    shade.size = shadeSize().join(" ");
     shade.key = "";
     shade.box = groundOf(scene.camera, view, more);
     shade.done = 0;
@@ -977,7 +986,7 @@ export async function createEngine(
     const [, now, next] = shades;
     const { time } = scene;
     const shown = now.scene?.time ?? 0;
-    const fits = now.size === [canvas.width, canvas.height].join(" ");
+    const fits = now.size === shadeSize().join(" ");
     if (
       later === null ||
       now.scene === null ||
@@ -993,7 +1002,7 @@ export async function createEngine(
       shadeShare = 1;
       nextView = null;
       if (!fits || key !== now.key) {
-        const view = plan(now, scene, later === null ? 1.02 : 1.05);
+        const view = plan(now, scene, 1.05);
         while (now.done < SHADE_PARTS.length) {
           drawPart(now, view);
         }
@@ -1040,29 +1049,23 @@ export async function createEngine(
     gl.uniform3fv(at.uSky, scene.sky);
     gl.uniform1f(at.uNightly, scene.night);
     gl.uniform1f(at.uExposure, 1);
-    gl.uniform1f(
-      at.uPixel,
-      (reachOf(scene.camera) * view.tanY * 2) / canvas.height,
-    );
+    const refTall = Math.sqrt(740_610 * (canvas.height / canvas.width));
+    gl.uniform1f(at.uRefTall, refTall);
+    gl.uniform1f(at.uPixel, (reachOf(scene.camera) * view.tanY * 2) / refTall);
   };
 
   const maskOf = sized(gl.R8);
-  /** The shadows of the people, as sharp as the picture. */
-  let fallRests = false;
-  let fallen: WebGLTexture | null = null;
-  const drawFall = (scene: Scene, view: View, follows: boolean) => {
-    // From high up they are soft: they need no more than every second pixel.
-    const coarse = reachOf(scene.camera) > 34 ? 0.6 : 1;
-    const [width, tall] = [canvas.width, canvas.height].map((size) =>
-      Math.round(size * coarse),
-    );
+  /** The shadows of the people, at one consistent scale regardless of still/moving or camera height. */
+  const drawFall = (scene: Scene, view: View) => {
+    const aspect = canvas.width / canvas.height;
+    const refTall = Math.sqrt(740_610 / aspect);
+    const refWide = refTall * aspect;
+    const width = Math.max(64, Math.round(refWide * 0.65));
+    const tall = Math.max(64, Math.round(refTall * 0.65));
     const mask = maskOf(width, tall);
-    // Seen from there a step is a pixel or two: every second picture is enough.
-    fallRests = follows && coarse < 1 && !fallRests && fallen === mask.map;
-    if (fallRests) {
+    if (scene.figures.count === 0 && golem.place() === null) {
       return mask;
     }
-    fallen = mask.map;
     gl.bindFramebuffer(gl.FRAMEBUFFER, mask.target);
     gl.viewport(0, 0, width, tall);
     gl.clearColor(0, 0, 0, 0);
@@ -1110,16 +1113,21 @@ export async function createEngine(
     return homeMap;
   };
   /** Left, bottom, width and height of the house in the picture, in pixels; null when it is out of sight. */
-  const homeIn = (view: View, { at: eye }: Camera): Bounds | null => {
+  const homeIn = (view: View, { at: eye }: Camera) => {
     const { width, height: tall } = canvas;
     const bounds = [1e9, 1e9, -1e9, -1e9];
+    let anyFront = false;
     for (const [across, along, high] of HOME_CORNERS) {
       const from: Vec3 = [
         field.house[0] + across * ALONG[1] + along * ALONG[0] - eye[0],
         field.house[1] + along * ALONG[1] - across * ALONG[0] - eye[1],
         high - eye[2],
       ];
-      const z = Math.max(0.5, dot(from, view.forward));
+      const depth = dot(from, view.forward);
+      if (depth > 0.5) {
+        anyFront = true;
+      }
+      const z = Math.max(0.5, depth);
       const x = (dot(from, view.right) / z / view.tanX / 2 + 0.5) * width;
       const y = (dot(from, view.up) / z / view.tanY / 2 + 0.5) * tall;
       bounds[0] = Math.min(bounds[0], x);
@@ -1132,13 +1140,15 @@ export async function createEngine(
     const right = Math.min(width, Math.ceil(bounds[2]) + 2);
     const above = Math.min(tall, Math.ceil(bounds[3]) + 2);
     const own: Bounds | null =
-      right > left && above > under
+      anyFront && right > left && above > under
         ? [left, under, right - left, above - under]
         : null;
     // The other houses are in the same picture: that is as large as all of them.
-    const more = village?.seen(view) ?? null;
+    const more = village?.seen(view, eye) ?? null;
     if (more === null) {
-      return own;
+      return own === null
+        ? null
+        : { box: own, hasOwn: true, hasVillage: false };
     }
     const x0 = Math.min(
       own?.[0] ?? width,
@@ -1156,66 +1166,81 @@ export async function createEngine(
       own === null ? 0 : own[1] + own[3],
       Math.min(tall, Math.ceil((more[3] * 0.5 + 0.5) * tall)),
     );
-    return [x0, y0, x1 - x0, y1 - y0];
+    return x1 > x0 && y1 > y0
+      ? {
+          box: [x0, y0, x1 - x0, y1 - y0] as Bounds,
+          hasOwn: own !== null,
+          hasVillage: true,
+        }
+      : null;
   };
   const drawHouse = (
     scene: Scene,
     view: View,
     [left, under, across, high]: Bounds,
+    hasOwn: boolean,
+    hasVillage: boolean,
   ) => {
     const { program, at } = home;
     const { width, height: tall } = canvas;
     const room = homeRoom(across, high);
     gl.bindFramebuffer(gl.FRAMEBUFFER, homeSmooth);
     gl.viewport(-left, -under, width, tall);
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(0, 0, across, high);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.useProgram(program);
-    lit(at, scene, view);
-    locate(at);
-    const from = (Math.atan2(scene.light[1], scene.light[0]) * 180) / Math.PI;
-    let next = 1;
-    while (next < SUNS.length - 1 && SUNS[next] < from) {
-      next++;
-    }
-    gl.uniform2f(
-      at.uTurn,
-      next,
-      clamp((from - SUNS[next - 1]) / (SUNS[next] - SUNS[next - 1])),
-    );
-    gl.uniform2f(at.uCorner, left, under);
-    gl.uniform3fv(at.uHorizon, scene.horizon);
-    gl.uniform1f(at.uWindows, scene.windows);
-    gl.uniform1f(at.uHaze, scene.haze);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, paintMap);
-    gl.uniform1i(at.uPaint, 0);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, bakedMap);
-    gl.uniform1i(at.uBaked, 1);
-    gl.activeTexture(gl.TEXTURE0);
     gl.enable(gl.DEPTH_TEST);
-    gl.bindVertexArray(houseArray);
-    gl.drawElements(gl.TRIANGLES, mesh.corners.length, gl.UNSIGNED_SHORT, 0);
-    village?.draw((own) => {
-      lit(own, scene, view);
-      gl.uniform2f(own.uCorner, left, under);
-      gl.uniform3fv(own.uHorizon, scene.horizon);
-      gl.uniform1f(own.uHaze, scene.haze);
-      gl.uniform1f(own.uTime, scene.time);
-    });
+    if (hasOwn) {
+      gl.useProgram(program);
+      lit(at, scene, view);
+      locate(at);
+      const from = (Math.atan2(scene.light[1], scene.light[0]) * 180) / Math.PI;
+      let next = 1;
+      while (next < SUNS.length - 1 && SUNS[next] < from) {
+        next++;
+      }
+      gl.uniform2f(
+        at.uTurn,
+        next,
+        clamp((from - SUNS[next - 1]) / (SUNS[next] - SUNS[next - 1])),
+      );
+      gl.uniform2f(at.uCorner, left, under);
+      gl.uniform3fv(at.uHorizon, scene.horizon);
+      gl.uniform1f(at.uWindows, scene.windows);
+      gl.uniform1f(at.uHaze, scene.haze);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, paintMap);
+      gl.uniform1i(at.uPaint, 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, bakedMap);
+      gl.uniform1i(at.uBaked, 1);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindVertexArray(houseArray);
+      gl.drawElements(gl.TRIANGLES, mesh.corners.length, gl.UNSIGNED_SHORT, 0);
+    }
+    if (hasVillage) {
+      village?.draw((own) => {
+        lit(own, scene, view);
+        gl.uniform2f(own.uCorner, left, under);
+        gl.uniform3fv(own.uHorizon, scene.horizon);
+        gl.uniform1f(own.uHaze, scene.haze);
+        gl.uniform1f(own.uTime, scene.time);
+      });
+    }
     gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.SCISSOR_TEST);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, homeSmooth);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, room.target);
     gl.blitFramebuffer(
       0,
       0,
-      room.width,
-      room.height,
+      across,
+      high,
       0,
       0,
-      room.width,
-      room.height,
+      across,
+      high,
       gl.COLOR_BUFFER_BIT,
       gl.NEAREST,
     );
@@ -1265,11 +1290,22 @@ export async function createEngine(
     if (houseRests) {
       return housed;
     }
-    const place = homeIn(view, scene.camera);
+    const found = homeIn(view, scene.camera);
     housed =
-      place === null
+      found === null
         ? null
-        : { map: drawHouse(scene, view, place), place, spots, size };
+        : {
+            map: drawHouse(
+              scene,
+              view,
+              found.box,
+              found.hasOwn,
+              found.hasVillage,
+            ),
+            place: found.box,
+            spots,
+            size,
+          };
     return housed;
   };
 
@@ -1290,7 +1326,8 @@ export async function createEngine(
     gl.bindTexture(gl.TEXTURE_2D, ground.heights);
     gl.uniform1i(stick.at.uZ, 5);
     gl.activeTexture(gl.TEXTURE0);
-    const pixels = canvas.height / (reachOf(scene.camera) * view.tanY * 2);
+    const refTall = Math.sqrt(740_610 * (canvas.height / canvas.width));
+    const pixels = refTall / (reachOf(scene.camera) * view.tanY * 2);
     const seen = ({ tree }: (typeof ranges)[number]) => {
       if (tree === null) {
         return true;
@@ -1351,6 +1388,10 @@ export async function createEngine(
     if (tufts.length === 0) {
       return;
     }
+    const refTall = Math.sqrt(740_610 * (canvas.height / canvas.width));
+    if ((reachOf(scene.camera) * view.tanY * 2) / refTall >= 0.09) {
+      return;
+    }
     const { at, program } = blades;
     gl.useProgram(program);
     lit(at, scene, view);
@@ -1366,29 +1407,66 @@ export async function createEngine(
     gl.disable(gl.BLEND);
   };
 
-  let drawn = "";
   let trodden = "";
-  let lastDrew = 0;
+  let lastDrew = -1;
   let drawnMap: WebGLTexture | null = null;
+  let drawnReach = 0;
+  let heightEmpty = false;
   let dye: WebGLTexture | null = null;
   let projection: number[] = [];
-  let waited = 0;
+  /** Whether every corner of the ground seen now still sits inside the stored height map's guard band. */
+  const coversView = (camera: Camera, view: View): boolean => {
+    if (projection.length !== 9) {
+      return false;
+    }
+    const g = projection;
+    const { at } = camera;
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        const rx =
+          view.forward[0] +
+          view.right[0] * sx * view.tanX +
+          view.up[0] * sy * view.tanY;
+        const ry =
+          view.forward[1] +
+          view.right[1] * sx * view.tanX +
+          view.up[1] * sy * view.tanY;
+        const rz =
+          view.forward[2] +
+          view.right[2] * sx * view.tanX +
+          view.up[2] * sy * view.tanY;
+        const hit = at[2] / Math.max(0.12, -rz);
+        const px = at[0] + rx * hit;
+        const py = at[1] + ry * hit;
+        const w = g[2] * px + g[5] * py + g[8];
+        if (w <= 0) {
+          return false;
+        }
+        const u = (g[0] * px + g[3] * py + g[6]) / w / OVER;
+        const v = (g[1] * px + g[4] * py + g[7]) / w / OVER;
+        if (Math.abs(u) > 0.96 || Math.abs(v) > 0.96) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
   /**
-   * While things move, the heights may be a little coarser than the picture.
-   * And when the film plays on they need not be new for each picture: they lie
-   * on the ground, whatever the camera does. `later` gives the scene some
-   * seconds from now; without it, this is a picture of its own.
+   * Renders one frame at consistent look whether moving or resting.
+   * `later` gives the scene some seconds from now when the film plays on.
    */
-  const render = (scene: Scene, fine = false, later: Later | null = null) => {
+  const render = (scene: Scene, _fine = false, later: Later | null = null) => {
     const follows = later !== null;
     const { width, height: tall } = canvas;
+    const aspect = width / tall;
+    const refTall = Math.sqrt(740_610 / aspect);
+    const refWide = refTall * aspect;
     const reach = reachOf(scene.camera);
-    // From high up the prints are small: they need every pixel and cost little.
-    const over = OVER * (fine || reach > 20 ? 1 : reach < 9 ? 0.86 : 0.8);
-    const view = viewOf(scene.camera, width / tall);
+    const view = viewOf(scene.camera, aspect);
+    // Keep the height map at one resolution-independent size so prints and drawings look identical moving or resting.
     const map = resizeHeight(
-      Math.round((width * over) / 4) * 4,
-      Math.round((tall * over) / 4) * 4,
+      Math.round((refWide * 0.86 * OVER) / 4) * 4,
+      Math.round((refTall * 0.86 * OVER) / 4) * 4,
     );
     const { marked } = scene;
     const marks = marked.strength > 0 && marked.to > marked.from;
@@ -1400,44 +1478,43 @@ export async function createEngine(
       scene.filled,
     ].join(" ");
     const drew = drawing.version;
-    const key = JSON.stringify([
-      scene.camera,
-      walked,
-      map.width,
-      map.height,
-      drew,
-    ]);
-    // Whoever draws sees it at once.
-    const rests =
-      drew === lastDrew ? (walked === trodden ? 5 : reach < 12 ? 1 : 2) : 0;
-    waited = follows && waited < rests && map.map === drawnMap ? waited + 1 : 0;
-    const renews = key !== drawn && waited === 0;
+    const sameContent =
+      map.map === drawnMap &&
+      walked === trodden &&
+      drew === lastDrew &&
+      Math.abs(reach - drawnReach) <= drawnReach * 0.025 &&
+      coversView(scene.camera, view);
+    const renews = !sameContent;
     if (renews) {
-      drawn = key;
       trodden = walked;
       lastDrew = drew;
       drawnMap = map.map;
+      drawnReach = reach;
       projection = view.ground;
       gl.bindFramebuffer(gl.FRAMEBUFFER, map.target);
       gl.viewport(0, 0, map.width, map.height);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      drawPrints(scene, view);
+      const drewPrints = drawPrints(scene, view);
       drawDrawing(drawing, map, scene.camera, view, {
         over: OVER,
-        pixel: (reach * view.tanY * 2) / tall,
+        pixel: (reach * view.tanY * 2) / refTall,
         deep: 1 + 0.5 * clamp((reach - 8) / 60),
       });
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, map.map);
-      gl.generateMipmap(gl.TEXTURE_2D);
+      const nowEmpty = !drewPrints && drawing.empty;
+      if (!nowEmpty || !heightEmpty) {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, map.map);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        heightEmpty = nowEmpty;
+      }
       if (marks) {
-        dye = drawTint(scene, view, map.width, map.height);
+        dye = drawTint(scene, view, map.width >> 1, map.height >> 1);
       }
     }
 
     // The figures first: all scenes keep them in one and the same array.
-    const falls = drawFall(scene, view, follows);
+    const falls = drawFall(scene, view);
     if (village !== null && scene.lamps !== null) {
       village.light(
         scene.lamps,
@@ -1448,6 +1525,7 @@ export async function createEngine(
 
     const house = houseOf(scene, view, follows);
     person.prepare(scene, view);
+    const frontPerson = person.frontSheet();
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, width, tall);
@@ -1467,13 +1545,44 @@ export async function createEngine(
       gl.uniform1i(at[name as string], unit);
     }
     ground.bind(at, 7, scene.light);
+    // Bind opaque foreground sheets (units 13 & 14) so GROUND skips pixels fully covered by people or houses.
+    gl.activeTexture(gl.TEXTURE13);
+    gl.bindTexture(gl.TEXTURE_2D, frontPerson?.map ?? micro);
+    gl.uniform1i(at.uCoverA, 13);
+    gl.uniform4fv(
+      at.uCoverBoxA,
+      frontPerson === null
+        ? [0, 0, -1, -1]
+        : [
+            frontPerson.place[0],
+            frontPerson.place[1],
+            frontPerson.place[0] + frontPerson.place[2],
+            frontPerson.place[1] + frontPerson.place[3],
+          ],
+    );
+    gl.activeTexture(gl.TEXTURE14);
+    gl.bindTexture(gl.TEXTURE_2D, house?.map ?? micro);
+    gl.uniform1i(at.uCoverB, 14);
+    gl.uniform4fv(
+      at.uCoverBoxB,
+      house === null
+        ? [0, 0, -1, -1]
+        : [
+            house.place[0],
+            house.place[1],
+            house.place[0] + house.place[2],
+            house.place[1] + house.place[3],
+          ],
+    );
+    gl.activeTexture(gl.TEXTURE0);
     gl.uniform1f(at.uMarked, marks && dye !== null ? marked.strength : 0);
     gl.uniformMatrix3fv(at.uGround, false, projection);
     lit(at, scene, view);
     gl.uniform1f(at.uOver, OVER);
     gl.uniform1f(at.uTime, scene.time);
-    gl.uniform1f(at.uRelief, reach < 18 ? 5 : 0);
-    gl.uniform1f(at.uSteps, fine ? 9 : reach < 24 ? 6 : reach < 60 ? 4 : 2);
+    gl.uniform1f(at.uRelief, 1 - smooth(12, 20, reach));
+    gl.uniform1f(at.uSteps, 4);
+    gl.uniform1f(at.uHasPrints, heightEmpty ? 0 : 1);
     gl.uniform3fv(at.uHorizon, scene.horizon);
     gl.uniform4fv(at.uBoxA, shades[0].box);
     gl.uniform4fv(at.uBoxB, shades[1].box);

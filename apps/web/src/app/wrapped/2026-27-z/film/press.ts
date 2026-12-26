@@ -1,6 +1,6 @@
 import type { Point } from "./lines";
 import { STEP, join, resample, smooth } from "./lines";
-import { clamp, mix } from "./math";
+import { clamp } from "./math";
 import type { Leg } from "./writing";
 
 type Random = () => number;
@@ -54,17 +54,23 @@ export function press(
   count: number,
   round: number,
   isWrong: (index: number) => boolean,
-  random: Random,
   normal: Random,
 ) {
   const all = join(legs.map((leg) => leg.line));
   const tips = join(legs.map((leg) => leg.tip));
   // A walker cuts corners.
-  const x = smooth(all.x, round);
-  const y = smooth(all.y, round);
+  const [x, y] = [smooth(all.x, round), smooth(all.y, round)];
+  const way = { x: smooth(tips.x, round), y: smooth(tips.y, round) };
+  const far = new Float64Array(x.length);
+  for (let at = 1; at < far.length; at++) {
+    far[at] =
+      far[at - 1] +
+      Math.hypot(way.x[at] - way.x[at - 1], way.y[at] - way.y[at - 1]);
+  }
   const place = new Float32Array(count * 4);
   const line = new Float32Array(count * 3);
-  const tip = new Float32Array(count * 4);
+  const comes = new Float64Array(count);
+  const single = new Uint8Array(count);
   /** Prints until the end of each leg. */
   const firsts = [0];
   let index = 0;
@@ -86,29 +92,16 @@ export function press(
     // The circle has to be seen as one.
     const exact = leg.exact === true;
     const loose = exact ? 0.02 : 0.08;
-    const { misses } = leg;
-    // What misses the end of the line belongs to it too.
-    const last = misses !== undefined && leg === legs.at(-1) ? count : 0;
     let cursor = 0;
-    // Where wrong answers miss the line, only the others go on along it.
-    for (
-      let print = 0;
-      index < count && (print < leg.count || index < last);
-      index++
-    ) {
+    for (let print = 0; index < count && print < leg.count; index++, print++) {
       const wrong = isWrong(index);
-      const beside = misses !== undefined && wrong;
-      const target = Math.max(0, (print + 0.5 + normal() * loose) * stride);
-      if (!beside) {
-        print++;
-      }
+      const middle = (print + 0.5) * stride;
+      const target = Math.max(0, middle + normal() * loose * stride);
       while (cursor < lengths.length - 2 && lengths[cursor + 1] < target) {
         cursor++;
       }
-      const share = clamp(
-        (target - lengths[cursor]) /
-          Math.max(1e-6, lengths[cursor + 1] - lengths[cursor]),
-      );
+      const wide = Math.max(1e-6, lengths[cursor + 1] - lengths[cursor]);
+      const share = clamp((target - lengths[cursor]) / wide);
       const p = from + cursor;
       const q = Math.min(x.length - 1, p + 1);
       const px = x[p] + (x[q] - x[p]) * share;
@@ -117,36 +110,12 @@ export function press(
       const b = Math.min(x.length - 1, p + 2);
       const angle = Math.atan2(y[b] - y[a], x[b] - x[a]);
       const side = index % 2 === 0 ? 1 : -1;
-      const mark = side * (wrong ? 2 : 1);
       line.set([px, py, angle], index * 3);
-      const middle =
-        leg.tip === leg.line
-          ? [px, py]
-          : [
-              tips.x[p] + (tips.x[q] - tips.x[p]) * share,
-              tips.y[p] + (tips.y[q] - tips.y[p]) * share,
-            ];
-      tip.set(middle, index * 4);
-      if (beside) {
-        // From the edge of the stroke on, to any side and in any direction.
-        const thin =
-          Math.hypot(tips.x[p] - all.x[p], tips.y[p] - all.y[p]) < 1e-4;
-        const off =
-          (random() < 0.5 ? -1 : 1) *
-          ((thin ? 0 : misses.half) + mix(misses.least, misses.most, random()));
-        const along = (random() - 0.5) * 2 * STEP;
-        const [ox, oy] = thin ? [px, py] : middle;
-        place.set(
-          [
-            ox - Math.sin(angle) * off + Math.cos(angle) * along,
-            oy + Math.cos(angle) * off + Math.sin(angle) * along,
-            random() * 2 * Math.PI - Math.PI,
-            mark,
-          ],
-          index * 4,
-        );
-        continue;
-      }
+      single[index] =
+        Math.hypot(tips.x[p] - all.x[p], tips.y[p] - all.y[p]) < 1e-4 ? 1 : 0;
+      comes[index] =
+        far[p] +
+        (far[q] - far[p]) * clamp((middle - lengths[cursor]) / wide, -2, 3);
       const off =
         -side * (exact ? 0.085 : 0.105) + normal() * (exact ? 0.012 : 0.026);
       place.set(
@@ -154,7 +123,7 @@ export function press(
           px - Math.sin(angle) * off,
           py + Math.cos(angle) * off,
           angle - side * 0.09 + normal() * (exact ? 0.05 : 0.09),
-          mark,
+          side * (wrong ? 2 : 1),
         ],
         index * 4,
       );
@@ -162,64 +131,18 @@ export function press(
     firsts.push(index);
     first += leg.line.x.length;
   }
-  headed(tip, count);
-  return { place, line, tip, firsts };
-}
-
-/** Metres before and behind that decide where someone looks. */
-const LOOKS = 0.9;
-
-/** Fills in the third and the fourth number: direction, and metres from the start. */
-function headed(tip: Float32Array, count: number): void {
-  // Someone who works in a stroke goes on evenly, not in jerks.
-  const [xs, ys] = [0, 1].map((k) =>
-    smooth(
-      Float32Array.from({ length: count }, (_, index) => tip[index * 4 + k]),
-      2,
-    ),
-  );
-  let far = 0;
-  for (let index = 0; index < count; index++) {
-    const before = Math.max(0, index - 1);
-    far += Math.hypot(xs[index] - xs[before], ys[index] - ys[before]);
-    tip.set([xs[index], ys[index], 0, far], index * 4);
-  }
-  let from = 0;
-  let to = 0;
-  let angle = 0;
-  for (let index = 0; index < count; index++) {
-    const at = tip[index * 4 + 3];
-    while (from < index && tip[from * 4 + 7] < at - LOOKS) {
-      from++;
-    }
-    while (to < count - 1 && tip[to * 4 + 3] < at + LOOKS) {
-      to++;
-    }
-    const dx = xs[to] - xs[from];
-    const dy = ys[to] - ys[from];
-    if (Math.hypot(dx, dy) > 0.2) {
-      angle = Math.atan2(dy, dx);
-    }
-    tip[index * 4 + 2] = angle;
-  }
+  return { place, line, firsts, way: { ...way, far }, comes, single };
 }
 
 /** The prints of a way that nobody counts. */
 export function steps(
   points: Point[],
   stride: number,
-  random: Random,
   normal: Random,
 ): Float32Array {
   const { x, y } = resample(points);
   const line = { x: smooth(x, 4), y: smooth(y, 4) };
   const count = Math.max(2, Math.round((x.length * STEP) / stride));
-  return press(
-    [{ line, tip: line, count }],
-    count,
-    1,
-    () => false,
-    random,
-    normal,
-  ).place;
+  return press([{ line, tip: line, count }], count, 1, () => false, normal)
+    .place;
 }

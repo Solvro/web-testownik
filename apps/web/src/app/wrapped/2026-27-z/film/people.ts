@@ -84,17 +84,33 @@ export function comeIn(
       points.push(onLane(field, along, own + 0.2 * normal()));
     }
     points.push(onLane(field, end, own));
-    const place = steps(points, STRIDE, random, normal);
-    const pace = (PASSING / STRIDE) * (0.97 + 0.06 * random());
+    const place = steps(points, STRIDE, normal);
+    const speed = PASSING * (0.97 + 0.06 * random());
+    const count = place.length / 4;
+    // Centerline of the steps: averaging with neighbours cancels left/right stance width.
+    const cx = new Float32Array(count);
+    const cy = new Float32Array(count);
+    for (let step = 0; step < count; step++) {
+      const at = step * 4;
+      if (step > 0 && step < count - 1) {
+        cx[step] = 0.5 * place[at] + 0.25 * (place[at - 4] + place[at + 4]);
+        cy[step] = 0.5 * place[at + 1] + 0.25 * (place[at - 3] + place[at + 5]);
+      } else {
+        const aside = 0.105 * place[at + 3];
+        cx[step] = place[at] - Math.sin(place[at + 2]) * aside;
+        cy[step] = place[at + 1] + Math.cos(place[at + 2]) * aside;
+      }
+    }
+    const when = new Float32Array(count);
+    when[0] = -COMING;
+    for (let step = 1; step < count; step++) {
+      when[step] =
+        when[step - 1] +
+        Math.hypot(cx[step] - cx[step - 1], cy[step] - cy[step - 1]) / speed;
+    }
     // Large boots and small ones: the fraction is the size.
     shapes.push(Math.floor(random() * 4) + 0.12 + 0.6 * random());
-    return {
-      place,
-      when: Float32Array.from(
-        { length: place.length / 4 },
-        (_empty, step) => step / pace - COMING,
-      ),
-    };
+    return { place, when };
   });
   // Prints in the order they are made; on the lane there are none.
   const order = visitors
@@ -135,59 +151,61 @@ export function comeIn(
 export function goHome(
   last: Point,
   field: Field,
-  random: Random,
   normal: Random,
-  /** Where they look at the last print; null when nobody sees them turn round. */
-  heading: number | null,
+  /** Where they look at the last print: they turn round in a wide bend. */
+  heading: number,
 ): Float32Array {
   const { house } = field;
-  // Who is seen to turn round does so in a wide bend.
-  const from = alongLane(field, last) + (heading === null ? 0 : 5);
+  const upLane = Math.atan2(ALONG[1], ALONG[0]);
+  const acrossYard = Math.atan2(-ALONG[0], ALONG[1]) + 0.14;
   const door = alongLane(field, house);
-  const along = Math.max(0, door - 14.5 - from);
+  const gateStart = door - 14.2;
+  const from = Math.min(alongLane(field, last) + 4.2, gateStart - 2.2);
+  const along = Math.max(0, gateStart - (from + 2.8));
   const parts = Math.ceil(along / 4);
-  const lane = Array.from({ length: parts + 1 }, (_, k) =>
-    onLane(
-      field,
-      from + 3 + (along * k) / Math.max(1, parts),
-      0.5 + 0.12 * Math.sin(k),
+  const lane =
+    along > 0.5
+      ? Array.from({ length: parts + 1 }, (_, k) =>
+          onLane(
+            field,
+            from + 2.8 + (along * k) / Math.max(1, parts),
+            0.5 + 0.12 * Math.sin(k),
+          ),
+        )
+      : [onLane(field, gateStart, 0.6)];
+  const [nextX, nextY] = onLane(field, from + 1.1, 1.5);
+  const bend = resample(
+    curve(last, heading, [nextX, nextY], upLane + 0.35, 0.55),
+  );
+  const gateEntry = lane.at(-1) ?? onLane(field, gateStart, 0.6);
+  const gateCurve = resample(
+    curve(gateEntry, upLane, inYard(house, -5, -9), acrossYard, 0.55),
+  );
+  const doorCurve = resample(
+    curve(
+      inYard(house, -3.2, -8.6),
+      acrossYard,
+      inYard(house, 0.45, -5.7),
+      upLane,
+      0.55,
     ),
   );
-  const [nextX, nextY] = onLane(field, from + 1.2, 1.7);
-  const away = Math.hypot(nextX - last[0], nextY - last[1]);
-  const bend =
-    heading === null
-      ? null
-      : resample(
-          curve(
-            last,
-            heading,
-            [nextX, nextY],
-            Math.atan2(ALONG[1], ALONG[0]) + 0.5,
-            0.55,
-          ),
-        );
+  const toPoints = (
+    line: { x: Float32Array; y: Float32Array },
+    skip = 1,
+  ): Point[] => Array.from(line.x, (x, k): Point => [x, line.y[k]]).slice(skip);
   return steps(
     [
-      ...(bend === null
-        ? ([
-            [mix(last[0], nextX, 0.4 / away), mix(last[1], nextY, 0.4 / away)],
-            [nextX, nextY],
-          ] satisfies Point[])
-        : // In a bend, the first step as long as the others.
-          Array.from(bend.x, (x, k): Point => [x, bend.y[k]]).slice(
-            Math.round(HOMEWARD / STEP),
-          )),
+      // The first step as long as the others.
+      ...toPoints(bend, Math.round(HOMEWARD / STEP)),
       ...lane,
-      inYard(house, -9.4, -9.7),
-      inYard(house, -3.5, -8.7),
-      inYard(house, 0.2, -8),
+      ...toPoints(gateCurve),
+      inYard(house, -3.2, -8.6),
+      ...toPoints(doorCurve),
       // Through the door: from there on the house hides them.
-      inYard(house, 0.45, -5.7),
       inYard(house, 0.45, -3.6),
     ],
     HOMEWARD,
-    random,
     normal,
   );
 }
