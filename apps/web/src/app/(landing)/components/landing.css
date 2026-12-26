@@ -142,12 +142,14 @@ body:has([data-landing-page]) #container > [role="alert"] {
   display: none;
 }
 
-/* CanvasUI discards alpha, so the Bubble's captured subtree needs an opaque background. */
+/*
+ * The hero grid, also under the copy of the content the droplet refracts:
+ * html-in-canvas discards alpha, so that one needs an opaque background.
+ */
 .lp-hero-grid,
-.lp-bubble-capture,
-.lp-bubble-capture > canvas > div,
-.lp-bubble-capture > div:not([class]),
-.lp-bubble-capture > div {
+.lp-bubble-stage,
+.lp-bubble-stage > div,
+.lp-bubble-stage > [data-bubble-source] > div {
   background:
     linear-gradient(var(--border) 1px, transparent 1px),
     linear-gradient(90deg, var(--border) 1px, transparent 1px),
@@ -157,28 +159,27 @@ body:has([data-landing-page]) #container > [role="alert"] {
   isolation: isolate;
 }
 
-/* Not a stacking context: its canvases are layered around the fixed header. */
-.lp-bubble-capture {
+/*
+ * Not a stacking context: the droplet is layered under the fixed header, and
+ * the hidden copy beneath everything.
+ */
+.lp-bubble-stage {
   isolation: auto;
 }
 
 /*
- * Clipped under the fixed header, so the header's capture copy does not show
- * through its blur. 5.3rem is the header's hero height at `lg`.
+ * Endless hero animations rest while the hero is off-screen. So do their
+ * doubles in the hidden copy, which would be painted on every frame; the
+ * droplet moves those itself. A class rather than an inherited variable, which
+ * would restyle the whole hero at each change.
  */
-.lp-bubble-capture > canvas:first-of-type {
-  z-index: 1;
-  clip-path: inset(5.3rem 0 0 0);
+[data-hero-away="true"] .lp-hero-motion,
+[data-bubble-source] .lp-hero-motion {
+  animation-play-state: paused !important;
 }
 
-/* Masked over the same stretch `HeroFade` fades the grid. */
-.lp-bubble-capture > canvas:last-of-type {
+.lp-bubble-stage > [data-bubble-lens] {
   z-index: 60;
-  mask-image: linear-gradient(
-    to bottom,
-    black calc(100% - clamp(7rem, 22vh, 13rem)),
-    transparent
-  );
 }
 
 /* The closed lid keeps the laptop screen inert, down into its frame. */

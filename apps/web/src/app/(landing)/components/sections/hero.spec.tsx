@@ -12,6 +12,15 @@ import { afterEach, expect, it, vi } from "vitest";
 import { HERO_PROGRESS_EVENT, publishHeroProgress } from "../hero-progress";
 import { Hero } from "./hero";
 
+// jsdom has none; the hero only pauses its badges with it.
+vi.stubGlobal(
+  "IntersectionObserver",
+  class {
+    observe = vi.fn();
+    disconnect = vi.fn();
+  },
+);
+
 const viewport = vi.hoisted(() => ({ isDesktop: true }));
 
 vi.mock("next/image", () => ({ default: () => null }));

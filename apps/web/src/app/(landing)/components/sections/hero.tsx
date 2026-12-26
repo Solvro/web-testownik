@@ -56,21 +56,16 @@ function StaticDeviceCover(): React.JSX.Element {
   return <div ref={coverReference} className={DEVICE_COVER_CLASS} />;
 }
 
-/** Rendered once, by whichever stage hosts it. `visual` sits between copy and link. */
+/** Rendered by whichever stage hosts it. `visual` sits between copy and link. */
 function HeroContent({
-  captureNav,
   visual,
   isStatic = false,
 }: {
-  /** The header copy the Bubble refracts; only the desktop stage has one. */
-  captureNav?: ReactNode;
   visual?: ReactNode;
   isStatic?: boolean;
 }): React.JSX.Element {
   return (
     <>
-      {captureNav}
-
       <div
         data-hero-progress={isStatic ? undefined : true}
         ref={isStatic ? undefined : attachHeroProgress}
@@ -104,7 +99,7 @@ function HeroContent({
       >
         <ChevronDown
           aria-hidden="true"
-          className="size-4 animate-[lp-nudge_1.6s_ease-in-out_infinite] motion-reduce:animate-none"
+          className="lp-hero-motion size-4 animate-[lp-nudge_1.6s_ease-in-out_infinite] motion-reduce:animate-none"
         />
         Poznaj produkt
       </a>
@@ -123,6 +118,7 @@ export function Hero({
   alerts?: ReactNode;
   /** The page header: fixed, but rendered inside the stage (see LandingNav). */
   nav?: ReactNode;
+  /** The header copy the Bubble refracts; only the desktop stage has one. */
   captureNav?: ReactNode;
 }): React.JSX.Element {
   // False on the server and during hydration: the server markup is always the
@@ -132,6 +128,21 @@ export function Hero({
   const [isStageReady, setIsStageReady] = useState(false);
   const [isStageSettled, setIsStageSettled] = useState(false);
   useHeroProgress(heroReference, isDesktop && !isStatic);
+
+  // Endless animations keep the compositor drawing even out of sight.
+  useEffect(() => {
+    const hero = heroReference.current;
+    if (hero === null) {
+      return;
+    }
+    const observer = new IntersectionObserver((entries) => {
+      hero.dataset.heroAway = String(entries.at(-1)?.isIntersecting === false);
+    });
+    observer.observe(hero);
+    return () => {
+      observer.disconnect();
+    };
+  }, [heroReference]);
 
   // Until the stack is ready the copy, badges and hint stay at the closed
   // pose whatever the scroll position, like the scene under its cover; the
@@ -234,6 +245,7 @@ export function Hero({
         {isDesktop ? (
           <Suspense fallback={staticHero}>
             <HeroDesktopStage
+              captureNav={captureNav}
               isStatic={isStatic}
               onRestored={() => {
                 setIsStatic(false);
@@ -245,7 +257,7 @@ export function Hero({
                 setIsStageReady(true);
               }}
             >
-              <HeroContent captureNav={captureNav} isStatic={isStatic} />
+              <HeroContent isStatic={isStatic} />
             </HeroDesktopStage>
           </Suspense>
         ) : (

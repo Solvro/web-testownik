@@ -30,7 +30,7 @@ const studyBadgeReveal = `clamp(0, calc((0.46 - ${HERO_PROGRESS}) / 0.16), 1)`;
 
 /** Each badge bobs on its own phase so the group never moves in lockstep. */
 const FLOAT_CLASS =
-  "animate-[lp-float_6s_ease-in-out_infinite] motion-reduce:animate-none";
+  "animate-[lp-float_6s_ease-in-out_infinite] lp-hero-motion motion-reduce:animate-none";
 
 interface ProductBadge {
   id: string;
