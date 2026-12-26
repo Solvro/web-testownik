@@ -1,44 +1,42 @@
 import seedrandom from "seedrandom";
 
-import { ALONG, LANE } from "./field";
+import type { Drawing } from "./draw";
+import { createDrawingPass } from "./draw";
+import { ALONG, inYard } from "./field";
 import type { Figures } from "./figures";
-import { FIGURE } from "./figures";
 import { createProgram, loadGray, loadMesh, loadPicture } from "./gl";
 import type { Acting } from "./golem";
 import { createGolemPass } from "./golem";
-import { exposed } from "./light";
+import { createGround } from "./ground";
+import { createPaws, landOf, trailsOf } from "./land";
 import type { Camera, Vec3, View } from "./math";
-import { clamp, viewOf } from "./math";
+import { clamp, smooth, viewOf } from "./math";
+import { createPersonPass, loadPeople } from "./person";
 import type { Prints } from "./press";
 import {
   CAST_FRAGMENT,
   CAST_VERTEX,
   DUNE_FRAGMENT,
-  FALL_FRAGMENT,
-  FALL_VERTEX,
-  FIGURE_FRAGMENT,
-  FIGURE_VERTEX,
   FULL_VERTEX,
   GRASS_FRAGMENT,
   GRASS_VERTEX,
   GROUND_FRAGMENT,
   HOUSE_FRAGMENT,
   HOUSE_VERTEX,
-  LAND_FRAGMENT,
   LAY_FRAGMENT,
   LOOM_FRAGMENT,
   LOOM_VERTEX,
   PRINT_FRAGMENT,
   PRINT_VERTEX,
-  RELIEF_FRAGMENT,
-  SLOPE,
   STICK_FRAGMENT,
   STICK_VERTEX,
   TINT_FRAGMENT,
   TINT_VERTEX,
 } from "./shaders";
 import { STICK, plant } from "./trees";
+import { aroundVillage, createVillagePass } from "./village";
 import type { Walk } from "./walk";
+import { createWeather } from "./weather";
 
 /** Everything that one moment of the film looks like. */
 export interface Scene {
@@ -51,10 +49,19 @@ export interface Scene {
   others: number;
   /** Week of the term, for the snow that fell on older prints. */
   week: number;
-  /** These prints show whether the answer was right: the last ones fade in softly. */
-  tint: { from: number; to: number; soft: number; strength: number };
   /** These prints are deeper and darker than the others: so many of the walk, how much. */
   marked: { from: number; to: number; strength: number };
+  /** How far the storm has filled the prints of wrong answers, 0 to 1. */
+  filled: number;
+  /** Snow in the air: driven by the storm, and falling. */
+  gale: number;
+  /** Where in the field it is thickest, and how wide: metres to the right, half the width. */
+  front: readonly [number, number];
+  flakes: number;
+  /** A large cloud on the right of its edge, metres; how dark; and how many small ones pass. */
+  cloud: { edge: number; dark: number; drifts: number };
+  /** The sun moves so fast that its shadows are drawn more often. */
+  hasty: boolean;
   light: Vec3;
   /** What the sun or the moon gives, and what the sky. */
   source: Vec3;
@@ -64,6 +71,8 @@ export interface Scene {
   night: number;
   /** How bright the windows of the house are, 0 to 1. */
   windows: number;
+  /** The same for the other houses, each on its own. */
+  lamps: Float32Array | null;
   /** Everyone who walks in the field. */
   figures: Figures;
   golem: Acting;
@@ -78,17 +87,9 @@ const ASSETS = "/images/wrapped/slady/";
 const OVER = 1.1;
 const CHUNK = 48;
 
-/** The colours of right and wrong, as they look on the screen; the words have them too. */
-export const RIGHT: Vec3 = [24, 95, 214];
-export const WRONG: Vec3 = [201, 96, 0];
-/** The same amber in the snow: between blue prints and shadows it would look red, so a little more yellow. */
-const WRONG_PRINTS: Vec3 = [226, 126, 4];
-/** Wrong answers lie on top and are a little larger: there are fewer of them. */
-const WRONG_SIZE = 1.35;
-/** Half the length and width of such a spot, metres: as in shaders.ts. */
-const SPOT = [0.215, 0.125] as const;
 /** Seconds between two maps of the large shadows. */
 const RENEW = 0.2;
+const HASTY = 0.075;
 /** What is highest and furthest out of house, shed and car: across, along, up. */
 const HOME_CORNERS = [
   [-4.6, -6, 2.6],
@@ -261,7 +262,11 @@ function inSight(view: View, [x0, y0, x1, y1]: Bounds): boolean {
   return left < 4 && right < 4 && under < 4 && above < 4 && behind < 4;
 }
 
-export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
+export async function createEngine(
+  canvas: HTMLCanvasElement,
+  walk: Walk,
+  drawing: Drawing,
+) {
   const gl = canvas.getContext("webgl2", {
     alpha: false,
     antialias: false,
@@ -281,28 +286,18 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
   gl.getExtension("OES_texture_float_linear");
   const aniso = gl.getExtension("EXT_texture_filter_anisotropic");
 
-  const [
-    [low, rest, macro, ripple, drift, way, yard, baked],
-    paint,
-    skin,
-    mesh,
-  ] = await Promise.all([
-    Promise.all(
-      [
-        "print-low",
-        "print-rest",
-        "macro",
-        "ripple",
-        "drift",
-        "lane",
-        "yard",
-        "house-light",
-      ].map(async (name) => loadGray(`${ASSETS}${name}.webp`)),
-    ),
-    loadPicture(`${ASSETS}house.webp`),
-    loadPicture(`${ASSETS}golem.png`),
-    loadMesh(`${ASSETS}house.bin`),
-  ]);
+  const [[low, rest, macro, yard, baked], paint, skin, mesh, people] =
+    await Promise.all([
+      Promise.all(
+        ["print-low", "print-rest", "macro", "yard", "house-light"].map(
+          async (name) => loadGray(`${ASSETS}${name}.webp`),
+        ),
+      ),
+      loadPicture(`${ASSETS}house.webp`),
+      loadPicture(`${ASSETS}golem.png`),
+      loadMesh(`${ASSETS}house.bin`),
+      loadPeople(ASSETS),
+    ]);
 
   const texture = (target: number, wrap: number, mips: boolean) => {
     const made = gl.createTexture();
@@ -395,10 +390,8 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
       blur,
     );
   const micro = slopeTexture(microHeights(512), 512, 1.3, 0.9);
-  const swells = tile(macro, 0.6, 2);
+  const swells = tile(macro, 0.6, 7);
   const macroMap = slopeTexture(swells, macro.width, 128, 0.5);
-  const rippleMap = slopeTexture(tile(ripple, 0.06, 1), ripple.width, 12, 0.9);
-  const driftMap = slopeTexture(tile(drift, 0.5, 1), drift.width, 48, 0.5);
   const swellMap = texture(gl.TEXTURE_2D, gl.REPEAT, false);
   gl.texImage2D(
     gl.TEXTURE_2D,
@@ -410,73 +403,6 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
     gl.RED,
     gl.FLOAT,
     swells,
-  );
-
-  // The lane: height, dirt and hollows side by side.
-  const laneWide = way.width / 3;
-  const laneHeights = Float32Array.from(
-    { length: laneWide * way.height },
-    (_, index) => {
-      const x = index % laneWide;
-      const y = (index - x) / laneWide;
-      return (way.data[y * way.width + x] / 255) * 0.6 - 0.12;
-    },
-  );
-  const laneTexture = (mips: boolean) => {
-    const made = texture(gl.TEXTURE_2D, gl.REPEAT, mips);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    return made;
-  };
-  const laneMap = laneTexture(true);
-  {
-    const rgba = new Uint8Array(laneWide * way.height * 4);
-    const height = (x: number, y: number) =>
-      laneHeights[
-        ((y + way.height) % way.height) * laneWide + clamp(x, 0, laneWide - 1)
-      ];
-    const slope = (rise: number, metres: number) =>
-      clamp(127.5 + (rise / metres / SLOPE) * 255, 0, 255);
-    for (let index = 0; index < rgba.length / 4; index++) {
-      const x = index % laneWide;
-      const y = (index - x) / laneWide;
-      const row = y * way.width + x;
-      rgba.set(
-        [
-          slope(height(x + 1, y) - height(x - 1, y), (2 * LANE[0]) / laneWide),
-          slope(
-            height(x, y + 1) - height(x, y - 1),
-            (2 * LANE[1]) / way.height,
-          ),
-          way.data[row + laneWide],
-          way.data[row + 2 * laneWide],
-        ],
-        index * 4,
-      );
-    }
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.RGBA8,
-      laneWide,
-      way.height,
-      0,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      rgba,
-    );
-    gl.generateMipmap(gl.TEXTURE_2D);
-  }
-  const laneShape = laneTexture(false);
-  gl.texImage2D(
-    gl.TEXTURE_2D,
-    0,
-    gl.R16F,
-    laneWide,
-    way.height,
-    0,
-    gl.RED,
-    gl.FLOAT,
-    laneHeights,
   );
 
   const { field } = walk;
@@ -545,18 +471,23 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
   const home = createProgram(gl, HOUSE_VERTEX, HOUSE_FRAGMENT);
   const lay = createProgram(gl, FULL_VERTEX, LAY_FRAGMENT);
   const snow = createProgram(gl, FULL_VERTEX, GROUND_FRAGMENT);
-  const land = createProgram(gl, FULL_VERTEX, LAND_FRAGMENT);
   const dune = createProgram(gl, FULL_VERTEX, DUNE_FRAGMENT);
-  const relief = createProgram(gl, FULL_VERTEX, RELIEF_FRAGMENT);
   const cast = createProgram(gl, CAST_VERTEX, CAST_FRAGMENT);
   const stick = createProgram(gl, STICK_VERTEX, STICK_FRAGMENT);
-  const fall = createProgram(gl, FALL_VERTEX, FALL_FRAGMENT);
-  const figure = createProgram(gl, FIGURE_VERTEX, FIGURE_FRAGMENT);
   const dyes = createProgram(gl, TINT_VERTEX, TINT_FRAGMENT);
   const blades = createProgram(gl, GRASS_VERTEX, GRASS_FRAGMENT);
 
+  const drawDrawing = createDrawingPass(gl);
   const golem = createGolemPass(gl, skin);
+  const person = createPersonPass(
+    gl,
+    people,
+    inYard(walk.field.house, 0, -18)[1],
+  );
   skin.close();
+  const weather = createWeather(gl);
+  const village =
+    walk.village === null ? null : createVillagePass(gl, walk.village);
 
   /** A picture to draw into. */
   const target = (map: WebGLTexture) => {
@@ -592,26 +523,21 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
     wide * 1.4,
     wide * 2.2,
   ];
-  const LAND = 1024;
-  const landMap = texture(gl.TEXTURE_2D, gl.CLAMP_TO_EDGE, false);
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R16F, LAND, LAND);
-  {
-    const into = target(landMap);
-    gl.viewport(0, 0, LAND, LAND);
-    gl.useProgram(land.program);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, swellMap);
-    gl.uniform1i(land.at.uHeights, 0);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, laneShape);
-    gl.uniform1i(land.at.uLaneMap, 1);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.uniform4fv(land.at.uShadeBox, landBox);
-    locate(land.at);
-    gl.bindVertexArray(empty);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.deleteFramebuffer(into);
-  }
+  const around = aroundVillage(walk.village, landBox);
+  const shapes = landOf(
+    field,
+    walk.all,
+    around,
+    walk.village?.streets,
+    walk.village?.homes,
+  );
+  const ground = createGround(gl, field, {
+    swells: swellMap,
+    shapes,
+    box: landBox,
+    wide: around,
+  });
+  const drawPaws = createPaws(gl, trailsOf(field, walk.all));
   /** A picture to draw into that is made again when its size changes. */
   const sized = (format: number) => {
     let made: {
@@ -653,20 +579,22 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
   gl.vertexAttribPointer(0, 4, gl.SHORT, false, 8, 0);
   gl.bindVertexArray(null);
   const CAST = 512;
-  const castMaps = [0, 1].map(() => {
+  const castMaps = [0, 1, 2, 3].map(() => {
     const map = texture(gl.TEXTURE_2D, gl.CLAMP_TO_EDGE, false);
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, CAST, CAST);
     return map;
   });
   const castTarget = target(castMaps[0]);
-  gl.framebufferTexture2D(
-    gl.FRAMEBUFFER,
-    gl.COLOR_ATTACHMENT1,
-    gl.TEXTURE_2D,
-    castMaps[1],
-    0,
-  );
-  gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+  for (const [k, map] of castMaps.entries()) {
+    gl.framebufferTexture2D(
+      gl.FRAMEBUFFER,
+      gl.COLOR_ATTACHMENT0 + k,
+      gl.TEXTURE_2D,
+      map,
+      0,
+    );
+  }
+  gl.drawBuffers(castMaps.map((_, k) => gl.COLOR_ATTACHMENT0 + k));
 
   /** Four numbers for each instance. */
   const instances = (data: Float32Array) => {
@@ -733,15 +661,6 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
       }
     }
   };
-  const figureArray = gl.createVertexArray();
-  const figureBuffer = gl.createBuffer();
-  gl.bindVertexArray(figureArray);
-  gl.bindBuffer(gl.ARRAY_BUFFER, figureBuffer);
-  for (let slot = 0; slot < 4; slot++) {
-    gl.enableVertexAttribArray(slot);
-    gl.vertexAttribPointer(slot, 4, gl.FLOAT, false, FIGURE * 4, slot * 16);
-    gl.vertexAttribDivisor(slot, 1);
-  }
   gl.bindVertexArray(null);
 
   const array = gl.createVertexArray();
@@ -801,6 +720,7 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
     gl.uniform1f(at.uOver, OVER);
     gl.uniform1f(at.uWeek, scene.week);
     gl.uniform1f(at.uRest, 0.05);
+    gl.uniform1f(at.uFilled, scene.filled);
     const { marked } = scene;
     // From far away a pixel averages rim and sole; deeper prints make up for it.
     const reach = reachOf(scene.camera);
@@ -864,36 +784,13 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
       walked(theirs, scene.others, 60, false);
     }
     gl.disable(gl.BLEND);
+    drawPaws(view.ground, OVER, pixel);
   };
 
-  /** Square metres that the prints lie on. */
-  const covered = (() => {
-    const cell = 0.4;
-    const cells = new Set<number>();
-    for (let index = 0; index < walk.count; index++) {
-      const [x, y] = walk.place.subarray(index * 4, index * 4 + 2);
-      cells.add(Math.round(x / cell) * 65_536 + Math.round(y / cell));
-    }
-    return cells.size * cell * cell;
-  })();
-  /**
-   * Many prints lie on each other. If every wrong answer lay on top of them, a
-   * large number would look much worse than it is: only this part of them is
-   * drawn, so that they cover a little more than their share.
-   */
-  const partOf = (size: number) => {
-    const wrong = walk.wrongs[walk.count];
-    const share = wrong / Math.max(1, walk.count);
-    const wanted = -Math.log(1 - Math.min(0.97, share * (1.6 - 0.6 * share)));
-    return (
-      (wanted * covered) /
-      Math.max(1e-6, wrong * Math.PI * SPOT[0] * SPOT[1] * size * size)
-    );
-  };
-  const tintOf = sized(gl.RGBA8);
-  /** Which prints are right and which are wrong, over the picture of their heights. */
+  const tintOf = sized(gl.R8);
+  /** Where the marked prints are, over the picture of their heights. */
   const drawTint = (
-    { camera, tint, marked }: Scene,
+    { camera, marked }: Scene,
     view: View,
     across: number,
     tall: number,
@@ -909,45 +806,22 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
     gl.uniform1f(at.uOver, OVER);
     // From far away a print would be smaller than a pixel.
     const pixel = (reachOf(camera) * view.tanY * 2) / canvas.height;
-    const normal = Math.max(1, pixel / 0.07);
+    gl.uniform1f(at.uWide, Math.max(1, pixel / 0.07) * 1.15);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendEquation(gl.MAX);
     gl.bindVertexArray(array);
     gl.bindBuffer(gl.ARRAY_BUFFER, mine.buffers[0]);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribDivisor(0, 1);
-    const spots = (
-      kind: number,
-      from: number,
-      to: number,
-      soft: number,
-      size: number,
-      share: number,
-    ) => {
-      const first = Math.floor(from);
-      const count = Math.min(mine.count, Math.ceil(to)) - first;
-      if (count > 0) {
-        gl.uniform1f(at.uKind, kind);
-        gl.uniform1f(at.uPart, share);
-        gl.uniform1f(at.uWide, size);
-        gl.uniform2f(at.uSpan, to, soft);
-        gl.uniform1f(at.uFirst, first);
-        gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, first * 16);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
-      }
-    };
-    if (tint.strength > 0) {
-      const { from, to, soft } = tint;
-      const large = normal * WRONG_SIZE;
-      spots(0, from, to, soft, normal, 1);
-      // Those of a single question are counted: there each one is seen.
-      spots(1, from, to, soft, large, from > 0 ? 1 : partOf(large));
-    }
-    if (marked.strength > 0) {
-      gl.colorMask(false, false, true, false);
-      spots(2, marked.from, marked.to, 1, normal * 1.15, 1);
-      gl.colorMask(true, true, true, true);
-    }
+    const first = Math.floor(marked.from);
+    gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, first * 16);
+    gl.drawArraysInstanced(
+      gl.TRIANGLE_STRIP,
+      0,
+      4,
+      Math.min(mine.count, Math.ceil(marked.to)) - first,
+    );
+    gl.blendEquation(gl.FUNC_ADD);
     gl.disable(gl.BLEND);
     return into.map;
   };
@@ -989,7 +863,7 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
     gl.enable(gl.BLEND);
     gl.blendEquation(gl.MAX);
     gl.bindVertexArray(solidArray);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, mesh.solids.length / 4, 8);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, mesh.solids.length / 4, 16);
     gl.blendEquation(gl.FUNC_ADD);
     gl.disable(gl.BLEND);
     return place;
@@ -1001,8 +875,6 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
   // each picture: so no picture takes much longer than the others.
   let shades = [0, 1, 2].map(() => ({
     of: sized(gl.RGBA8),
-    reliefOf: sized(gl.RG16F),
-    relief: null as WebGLTexture | null,
     map: null as WebGLTexture | null,
     box: [0, 0, 1, 1] as Bounds,
     castBox: [0, 0, 1, 1] as Bounds,
@@ -1016,37 +888,6 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
   const shadeSize = () =>
     canvas.height > canvas.width ? [640, 1280] : [1280, 640];
   const SHADE_PARTS: ((shade: Shade, scene: Scene, view: View) => void)[] = [
-    // The slopes of the field, as fine as the picture: ripples are small.
-    (shade, { light, camera }, view) => {
-      const slope = shade.reliefOf(
-        ...([canvas.width, canvas.height].map((size) =>
-          Math.min(1600, Math.ceil((size * 1.08) / 16) * 16),
-        ) as [number, number]),
-      );
-      shade.relief = slope.map;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, slope.target);
-      gl.viewport(0, 0, slope.width, slope.height);
-      gl.useProgram(relief.program);
-      for (const [unit, [name, value]] of [
-        ["uRipple", rippleMap],
-        ["uDrift", driftMap],
-        ["uMacro", macroMap],
-      ].entries()) {
-        gl.activeTexture(gl.TEXTURE0 + unit);
-        gl.bindTexture(gl.TEXTURE_2D, value);
-        gl.uniform1i(relief.at[name as string], unit);
-      }
-      gl.uniform4fv(relief.at.uShadeBox, shade.box);
-      gl.uniform3fv(relief.at.uLight, light);
-      gl.uniform1f(relief.at.uTracks, field.tracks);
-      gl.uniform1f(
-        relief.at.uPixel,
-        (reachOf(camera) * view.tanY * 2) / canvas.height,
-      );
-      locate(relief.at);
-      gl.bindVertexArray(empty);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-    },
     // The shadow of the house, and of drifts and banks.
     (shade, { light, night, windows }) => {
       shade.castBox = drawLoom(light, 0.0085 + 0.03 * night);
@@ -1057,10 +898,10 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
       gl.viewport(0, 0, width, tall);
       gl.useProgram(dune.program);
       for (const [unit, [name, value]] of [
-        ["uLand", landMap],
+        ["uLand", ground.near.land],
+        ["uAround", ground.far.land],
         ["uYard", yardMap],
-        ["uCastA", castMaps[0]],
-        ["uCastB", castMaps[1]],
+        ...castMaps.map((map, k) => [`uCast${k.toString()}`, map] as const),
       ].entries()) {
         gl.activeTexture(gl.TEXTURE0 + unit);
         gl.bindTexture(gl.TEXTURE_2D, value);
@@ -1069,14 +910,16 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
       gl.uniform4fv(dune.at.uCastBox, shade.castBox);
       gl.uniform1f(dune.at.uWindows, windows);
       gl.uniform4fv(dune.at.uLandBox, landBox);
+      gl.uniform4fv(dune.at.uAroundBox, ground.far.box);
       gl.uniform4fv(dune.at.uShadeBox, shade.box);
       gl.uniform3fv(dune.at.uLight, light);
       locate(dune.at);
       gl.bindVertexArray(empty);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
-    // The shadows of trees and fences on top of that.
-    (shade, { light }) => {
+    // The shadows of trees and fences on top of that, and those of the clouds.
+    (shade, scene) => {
+      const { light } = scene;
       const [width, tall] = shadeSize();
       const [x0, y0, wide0, high0] = shade.box;
       gl.bindFramebuffer(gl.FRAMEBUFFER, shade.of(width, tall).target);
@@ -1102,6 +945,9 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
         );
       });
       gl.disable(gl.BLEND);
+      const { target: under } = shade.of(width, tall);
+      village?.shade(light, shade.box, under, [width, tall]);
+      weather.shade(scene, shade.box);
     },
   ];
   /** Begins a map for this moment. */
@@ -1142,6 +988,7 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
         scene.light.map((value) => value.toFixed(3)),
         scene.camera.at,
         scene.windows,
+        scene.cloud,
       ]);
       shadeShare = 1;
       nextView = null;
@@ -1161,8 +1008,12 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
       shades = [now, next, shades[0]];
       nextView = null;
     } else if (nextView === null) {
-      nextView = plan(next, later(Math.max(0, shown - time) + RENEW), 1.05);
-    } else if (!ready && (!busy || time > shown - RENEW * 0.3)) {
+      nextView = plan(
+        next,
+        later(Math.max(0, shown - time) + (scene.hasty ? HASTY : RENEW)),
+        1.05,
+      );
+    } else if (!ready && (!busy || scene.hasty || time > shown - RENEW * 0.3)) {
       drawPart(next, nextView);
     }
     const [from, to] = shades.map((shade) => shade.scene?.time ?? 0);
@@ -1206,15 +1057,6 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
       Math.round(size * coarse),
     );
     const mask = maskOf(width, tall);
-    const { count, data } = scene.figures;
-    if (count > 0) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, figureBuffer);
-      gl.bufferData(
-        gl.ARRAY_BUFFER,
-        data.subarray(0, count * FIGURE),
-        gl.DYNAMIC_DRAW,
-      );
-    }
     // Seen from there a step is a pixel or two: every second picture is enough.
     fallRests = follows && coarse < 1 && !fallRests && fallen === mask.map;
     if (fallRests) {
@@ -1225,17 +1067,7 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
     gl.viewport(0, 0, width, tall);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    if (count > 0) {
-      gl.useProgram(fall.program);
-      gl.uniformMatrix3fv(fall.at.uGround, false, view.ground);
-      lit(fall.at, scene, view);
-      gl.enable(gl.BLEND);
-      gl.blendEquation(gl.MAX);
-      gl.bindVertexArray(figureArray);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
-      gl.blendEquation(gl.FUNC_ADD);
-      gl.disable(gl.BLEND);
-    }
+    person.shadow(scene, view, mask);
     golem.shadow(scene, view);
     return mask;
   };
@@ -1299,9 +1131,32 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
     const under = Math.max(0, Math.floor(bounds[1]) - 2);
     const right = Math.min(width, Math.ceil(bounds[2]) + 2);
     const above = Math.min(tall, Math.ceil(bounds[3]) + 2);
-    return right > left && above > under
-      ? [left, under, right - left, above - under]
-      : null;
+    const own: Bounds | null =
+      right > left && above > under
+        ? [left, under, right - left, above - under]
+        : null;
+    // The other houses are in the same picture: that is as large as all of them.
+    const more = village?.seen(view) ?? null;
+    if (more === null) {
+      return own;
+    }
+    const x0 = Math.min(
+      own?.[0] ?? width,
+      Math.max(0, Math.floor((more[0] * 0.5 + 0.5) * width)),
+    );
+    const y0 = Math.min(
+      own?.[1] ?? tall,
+      Math.max(0, Math.floor((more[1] * 0.5 + 0.5) * tall)),
+    );
+    const x1 = Math.max(
+      own === null ? 0 : own[0] + own[2],
+      Math.min(width, Math.ceil((more[2] * 0.5 + 0.5) * width)),
+    );
+    const y1 = Math.max(
+      own === null ? 0 : own[1] + own[3],
+      Math.min(tall, Math.ceil((more[3] * 0.5 + 0.5) * tall)),
+    );
+    return [x0, y0, x1 - x0, y1 - y0];
   };
   const drawHouse = (
     scene: Scene,
@@ -1342,6 +1197,13 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
     gl.enable(gl.DEPTH_TEST);
     gl.bindVertexArray(houseArray);
     gl.drawElements(gl.TRIANGLES, mesh.corners.length, gl.UNSIGNED_SHORT, 0);
+    village?.draw((own) => {
+      lit(own, scene, view);
+      gl.uniform2f(own.uCorner, left, under);
+      gl.uniform3fv(own.uHorizon, scene.horizon);
+      gl.uniform1f(own.uHaze, scene.haze);
+      gl.uniform1f(own.uTime, scene.time);
+    });
     gl.disable(gl.DEPTH_TEST);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, homeSmooth);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, room.target);
@@ -1364,6 +1226,52 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return room.map;
   };
+  let houseRests = false;
+  let housed: {
+    map: WebGLTexture;
+    place: Bounds;
+    spots: number[];
+    size: string;
+  } | null = null;
+  /** Where three places of the village are in the picture, in pixels. */
+  const spotsOf = ({ ground: g }: View) =>
+    [
+      [0, 0],
+      [-200, -100],
+      [0, -200],
+    ].flatMap(([x, y]) => {
+      const [u, v, w] = [0, 1, 2].map(
+        (k) =>
+          g[k] * (field.house[0] + x) +
+          g[k + 3] * (field.house[1] + y) +
+          g[k + 6],
+      );
+      return [((u / w) * canvas.width) / 2, ((v / w) * canvas.height) / 2];
+    });
+  /**
+   * The houses in this picture. High above the village the camera barely
+   * drifts: every second picture is enough while nothing has moved by a
+   * quarter of a pixel.
+   */
+  const houseOf = (scene: Scene, view: View, follows: boolean) => {
+    const size = [canvas.width, canvas.height].join(" ");
+    const spots = spotsOf(view);
+    houseRests =
+      follows &&
+      !houseRests &&
+      scene.camera.at[2] > 300 &&
+      housed?.size === size &&
+      housed.spots.every((spot, k) => Math.abs(spot - spots[k]) < 0.25);
+    if (houseRests) {
+      return housed;
+    }
+    const place = homeIn(view, scene.camera);
+    housed =
+      place === null
+        ? null
+        : { map: drawHouse(scene, view, place), place, spots, size };
+    return housed;
+  };
 
   /** Everything that stands on the snow, from the back to the front. */
   const drawThings = (
@@ -1371,16 +1279,17 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
     view: View,
     house: { map: WebGLTexture; place: Bounds } | null,
   ) => {
+    person.draw(false);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    if (scene.figures.count > 0) {
-      gl.useProgram(figure.program);
-      lit(figure.at, scene, view);
-      gl.bindVertexArray(figureArray);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, scene.figures.count);
-    }
     gl.useProgram(stick.program);
     lit(stick.at, scene, view);
+    locate(stick.at);
+    // What stands behind a bank is hidden by it.
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, ground.heights);
+    gl.uniform1i(stick.at.uZ, 5);
+    gl.activeTexture(gl.TEXTURE0);
     const pixels = canvas.height / (reachOf(scene.camera) * view.tanY * 2);
     const seen = ({ tree }: (typeof ranges)[number]) => {
       if (tree === null) {
@@ -1435,6 +1344,7 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
       );
     }
     gl.disable(gl.BLEND);
+    person.draw(true);
   };
 
   const drawGrass = (scene: Scene, view: View) => {
@@ -1443,8 +1353,12 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
     }
     const { at, program } = blades;
     gl.useProgram(program);
-    gl.uniformMatrix3fv(at.uGround, false, view.ground);
     lit(at, scene, view);
+    locate(at);
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, ground.heights);
+    gl.uniform1i(at.uZ, 5);
+    gl.activeTexture(gl.TEXTURE0);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.DST_COLOR, gl.ZERO);
     gl.bindVertexArray(grassArray);
@@ -1454,6 +1368,7 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
 
   let drawn = "";
   let trodden = "";
+  let lastDrew = 0;
   let drawnMap: WebGLTexture | null = null;
   let dye: WebGLTexture | null = null;
   let projection: number[] = [];
@@ -1475,23 +1390,32 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
       Math.round((width * over) / 4) * 4,
       Math.round((tall * over) / 4) * 4,
     );
-    const { tint, marked } = scene;
-    const dyed = tint.strength > 0 && tint.to > tint.from;
+    const { marked } = scene;
     const marks = marked.strength > 0 && marked.to > marked.from;
     const walked = [
       scene.now,
       scene.others,
       scene.week,
-      dyed ? tint.to : 0,
       marks ? marked.strength : 0,
+      scene.filled,
     ].join(" ");
-    const key = JSON.stringify([scene.camera, walked, map.width, map.height]);
-    const rests = walked === trodden ? 5 : reach < 12 ? 1 : 2;
+    const drew = drawing.version;
+    const key = JSON.stringify([
+      scene.camera,
+      walked,
+      map.width,
+      map.height,
+      drew,
+    ]);
+    // Whoever draws sees it at once.
+    const rests =
+      drew === lastDrew ? (walked === trodden ? 5 : reach < 12 ? 1 : 2) : 0;
     waited = follows && waited < rests && map.map === drawnMap ? waited + 1 : 0;
     const renews = key !== drawn && waited === 0;
     if (renews) {
       drawn = key;
       trodden = walked;
+      lastDrew = drew;
       drawnMap = map.map;
       projection = view.ground;
       gl.bindFramebuffer(gl.FRAMEBUFFER, map.target);
@@ -1499,21 +1423,31 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       drawPrints(scene, view);
+      drawDrawing(drawing, map, scene.camera, view, {
+        over: OVER,
+        pixel: (reach * view.tanY * 2) / tall,
+        deep: 1 + 0.5 * clamp((reach - 8) / 60),
+      });
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, map.map);
       gl.generateMipmap(gl.TEXTURE_2D);
-      if (dyed || marks) {
+      if (marks) {
         dye = drawTint(scene, view, map.width, map.height);
       }
     }
 
     // The figures first: all scenes keep them in one and the same array.
     const falls = drawFall(scene, view, follows);
+    if (village !== null && scene.lamps !== null) {
+      village.light(
+        scene.lamps,
+        scene.windows * smooth(70, 200, scene.camera.at[2]),
+      );
+    }
     drawShade(scene, later, renews);
 
-    const place = homeIn(view, scene.camera);
-    const house =
-      place === null ? null : { map: drawHouse(scene, view, place), place };
+    const house = houseOf(scene, view, follows);
+    person.prepare(scene, view);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, width, tall);
@@ -1525,25 +1459,15 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
       ["uShadeA", shades[0].map ?? shades[1].map],
       ["uShadeB", shades[1].map],
       ["uMask", falls.map],
-      ["uReliefA", shades[0].relief ?? shades[1].relief],
-      ["uReliefB", shades[1].relief],
-      ["uLaneMap", laneMap],
+      ["uMacro", macroMap],
       ["uTint", dye ?? micro],
     ].entries()) {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, value);
       gl.uniform1i(at[name as string], unit);
     }
-    gl.uniform1f(at.uTinted, dyed && dye !== null ? tint.strength : 0);
+    ground.bind(at, 7, scene.light);
     gl.uniform1f(at.uMarked, marks && dye !== null ? marked.strength : 0);
-    gl.uniform3fv(
-      at.uRightly,
-      RIGHT.map((value) => exposed(value)),
-    );
-    gl.uniform3fv(
-      at.uWrongly,
-      WRONG_PRINTS.map((value) => exposed(value)),
-    );
     gl.uniformMatrix3fv(at.uGround, false, projection);
     lit(at, scene, view);
     gl.uniform1f(at.uOver, OVER);
@@ -1565,7 +1489,13 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     drawGrass(scene, view);
     gl.activeTexture(gl.TEXTURE0);
+    if (scene.night > 0) {
+      village?.glow((own) => {
+        lit(own, scene, view);
+      });
+    }
     drawThings(scene, view, house);
+    weather.draw(scene, view);
   };
 
   /** Draws one picture of another size and hands it over. */
@@ -1588,6 +1518,8 @@ export async function createEngine(canvas: HTMLCanvasElement, walk: Walk) {
     gl,
     render,
     snapshot,
+    /** The address of a picture for the face of the one whose answers these are. */
+    photo: person.photo,
     dispose: () => {
       gl.getExtension("WEBGL_lose_context")?.loseContext();
     },

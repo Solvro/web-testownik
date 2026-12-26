@@ -1,10 +1,13 @@
 /**
  * A small joke at the edge of the picture: a golem of snow blocks with a
- * pumpkin for a head stands beside the garden like any snowman. While the
- * opening waits it wanders round a tree now and then, and after the last words
- * it does so once more, or throws two snowballs at a skeleton that peeks out
- * from behind the house. Everything is boxes, and every box follows from the
- * seconds since the golem began to move. The engine calls
+ * pumpkin for a head stands to the right of the house like any snowman. While
+ * the opening waits it slides round the yard now and then, and after the last
+ * words it does so once more, or throws two snowballs at a skeleton that comes
+ * from behind the house to the front of it. The golem goes from block to block
+ * of a grid that stands square to the house, straight ahead and round the
+ * corners by quarter turns; the skeleton walks as it likes. Everything is boxes,
+ * and every box follows from the seconds since the golem began to move. The
+ * engine calls
  *   golem.shadow(scene, view)  in drawFall, after the people, while the mask is bound
  *   golem.draw(scene, view, true)   what is behind the house, right before it
  *   golem.draw(scene, view, false)  the rest, after house and fences
@@ -15,11 +18,11 @@ import seedrandom from "seedrandom";
 
 import type { Scene } from "./engine";
 import type { Field } from "./field";
-import { ALONG, besideLane } from "./field";
+import { ALONG, inYard } from "./field";
 import { createProgram } from "./gl";
 import type { Point } from "./lines";
 import type { Vec3, View } from "./math";
-import { clamp, mix, smooth } from "./math";
+import { clamp, ease, mix, smooth } from "./math";
 
 /**
  * Numbers of one box: middle x, y, z, skin; half its length (forward), width
@@ -28,7 +31,7 @@ import { clamp, mix, smooth } from "./math";
  * picture and how long its edge is there, all in texels; 0 for an arm.
  */
 export const BOX = 16;
-const MOST = 160;
+const MOST = 240;
 
 /** What is painted on a box. The front of a box is its +x side. */
 export const SKIN = {
@@ -40,22 +43,57 @@ export const SKIN = {
   ribs: 5,
   /** Not a thing but a hollow in the snow, as deep as the box is high. */
   hollow: 6,
+  /**
+   * A thin layer of fresh snow on a whole block. Its own number has a bit for
+   * each of the nine blocks round it, row by row, where there is one too.
+   */
+  layer: 7,
 } as const;
 
+/**
+ * What stands in the yard, as simple as possible: it covers the figures, and
+ * no ball may go through it. Middle and half the size, across the yard and
+ * along the lane; from where to where it is high, how steep it falls to both
+ * sides; its turn.
+ */
+export const SOLIDS = [
+  // The house first: it also takes the light. Then its roof, the shed, the firewood.
+  [0, 0, 4.45, 6, 0, 5.75, 0.68, 0],
+  [0, 0, 5.15, 6.25, 2.2, 5.75, 0.68, 0],
+  [-7.6, 7.6, 1.8, 1.95, 0, 2.5, 0, 0],
+  [-4.62, -1, 0.5, 2.5, 0, 1.42, 0, 0],
+  // The little roof before the door with its snow, its two posts.
+  [0.45, -6.86, 1.27, 0.86, 2.62, 3.34, 0.4, 0],
+  [-0.55, -7.5, 0.055, 0.055, 0, 2.67, 0, 0],
+  [1.45, -7.5, 0.055, 0.055, 0, 2.67, 0, 0],
+  // The car: below, and above its windows.
+  [1.7, -10.6, 1.93, 0.82, 0, 0.94, 0, 3.002],
+  [2.3, -10.68, 0.95, 0.62, 0.9, 1.58, 0, 3.002],
+] as const;
 export interface Boxes {
   count: number;
   data: Float32Array;
-  /** Where parts are put just now: x, y, z, turn, how wide and how high. */
+  /** Where parts are put just now: x, y, z, turn. */
   frame: Float64Array;
+  /** A place on a way: x, y, metres so far; or x, y, turn of body and of head. */
+  spot: Float64Array;
+  /** Both feet of the skeleton, from its hips: x, y, how high; turn. */
+  feet: Float64Array;
+  /** Blocks with fresh snow: across, along, how high. */
+  laid: Float64Array;
 }
 
 export interface GolemOptions {
   /** Film time at which it begins to move. */
   start: number;
-  /** Where it goes, metres on the field; the first point is where it stands before. */
+  /**
+   * Where it goes, metres on the field; the first point is where it stands before.
+   * It is laid on the grid, first along the lane, then across.
+   */
   path?: readonly Point[];
-  /** Where the skeleton hides, and where it comes out. */
+  /** Where the skeleton hides, by which places it comes, and where it stops. */
   hides?: Point;
+  way?: readonly Point[];
   peeks?: Point;
   /** How much the pumpkin glows at night, 0 to 1. */
   glow?: number;
@@ -63,14 +101,47 @@ export interface GolemOptions {
   throws?: boolean;
 }
 
-/** One jump: from, to, both directions, when it leaves the ground and lands. */
-export interface Hop {
+/** Straight ahead from one block to another, after a turn on the spot. */
+export interface Leg {
   from: Point;
   to: Point;
-  turn: readonly [number, number];
+  metres: number;
+  /** Metres on this way before it. */
+  before: number;
+  /** Direction until now, and quarter turns to the left. */
+  faced: number;
+  quarters: number;
+  /** Seconds: it begins to turn, sets off, stands still. */
+  turns: number;
   leaves: number;
   lands: number;
-  high: number;
+}
+
+/** A way on the grid at one speed; the last leg may be only a turn. */
+export interface Way {
+  legs: Leg[];
+  metres: number;
+  lasts: number;
+  speed: number;
+  /** Blocks that it goes over: across, along, metres until it is there. */
+  blocks: (readonly [number, number, number])[];
+}
+
+/** A smooth line: x, y and direction, again and again at the same distance. */
+interface Line {
+  metres: number;
+  pieces: number;
+  spots: Float64Array;
+}
+
+/** One foot goes from one place to the next: x, y, turn. */
+export interface Step {
+  /** 1 is the left foot. */
+  side: 1 | -1;
+  lifts: number;
+  lands: number;
+  from: Vec3;
+  to: Vec3;
 }
 
 export interface GolemPlan {
@@ -78,46 +149,99 @@ export interface GolemPlan {
   /** Seconds from the first movement until all is quiet again. */
   lasts: number;
   glow: number;
-  hops: Hop[];
-  /** Seconds since `start`: the look round on the way, and the last landing. */
-  looks: number;
+  way: Way;
+  /** Seconds since `start` when it has come to rest. */
   arrives: number;
-  /** Where it throws from. */
-  target: Point;
-  hides: Point;
-  peeks: Point;
-  /** Whatever is further up than this, stands behind the house. */
+  /** The house, and whatever is further up than this stands behind it. */
+  house: Point;
   behind: number;
-  /** Which hand of the golem is on the side of the camera: 1 is the left one. */
-  near: 1 | -1;
+  /** From the golem to the skeleton. */
+  aims: number;
+  /** From where the golem stands, for the eyes of the skeleton. */
+  target: Point;
+  /** The ways of the skeleton; when it sets out, is there, runs back and is gone. */
+  comes: Line;
+  goes: Line;
+  steps: Step[];
+  sets: number;
+  ready: number;
+  flees: number;
+  gone: number;
   balls: { from: Vec3; to: Vec3; leaves: number; lands: number }[];
   /** Directions and sizes for crumbs of snow. */
   crumbs: Float32Array;
 }
 
 const TURN = Math.PI * 2;
-/** Metres of one jump, seconds in the air and on the ground. */
-const LEAP = 0.85;
-const AIR = 0.3;
-const GROUND = 0.17;
-/** Seconds after the last landing. */
-const THROWS = [0.75, 1.7] as const;
-const FLIGHT = 0.95;
-const HIT = THROWS[1] + FLIGHT;
-const COMES = [-1.7, 0] as const;
-const FLEES = [HIT + 0.45, HIT + 1.55] as const;
-const CHEERS = HIT + 0.55;
-const LASTS = HIT + 1.7;
-/** The same when it throws nothing. */
-const QUIET = 0.9;
-/** Towards the camera. */
-const SOUTH = -Math.PI / 2;
+/** Metres a second; and seconds until something is as fast as that. */
+const SLIDES = 1.5;
+const STARTS = 0.12;
+const COMES = 3;
+const RUNS = 4.6;
+const HURRIES = 0.55;
+/** Seconds: it stands before it turns, turns by a quarter, the head goes first. */
+const STOPS = 0.06;
+const QUARTER = 0.2;
+const FIRST = 0.1;
+/** The yard stands a little askew on the field. */
+const ASKEW = Math.atan2(ALONG[0], ALONG[1]);
+/** Quarters to the left, from across the yard: towards the camera. */
+const SOUTH = 3;
+/** The balls leave so many seconds after the skeleton has stopped. */
+const THROWS = [0.75, 2.15] as const;
+/** It steps aside meanwhile: from when to when, and how far to its left. */
+const ASIDE = [
+  [0.1, 0.8, -0.65],
+  [1, 1.9, 1.15],
+  [2.1, 2.8, -0.5],
+] as const;
+/** So far a ball pushes it back, in so many seconds. */
+const PUSHES = 0.32;
+const PUSHED = 0.3;
+/** Metres a second of a ball. */
+const FLIES = 12;
+/** Seconds after it is hit, until the one runs and the other one is glad. */
+const FLEES = 0.55;
+const CHEERS = 0.6;
+/** Metres a second, every second. */
+const FALLS = 9.81;
+/** Until all is quiet, once nobody goes anywhere. */
+const QUIET = 0.6;
 const CRUMBS = 14;
-const STEP = 0.55;
 /** Metres of one texel: both figures are as tall as a person. */
 const TEXEL = 0.0675;
-/** Half the width of the lower block. */
-const BASE = 5.5 * TEXEL;
+/** Half a block of the grid, and how high fresh snow lies on it. */
+const HALF = 0.5;
+const LAYER = 0.1;
+/** No more blocks than this. */
+const LAID = 64;
+
+/** Across the yard and along the lane: round the free place beside the house. */
+const ROUND = [
+  [11, -3.5],
+  [11, -7.5],
+  [14, -7.5],
+  [14, -5.5],
+  [13, -5.5],
+  [13, -3.5],
+  [11, -3.5],
+] as const;
+/** From there to where one sees the front of the house. */
+const VISIT = [
+  [11, -3.5],
+  [11, -5.5],
+  [9, -5.5],
+  [9, -7.5],
+] as const;
+/** From behind the house between shed and firewood, to beside the car. */
+const HIDES = [-2.4, 6.9] as const;
+const PASSES = [
+  [-4.6, 6.75],
+  [-5.15, 5.8],
+  [-5.75, 1.5],
+  [-5.75, -4],
+] as const;
+const PEEKS = [-4.2, -8.4] as const;
 
 const WHITE: Vec3 = [0.905, 0.935, 0.962];
 const BONE: Vec3 = [0.56, 0.56, 0.55];
@@ -128,6 +252,9 @@ const HEAD: Vec3 = [0, 0, 8];
 const UPPER: Vec3 = [0, 16, 10];
 const LOWER: Vec3 = [0, 36, 12];
 const ARM: Vec3 = [32, 0, 0];
+/** How long the legs of the skeleton are, and how far they are from its middle. */
+const LEG = 12 * TEXEL;
+const HIP = 2 * TEXEL;
 /** One half of the bow, in texels: forward, up, half of both sizes. */
 const BOW = [
   [2, 1.25, 0.5, 1.25],
@@ -147,10 +274,310 @@ const wayTo = (from: Point, to: Point) =>
 const during = (a: number, b: number, c: number, d: number, time: number) =>
   smooth(a, b, time) * (1 - smooth(c, d, time));
 
+/** Seconds for so many metres, from rest to rest. */
+const lasting = (metres: number, speed: number, starts = STARTS) =>
+  metres > 0 ? metres / speed + starts : 0;
+/** Metres after so many seconds: nearly all of them at the same speed. */
+function travelled(
+  metres: number,
+  speed: number,
+  time: number,
+  starts = STARTS,
+): number {
+  const whole = lasting(metres, speed, starts);
+  const since = clamp(time, 0, whole);
+  const early = Math.min(since, whole - since);
+  const share = Math.min(1, early / starts);
+  const gone =
+    speed *
+    (starts * share ** 3 * (1 - share / 2) + Math.max(0, early - starts));
+  return since === early ? gone : metres - gone;
+}
+
+/** The direction on the field after so many quarters. */
+const facing = (quarters: number) => (quarters * TURN) / 4 - ASKEW;
+/** The way on the grid through these places, and how it stands before and after. */
+function wayOver(
+  house: Point,
+  places: readonly Point[],
+  speed: number,
+  faces: number,
+  ends: number,
+): Way {
+  const corners: Point[] = [];
+  for (const [x, y] of places) {
+    const [dx, dy] = [x - house[0], y - house[1]];
+    const across = Math.round(dx * ALONG[1] - dy * ALONG[0]);
+    const along = Math.floor(dx * ALONG[0] + dy * ALONG[1] + 1e-6) + HALF;
+    const last = corners.at(-1);
+    if (last !== undefined && last[0] !== across && last[1] !== along) {
+      corners.push([last[0], along]);
+    }
+    if (last?.[0] !== across || last[1] !== along) {
+      corners.push([across, along]);
+    }
+  }
+  const legs: Leg[] = [];
+  const blocks: Way["blocks"] = [];
+  let [metres, now] = [0, 0];
+  let stands = faces;
+  const go = (from: Point, to: Point, heads: number) => {
+    // The shorter way round, and all the way round with the face to us.
+    const quarters = ((((heads - stands + 2) % 4) + 4) % 4) - 2;
+    const long = Math.abs(to[0] - from[0]) + Math.abs(to[1] - from[1]);
+    const turns = now + (legs.length > 0 ? STOPS : 0);
+    const leaves =
+      turns + (quarters === 0 ? 0 : Math.abs(quarters) * QUARTER + STOPS / 2);
+    now = leaves + lasting(long, speed);
+    legs.push({
+      from: inYard(house, from[0], from[1]),
+      to: inYard(house, to[0], to[1]),
+      metres: long,
+      before: metres,
+      faced: facing(stands),
+      quarters,
+      turns,
+      leaves,
+      lands: now,
+    });
+    for (let k = blocks.length > 0 ? 1 : 0; k <= long; k++) {
+      blocks.push([
+        from[0] + Math.sign(to[0] - from[0]) * k,
+        from[1] + Math.sign(to[1] - from[1]) * k,
+        metres + k - HALF,
+      ]);
+    }
+    metres += long;
+    stands = heads;
+  };
+  for (let k = 1; k < corners.length; k++) {
+    const [from, to] = [corners[k - 1], corners[k]];
+    go(
+      from,
+      to,
+      to[0] === from[0] ? (to[1] > from[1] ? 1 : 3) : to[0] > from[0] ? 0 : 2,
+    );
+  }
+  const rest = corners.at(-1);
+  if (rest !== undefined && (legs.length === 0 || stands !== ends)) {
+    go(rest, rest, ends);
+  }
+  return { legs, metres, lasts: now, speed, blocks };
+}
+
+/** What it does at this second: the last leg that has begun. */
+const legAt = ({ legs }: Way, time: number) => {
+  let index = legs.length - 1;
+  while (index > 0 && legs[index].turns > time) {
+    index--;
+  }
+  return legs[index];
+};
+/** Where the body looks: it turns by one quarter after the other, and only on the spot. */
+function bodyAt(way: Way, time: number): number {
+  const { faced, quarters, turns } = legAt(way, time);
+  let turn = faced;
+  for (let k = 0; k < Math.abs(quarters); k++) {
+    turn +=
+      Math.sign(quarters) *
+      (TURN / 4) *
+      smooth(k, k + 1, (time - turns) / QUARTER);
+  }
+  return turn;
+}
+function follow(way: Way, time: number, spot: Float64Array) {
+  const { from, to, metres, before, leaves } = legAt(way, time);
+  const gone = travelled(metres, way.speed, time - leaves);
+  const share = metres > 0 ? gone / metres : 0;
+  spot[0] = mix(from[0], to[0], share);
+  spot[1] = mix(from[1], to[1], share);
+  spot[2] = before + gone;
+}
+
+/** One smooth curve through all points, that begins and ends in these directions. */
+function lineThrough(
+  points: readonly Point[],
+  begins: number,
+  ends: number,
+): Line {
+  const FINE = 160;
+  const last = points.length - 1;
+  const spans = points
+    .slice(1)
+    .map(([x, y], k) => Math.hypot(x - points[k][0], y - points[k][1]));
+  // Speeds at the points, so that the bend never changes at once.
+  const speeds: Point[] = points.map((_, k) => {
+    const way = k === 0 ? begins : ends;
+    return [Math.cos(way), Math.sin(way)];
+  });
+  const next = new Float64Array(last + 1);
+  for (let k = 1; k < last; k++) {
+    const [before, after] = [spans[k - 1], spans[k]];
+    const whole = 2 * (before + after) - after * next[k - 1];
+    next[k] = before / whole;
+    speeds[k] = [0, 1].map((axis) => {
+      const slopes =
+        3 *
+        ((after * (points[k][axis] - points[k - 1][axis])) / before +
+          (before * (points[k + 1][axis] - points[k][axis])) / after);
+      return (slopes - after * speeds[k - 1][axis]) / whole;
+    }) as unknown as Point;
+  }
+  for (let k = last - 1; k > 0; k--) {
+    speeds[k] = [
+      speeds[k][0] - next[k] * speeds[k + 1][0],
+      speeds[k][1] - next[k] * speeds[k + 1][1],
+    ];
+  }
+  const fine: number[][] = [];
+  let length = 0;
+  for (let k = 0; k <= last * FINE; k++) {
+    const leg = Math.min(last - 1, Math.floor(k / FINE));
+    const t = k / FINE - leg;
+    const long = spans[leg];
+    const at = [0, 1].map((axis) => {
+      const [a, b] = [points[leg][axis], points[leg + 1][axis]];
+      const [c, d] = [speeds[leg][axis] * long, speeds[leg + 1][axis] * long];
+      return [
+        a + t * (c + t * (3 * (b - a) - 2 * c - d + t * (2 * (a - b) + c + d))),
+        c + t * (2 * (3 * (b - a) - 2 * c - d) + t * 3 * (2 * (a - b) + c + d)),
+      ];
+    });
+    const before = fine.at(-1);
+    const turn = Math.atan2(at[1][1], at[0][1]);
+    length +=
+      before === undefined
+        ? 0
+        : Math.hypot(at[0][0] - before[1], at[1][0] - before[2]);
+    fine.push([
+      length,
+      at[0][0],
+      at[1][0],
+      before === undefined ? turn : before[3] + between(before[3], turn),
+    ]);
+  }
+  const pieces = Math.ceil(length / 0.02);
+  const spots = new Float64Array((pieces + 1) * 3);
+  for (let k = 0, from = 0; k <= pieces; k++) {
+    const metres = (k / pieces) * length;
+    while (from < fine.length - 2 && fine[from + 1][0] < metres) {
+      from++;
+    }
+    const [a, b] = [fine[from], fine[from + 1]];
+    const share = clamp((metres - a[0]) / (b[0] - a[0]));
+    spots.set(
+      [mix(a[1], b[1], share), mix(a[2], b[2], share), mix(a[3], b[3], share)],
+      k * 3,
+    );
+  }
+  return { metres: length, pieces, spots };
+}
+
+/** The place so many metres along the line, and the direction there. */
+function placeOn(
+  { metres, pieces, spots }: Line,
+  gone: number,
+  spot: Float64Array,
+) {
+  const at = clamp(gone / metres) * pieces;
+  const first = Math.min(pieces - 1, Math.floor(at));
+  for (let k = 0; k < 3; k++) {
+    spot[k] = mix(spots[first * 3 + k], spots[first * 3 + 3 + k], at - first);
+  }
+}
+
+type Walk = Pick<
+  GolemPlan,
+  "aims" | "target" | "comes" | "goes" | "sets" | "ready" | "flees"
+>;
+/** Where the skeleton is at this second: x, y, where its body and its head look. */
+function strolling(
+  { aims, target, comes, goes, sets, ready, flees }: Walk,
+  time: number,
+  spot: Float64Array,
+) {
+  const back = aims + Math.PI;
+  const runs = time > flees;
+  const [line, speed, since] = runs
+    ? [goes, RUNS, time - flees]
+    : [comes, COMES, time - sets];
+  const gone = travelled(line.metres, speed, since, HURRIES);
+  // Its head already looks to where it will be soon.
+  placeOn(line, gone + 0.7 * smooth(0, 1.5, line.metres - gone), spot);
+  const next = spot[2];
+  placeOn(line, gone, spot);
+  if (runs) {
+    spot[3] = back + between(back, next) * ease(0, 0.4, since);
+    spot[2] = back + between(back, spot[2]) * ease(0, 0.55, since);
+    return;
+  }
+  const pushed = PUSHES * ease(0, PUSHED, time - (flees - FLEES));
+  let aside = 0;
+  for (const [from, to, metres] of ASIDE) {
+    aside += metres * ease(from, to, time - ready);
+  }
+  spot[0] -= Math.cos(back) * pushed + Math.sin(back) * aside;
+  spot[1] -= Math.sin(back) * pushed - Math.cos(back) * aside;
+  // It sees the golem first, then it turns to it.
+  spot[3] =
+    next +
+    between(next, wayTo([spot[0], spot[1]], target)) *
+      ease(ready - 1.3, ready - 0.4, time);
+  spot[2] += between(spot[2], back) * ease(ready - 0.95, ready + 0.05, time);
+}
+
+/** Its steps, one foot after the other: each foot lands where the body will soon be, and stays there. */
+function stepsOf(walk: Walk, gone: number): Step[] {
+  const spot = new Float64Array(4);
+  const hit = walk.flees - FLEES;
+  const under = (side: number, time: number): Vec3 => {
+    strolling(walk, clamp(time, walk.sets, gone), spot);
+    const [x, y, turn] = spot;
+    return [
+      x - Math.sin(turn) * side * HIP,
+      y + Math.cos(turn) * side * HIP,
+      turn,
+    ];
+  };
+  const steps: Step[] = [];
+  const stands = { 1: under(1, walk.sets), [-1]: under(-1, walk.sets) };
+  const landed = { 1: walk.sets, [-1]: walk.sets };
+  let side: 1 | -1 = 1;
+  let now = walk.sets;
+  while (now < gone) {
+    const [a, b] = [under(0, now), under(0, now + 0.3)];
+    const speed = Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.3;
+    // The faster, the shorter it stands on one foot; when it runs, sometimes on none.
+    const every = clamp(0.34 - 0.03 * speed, 0.2, 0.34);
+    const lands = now + every * mix(0.85, 1.3, clamp((speed - 1.5) / 3));
+    // It does not know that it will be hit.
+    const middle = (lands + now + 2 * every) / 2;
+    const from = stands[side];
+    const to = under(side, now < hit ? Math.min(middle, hit) : middle);
+    const far = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    if (
+      now >= landed[side] &&
+      (far > 0.05 || Math.abs(to[2] - from[2]) > 0.15)
+    ) {
+      steps.push({ side, lifts: now, lands, from, to });
+      stands[side] = to;
+      landed[side] = lands;
+      now += every;
+    } else {
+      now += 1 / 60;
+    }
+    side = side === 1 ? -1 : 1;
+  }
+  return steps;
+}
+
 export const emptyBoxes = (): Boxes => ({
   count: 0,
   data: new Float32Array(MOST * BOX),
-  frame: new Float64Array(9),
+  frame: new Float64Array(7),
+  spot: new Float64Array(4),
+  feet: new Float64Array(8),
+  laid: new Float64Array(LAID * 3),
 });
 
 /** The next parts belong to a figure that stands here and leans forward. */
@@ -160,9 +587,7 @@ function stand(
   y: number,
   z: number,
   turn: number,
-  lean: number,
-  wide = 1,
-  high = 1,
+  lean = 0,
 ) {
   const [s1, c1] = [Math.sin(turn / 2), Math.cos(turn / 2)];
   const [s2, c2] = [Math.sin(lean / 2), Math.cos(lean / 2)];
@@ -173,8 +598,6 @@ function stand(
   frame[4] = c1 * s2;
   frame[5] = s1 * c2;
   frame[6] = c1 * c2;
-  frame[7] = wide;
-  frame[8] = high;
 }
 
 /**
@@ -208,9 +631,9 @@ function part(
   const s2 = Math.sin(-lift / 2);
   const c2 = Math.cos(lift / 2);
   const reach = Math.cos(lift) * along;
-  const px = x * frame[7] + Math.cos(aside) * reach;
-  const py = y * frame[7] + Math.sin(aside) * reach;
-  const pz = z * frame[8] + Math.sin(lift) * along;
+  const px = x + Math.cos(aside) * reach;
+  const py = y + Math.sin(aside) * reach;
+  const pz = z + Math.sin(lift) * along;
   const qx = frame[3];
   const qy = frame[4];
   const qz = frame[5];
@@ -223,10 +646,9 @@ function part(
   data[at + 1] = frame[1] + py + 2 * (qz * tx - qx * tz);
   data[at + 2] = frame[2] + pz + 2 * (qx * ty - qy * tx);
   data[at + 3] = skin;
-  const square = lift === 0;
-  data[at + 4] = long * (square ? frame[7] : 1);
-  data[at + 5] = wide * (square ? frame[7] : 1);
-  data[at + 6] = high * (square ? frame[8] : 1);
+  data[at + 4] = long;
+  data[at + 5] = wide;
+  data[at + 6] = high;
   data[at + 7] = own;
   const ax = -s1 * s2;
   const ay = c1 * s2;
@@ -242,80 +664,42 @@ function part(
   data[at + 15] = lamp;
 }
 
-/** Two snow blocks, a pumpkin, two sticks. */
+/** Two snow blocks, a pumpkin, two sticks. It only ever slides, upright. */
 function addGolem(plan: GolemPlan, time: number, boxes: Boxes) {
-  const { hops, arrives, looks } = plan;
-  // The last jump that has begun.
-  let index = -1;
-  while (index + 1 < hops.length && hops[index + 1].leaves <= time) {
-    index++;
-  }
-  let [x, y] = hops[0].from;
-  let [turn] = hops[0].turn;
-  let z = 0;
-  let flat = 0;
-  let lean = 0;
-  if (index >= 0) {
-    const { from, to, turn: turns, leaves, lands, high } = hops[index];
-    const share = clamp((time - leaves) / (lands - leaves));
-    x = mix(from[0], to[0], share);
-    y = mix(from[1], to[1], share);
-    turn = turns[0] + between(turns[0], turns[1]) * smooth(0, 0.8, share);
-    z = 4 * high * share * (1 - share);
-    // It stretches in the air and sinks together when it lands.
-    const since = time - lands;
-    flat =
-      since < 0
-        ? -0.05 * Math.sin(Math.PI * share)
-        : 0.13 * Math.exp(-since * 11) * Math.cos(since * 21);
-    lean = from === to ? 0 : 0.1 * Math.sin(TURN * share);
-  }
-  if (index + 1 < hops.length) {
-    // It ducks before it jumps.
-    flat += 0.09 * smooth(0.13, 0, hops[index + 1].leaves - time);
-  }
-  const after = time - arrives;
+  const { arrives, way } = plan;
+  const { spot } = boxes;
+  follow(way, time, spot);
+  const [x, y] = spot;
+  const turn = bodyAt(way, time);
   let back = 0;
   let fore = 0;
-  const throws = plan.balls.length > 0;
-  for (const release of throws ? THROWS : []) {
-    const since = after - release;
-    back += during(-0.4, -0.12, -0.1, 0.02, since);
-    fore += during(-0.1, 0.02, 0.14, 0.45, since);
+  let glad = 0;
+  let seesUs = smooth(arrives - 0.2, arrives + 0.4, time);
+  for (const { leaves, lands } of plan.balls) {
+    const since = time - leaves;
+    back += during(-0.45, -0.12, -0.12, 0.03, since);
+    fore += during(-0.12, 0.03, 0.12, 0.5, since);
+    // After the last ball.
+    const cheers = time - lands - CHEERS;
+    glad = during(0, 0.25, 0.6, 1.1, cheers);
+    seesUs = smooth(0.5, 1.2, cheers);
   }
-  const glad = throws
-    ? during(CHEERS - 0.1, CHEERS + 0.1, CHEERS + 0.5, CHEERS + 0.9, after)
-    : 0;
-  lean += 0.2 * fore - 0.16 * back;
-  // Where the pumpkin looks: at us, round itself, and at us again when all is done.
-  const seesUs = Math.max(
-    during(looks - 0.1, looks + 0.12, looks + 0.42, looks + 0.6, time),
-    throws
-      ? smooth(CHEERS + 0.35, CHEERS + 0.8, after)
-      : smooth(0.1, 0.5, after),
-  );
+  // Only head and arms take aim. On its way it looks about a little, in the end at us.
+  const aim =
+    plan.balls.length > 0
+      ? between(turn, plan.aims) * smooth(arrives, arrives + 0.3, time)
+      : 0;
   const head =
-    clamp(between(turn, SOUTH), -1.75, 1.75) * seesUs +
-    0.55 * during(0.02, 0.16, 0.24, 0.42, time) -
-    0.5 *
-      Math.sin((after / 0.62) * Math.PI) *
-      (after > 0 && after < 0.62 ? 1 : 0);
-  stand(boxes, x, y, z, turn, lean, 1 + flat * 0.45, 1 - flat);
+    mix(aim, clamp(between(turn, facing(SOUTH)), -1.4, 1.4), seesUs) +
+    between(turn, bodyAt(way, time + FIRST)) +
+    0.25 *
+      Math.sin(time * 1.9) *
+      smooth(0, 0.6, time) *
+      (1 - smooth(arrives - 0.8, arrives, time));
+  stand(boxes, x, y, 0, turn);
   const [low, middle, top] = [5.5 * TEXEL, 4.5 * TEXEL, 5 * TEXEL];
   part(boxes, SKIN.picture, LOWER, 0, 0, 5.5 * TEXEL, low, low, low);
-  // The upper block turns a little with the head.
-  part(
-    boxes,
-    SKIN.picture,
-    UPPER,
-    0,
-    0,
-    15.5 * TEXEL,
-    middle,
-    middle,
-    middle,
-    head * 0.25,
-  );
+  part(boxes, SKIN.picture, UPPER, 0, 0, 15.5 * TEXEL, middle, middle, middle);
   part(
     boxes,
     SKIN.picture,
@@ -333,9 +717,9 @@ function addGolem(plan: GolemPlan, time: number, boxes: Boxes) {
     plan.glow,
   );
   for (const side of [1, -1] as const) {
-    const aside = side * (Math.PI / 2 - 0.5 * fore + 0.3 * back) + head * 0.25;
-    const lift =
-      -0.85 + 0.35 * back + 0.75 * fore + 1.3 * glad + clamp(z * 2.2, 0, 0.5);
+    const aside =
+      side * (Math.PI / 2 - 0.4 * fore + 0.25 * back) + aim * (back + fore);
+    const lift = -0.85 + 0.25 * back + 0.55 * fore + 0.7 * glad;
     part(
       boxes,
       SKIN.picture,
@@ -353,75 +737,122 @@ function addGolem(plan: GolemPlan, time: number, boxes: Boxes) {
   }
 }
 
+/** One straight leg from the hip to the foot, wherever that is. */
+function addLeg(
+  boxes: Boxes,
+  side: number,
+  turn: number,
+  x: number,
+  y: number,
+  z: number,
+  dx: number,
+  dy: number,
+  dz: number,
+) {
+  const { frame } = boxes;
+  const long = Math.hypot(dx, dy, dz);
+  // The shortest turn from straight down, after the turn of the foot.
+  const [a, b, w] = [dy / long, -dx / long, 1 - dz / long];
+  const size = Math.hypot(a, b, w);
+  const [s, c] = [Math.sin(turn / 2) / size, Math.cos(turn / 2) / size];
+  frame[0] = x;
+  frame[1] = y;
+  frame[2] = z;
+  frame[3] = a * c + b * s;
+  frame[4] = b * c - a * s;
+  frame[5] = w * s;
+  frame[6] = w * c;
+  part(
+    boxes,
+    SKIN.bone,
+    BONE,
+    0,
+    0,
+    0,
+    long / 2,
+    TEXEL,
+    TEXEL,
+    0,
+    -Math.PI / 2,
+    long / 2,
+    side,
+  );
+}
+
 /** Thin and pale, with a bow that it never gets to use. */
 function addSkeleton(plan: GolemPlan, time: number, boxes: Boxes) {
-  const after = time - plan.arrives;
-  if (after <= COMES[0] || after >= FLEES[1]) {
+  const { sets, ready, flees, gone, steps, balls } = plan;
+  const { spot, feet } = boxes;
+  if (time <= sets || time >= gone) {
     return;
   }
-  const { hides, peeks } = plan;
-  const { target } = plan;
-  const out = smooth(COMES[0], COMES[1], after);
-  const home = smooth(FLEES[0], FLEES[1], after);
-  const share = out - home;
-  const far = Math.hypot(peeks[0] - hides[0], peeks[1] - hides[1]);
-  const shock = after < HIT ? 0 : Math.exp(-(after - HIT) * 3.2);
-  const pushed =
-    after < HIT ? 0 : 0.22 * (1 - Math.exp(-(after - HIT) * 9)) * (1 - home);
-  const aims = wayTo(peeks, target);
-  const x = mix(hides[0], peeks[0], share) - Math.cos(aims) * pushed;
-  const y = mix(hides[1], peeks[1], share) - Math.sin(aims) * pushed;
-  const goes = home > 0 ? wayTo(peeks, hides) : wayTo(hides, peeks);
-  const faces =
-    home > 0
-      ? aims +
-        between(aims, goes) * smooth(FLEES[0] - 0.15, FLEES[0] + 0.15, after)
-      : goes + between(goes, aims) * smooth(COMES[1] - 0.45, COMES[1], after);
-  const pace =
-    Math.sin(((share * far) / STEP) * Math.PI) *
-    (share > 0 && share < 1 ? 1 : 0);
-  /** It lifts the bow and begins to draw; the ball is quicker. */
-  const lifts = during(0.35, 0.9, HIT, HIT + 0.2, after);
-  const draws = during(1.5, HIT - 0.1, HIT, HIT + 0.05, after);
-  // The first ball lands beside it, and it looks there.
-  const looks = during(
-    THROWS[0] + FLIGHT,
-    THROWS[0] + FLIGHT + 0.15,
-    THROWS[0] + FLIGHT + 0.5,
-    HIT - 0.1,
-    after,
-  );
+  strolling(plan, time, spot);
+  const [x, y, turn, looks] = spot;
+  const [ahead, left] = [Math.cos(turn), Math.sin(turn)];
+  const hit = balls[1].lands;
+  const since = time - hit;
+  const shock = ease(0, 0.2, since) * (1 - ease(0.2, FLEES, since));
   const lean =
-    (home > 0
-      ? 0.22 * during(0, 0.2, 0.8, 1, home)
-      : 0.12 * during(0, 0.2, 0.8, 1, out)) -
-    0.4 * shock * Math.min(1, (after - HIT) * 12);
-  stand(boxes, x, y, 0, faces, lean);
-  const down = -Math.PI / 2;
+    0.09 * during(sets, sets + HURRIES, ready - HURRIES, ready, time) +
+    0.16 * during(flees, flees + HURRIES, gone - HURRIES, gone, time) -
+    0.3 * shock;
+  // Both feet: where they are, seen from the hips.
+  let low = 0;
+  feet.fill(0);
   for (const side of [1, -1] as const) {
-    part(
+    const at = side === 1 ? 0 : 4;
+    let step = steps.find((one) => one.side === side);
+    for (const one of steps) {
+      if (one.side === side && one.lifts <= time) {
+        step = one;
+      }
+    }
+    if (step === undefined) {
+      continue;
+    }
+    const { from, to, lifts, lands } = step;
+    const share = clamp((time - lifts) / (lands - lifts));
+    const moved = smooth(0, 1, share);
+    const far = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    const dx = mix(from[0], to[0], moved) - x + left * side * HIP;
+    const dy = mix(from[1], to[1], moved) - y - ahead * side * HIP;
+    feet[at] = dx;
+    feet[at + 1] = dy;
+    feet[at + 2] =
+      Math.min(0.12, 0.04 + 0.08 * far) * (4 * share * (1 - share)) ** 2;
+    feet[at + 3] = from[2] + between(from[2], to[2]) * moved;
+    low += (dx * dx + dy * dy) / (4 * LEG);
+  }
+  const hips = LEG - Math.min(low, 0.12);
+  for (const side of [1, -1] as const) {
+    const at = side === 1 ? 0 : 4;
+    addLeg(
       boxes,
-      SKIN.bone,
-      BONE,
-      0,
-      side * 2 * TEXEL,
-      12 * TEXEL,
-      6 * TEXEL,
-      TEXEL,
-      TEXEL,
-      0,
-      down + side * 0.55 * pace,
-      6 * TEXEL,
       side,
+      feet[at + 3],
+      x - left * side * HIP,
+      y + ahead * side * HIP,
+      hips,
+      feet[at],
+      feet[at + 1],
+      feet[at + 2] - hips,
     );
   }
+  /** Each arm swings with the foot of the other side. */
+  const swing = (at: number) =>
+    1.1 * Math.atan2(feet[at] * ahead + feet[at + 1] * left, LEG);
+  /** It lifts the bow and begins to draw; the ball is quicker. */
+  const lifts = during(ready - 0.2, ready + 0.5, hit, hit + 0.35, time);
+  const draws = during(hit - 0.7, hit - 0.1, hit, hit + 0.1, time);
+  stand(boxes, x, y, hips, turn, lean);
+  const down = -Math.PI / 2;
   part(
     boxes,
     SKIN.ribs,
     BONE,
     0,
     0,
-    18 * TEXEL,
+    6 * TEXEL,
     2 * TEXEL,
     4 * TEXEL,
     6 * TEXEL,
@@ -430,37 +861,35 @@ function addSkeleton(plan: GolemPlan, time: number, boxes: Boxes) {
     0,
     3,
   );
-  // When it is hit, its head jumps up and comes down again.
-  const jump = clamp((after - HIT) / 0.62);
   part(
     boxes,
     SKIN.skull,
     BONE,
     0,
     0,
-    28 * TEXEL + 1.9 * jump * (1 - jump),
+    16 * TEXEL,
     4 * TEXEL,
     4 * TEXEL,
     4 * TEXEL,
-    TURN * smooth(0, 1, jump) + 0.6 * looks * plan.near,
-    0,
+    between(turn, looks),
+    0.25 * shock,
     0,
     9,
   );
   // Both arms go up in front of it: one holds the bow, the other one the string.
-  const lift = mix(down + 0.35 * pace, 0.04, lifts);
+  const lift = mix(down + swing(0), 0.04, lifts);
   part(
     boxes,
     SKIN.bone,
     BONE,
     0,
     5 * TEXEL,
-    22 * TEXEL,
+    10 * TEXEL,
     6 * TEXEL,
     TEXEL,
     TEXEL,
     -0.25 * lifts,
-    mix(down - 0.35 * pace, 0.02, lifts),
+    mix(down + swing(4), 0.02, lifts),
     (5 - 2 * draws) * TEXEL,
     10,
   );
@@ -470,7 +899,7 @@ function addSkeleton(plan: GolemPlan, time: number, boxes: Boxes) {
     BONE,
     0,
     -5 * TEXEL,
-    22 * TEXEL,
+    10 * TEXEL,
     6 * TEXEL,
     TEXEL,
     TEXEL,
@@ -479,7 +908,7 @@ function addSkeleton(plan: GolemPlan, time: number, boxes: Boxes) {
     5 * TEXEL,
     11,
   );
-  const [ahead, up] = [Math.cos(lift), Math.sin(lift)];
+  const [fore, up] = [Math.cos(lift), Math.sin(lift)];
   const piece = (
     skin: number,
     colour: Vec3,
@@ -494,9 +923,9 @@ function addSkeleton(plan: GolemPlan, time: number, boxes: Boxes) {
       boxes,
       skin,
       colour,
-      (ahead * reach - up * b) * TEXEL,
+      (fore * reach - up * b) * TEXEL,
       -5 * TEXEL,
-      (22 + up * reach + ahead * b) * TEXEL,
+      (10 + up * reach + fore * b) * TEXEL,
       long * TEXEL,
       0.5 * TEXEL,
       high * TEXEL,
@@ -562,94 +991,141 @@ function addHollow(
   deep: number,
 ) {
   if (deep > 0) {
-    stand(boxes, x, y, 0, turn, 0);
+    stand(boxes, x, y, 0, turn);
     part(boxes, SKIN.hollow, WHITE, 0, 0, -deep / 2, long, wide, deep / 2);
+  }
+}
+
+/** Fresh snow on each block of these ways, laid one by one as the golem gets there. */
+function addLayers(
+  plan: GolemPlan,
+  time: number,
+  earlier: readonly Way[],
+  boxes: Boxes,
+) {
+  const { spot, laid } = boxes;
+  let count = 0;
+  const lay = (way: Way, metres: number) => {
+    for (const [across, along, from] of way.blocks) {
+      const high = LAYER * smooth(0, 0.2, metres - from);
+      let same = 0;
+      while (
+        same < count &&
+        (laid[same * 3] !== across || laid[same * 3 + 1] !== along)
+      ) {
+        same++;
+      }
+      if (high > 0 && same === count && count < LAID) {
+        laid[count * 3] = across;
+        laid[count * 3 + 1] = along;
+        laid[count * 3 + 2] = high;
+        count++;
+      }
+    }
+  };
+  for (const way of earlier) {
+    lay(way, way.metres + 1);
+  }
+  follow(plan.way, time, spot);
+  lay(plan.way, spot[2]);
+  for (let k = 0; k < count; k++) {
+    const [across, along, high] = [
+      laid[k * 3],
+      laid[k * 3 + 1],
+      laid[k * 3 + 2],
+    ];
+    let round = 0;
+    for (let other = 0; other < count; other++) {
+      const [dx, dy] = [laid[other * 3] - across, laid[other * 3 + 1] - along];
+      if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) {
+        round += 2 ** (dx + 1 + 3 * (dy + 1));
+      }
+    }
+    const { house } = plan;
+    stand(
+      boxes,
+      house[0] + ALONG[1] * across + ALONG[0] * along,
+      house[1] + ALONG[1] * along - ALONG[0] * across,
+      0,
+      facing(0),
+    );
+    part(
+      boxes,
+      SKIN.layer,
+      WHITE,
+      0,
+      0,
+      high / 2,
+      HALF,
+      HALF,
+      high / 2,
+      0,
+      0,
+      0,
+      round,
+    );
   }
 }
 
 /**
  * All boxes at this second. The same second always gives the same boxes. With
- * `into`, they are written there and nothing new is made. `earlier` are jumps
- * that have left their hollows before.
+ * `into`, they are written there and nothing new is made. `earlier` are ways
+ * whose snow lies there already.
  */
 export function golemBoxes(
   plan: GolemPlan,
   filmTime: number,
   into: Boxes = emptyBoxes(),
-  earlier: readonly Hop[] = [],
+  earlier: readonly Way[] = [],
 ): Boxes {
   const time = clamp(filmTime - plan.start, 0, plan.lasts);
-  const after = time - plan.arrives;
-  const { hops, hides, peeks, balls } = plan;
+  const { steps, balls } = plan;
   into.count = 0;
-
-  for (const { from, to, turn } of earlier) {
-    if (from !== to) {
-      addHollow(into, to[0], to[1], turn[1], BASE + 0.03, BASE + 0.03, 0.055);
-    }
-  }
-  const [{ from, turn }] = hops;
-  addHollow(into, from[0], from[1], turn[0], BASE + 0.03, BASE + 0.03, 0.055);
-  for (const hop of hops) {
-    // Turning on the spot, it only treads on what is flat already.
-    if (hop.from !== hop.to && earlier !== hops) {
-      addHollow(
-        into,
-        hop.to[0],
-        hop.to[1],
-        hop.turn[1],
-        BASE + 0.03,
-        BASE + 0.03,
-        0.055 * smooth(0, 0.07, time - hop.lands),
-      );
-    }
-  }
-  const far =
-    balls.length > 0 ? Math.hypot(peeks[0] - hides[0], peeks[1] - hides[1]) : 0;
-  const goes = wayTo(hides, peeks);
-  const walked = smooth(COMES[0], COMES[1], after) * far;
-  for (let step = 1; step * STEP < far; step++) {
-    const side = step % 2 === 0 ? 0.11 : -0.11;
-    addHollow(
-      into,
-      hides[0] + Math.cos(goes) * step * STEP - Math.sin(goes) * side,
-      hides[1] + Math.sin(goes) * step * STEP + Math.cos(goes) * side,
-      goes,
-      0.12,
-      0.07,
-      0.04 * smooth(0, 0.15, walked - step * STEP),
-    );
-  }
-  const missed = balls.at(0);
-  if (missed !== undefined) {
-    addHollow(
-      into,
-      missed.to[0],
-      missed.to[1],
-      0.5,
-      0.17,
-      0.17,
-      0.06 * smooth(0, 0.05, time - missed.lands),
-    );
-  }
 
   addGolem(plan, time, into);
   if (balls.length > 0) {
     addSkeleton(plan, time, into);
   }
 
+  addLayers(plan, time, earlier, into);
+  if (balls.length > 0) {
+    for (const { to, lands } of steps) {
+      addHollow(
+        into,
+        to[0],
+        to[1],
+        to[2],
+        0.12,
+        0.07,
+        0.05 * smooth(-0.04, 0.04, time - lands),
+      );
+    }
+    const [{ to, lands }] = balls;
+    addHollow(
+      into,
+      to[0],
+      to[1],
+      0.5,
+      0.17,
+      0.17,
+      0.06 * smooth(0, 0.05, time - lands),
+    );
+  }
+
   for (const [index, ball] of balls.entries()) {
-    const share = (time - ball.leaves) / (ball.lands - ball.leaves);
+    const flight = ball.lands - ball.leaves;
+    const share = (time - ball.leaves) / flight;
     if (share >= 0 && share < 1) {
       stand(
         into,
         mix(ball.from[0], ball.to[0], share),
         mix(ball.from[1], ball.to[1], share),
-        mix(ball.from[2], ball.to[2], share) + 4 * 1.75 * share * (1 - share),
+        mix(ball.from[2], ball.to[2], share) +
+          (FALLS / 2) * flight * flight * share * (1 - share),
         share * 5,
         share * 7,
       );
-      part(into, SKIN.snow, WHITE, 0, 0, 0, 0.12, 0.12, 0.12, 0, 0, 0, 11);
+      part(into, SKIN.snow, WHITE, 0, 0, 0, 0.16, 0.16, 0.16, 0, 0, 0, 11);
     }
     addPuff(
       plan,
@@ -662,109 +1138,84 @@ export function golemBoxes(
       into,
     );
   }
-  for (const [index, hop] of hops.entries()) {
-    addPuff(
-      plan,
-      (time - hop.lands) * 1.7,
-      [hop.to[0], hop.to[1], 0.03],
-      index * 3,
-      5,
-      1.5,
-      0.045,
-      into,
-    );
-  }
   return into;
 }
 
 /** Fixes when and where everything happens. */
 export function planGolem(
-  field: Pick<Field, "house" | "lane">,
+  field: Pick<Field, "house">,
   options: GolemOptions,
 ): GolemPlan {
   const { house } = field;
-  /** On which side of the house the lane is: 1 for the right. */
-  const side = besideLane(field, house) > 0 ? -1 : 1;
-  /** So far from the middle of the house, away from the lane, and along the lane. */
-  const inYard = (away: number, along: number): Point => [
-    house[0] - side * ALONG[1] * away + ALONG[0] * along,
-    house[1] + side * ALONG[0] * away + ALONG[1] * along,
-  ];
-  const path = options.path ?? [
-    inYard(16.8, 6.3),
-    inYard(15.9, 7.9),
-    inYard(14.2, 10.1),
-  ];
-  const hides = options.hides ?? inYard(2.4, 6.7);
-  const peeks = options.peeks ?? inYard(4.7, 8.3);
-  const target = path.at(-1) ?? inYard(14.2, 10.1);
-
-  const hops: Hop[] = [];
-  let now = 0.45;
-  let looks = 0.2;
-  let faces = SOUTH;
-  const turnTo = (place: Point, way: number) => {
-    // A large turn takes two jumps on the spot.
-    const whole = between(faces, way);
-    const parts = Math.ceil((Math.abs(whole) - 0.45) / 1.75);
-    for (let k = 0; k < parts; k++) {
-      const next = faces + whole / parts;
-      hops.push({
-        from: place,
-        to: place,
-        turn: [faces, next],
-        leaves: now,
-        lands: now + 0.2,
-        high: 0.1,
-      });
-      faces = next;
-      now += 0.27;
-    }
-  };
-  for (let leg = 1; leg < path.length; leg++) {
-    const [from, to] = [path[leg - 1], path[leg]];
-    const way = wayTo(from, to);
-    turnTo(from, way);
-    const jumps = Math.max(
-      1,
-      Math.round(Math.hypot(to[0] - from[0], to[1] - from[1]) / LEAP),
-    );
-    let before = from;
-    for (let k = 1; k <= jumps; k++) {
-      const next: Point =
-        k === jumps
-          ? to
-          : [mix(from[0], to[0], k / jumps), mix(from[1], to[1], k / jumps)];
-      hops.push({
-        from: before,
-        to: next,
-        turn: [faces, way],
-        leaves: now,
-        lands: now + AIR,
-        high: 0.24,
-      });
-      before = next;
-      faces = way;
-      now += AIR + GROUND;
-    }
-    if (leg === 1 && path.length > 2) {
-      looks = now;
-      now += 0.5;
-    }
-  }
   const throws = options.throws ?? true;
-  turnTo(target, throws ? wayTo(target, peeks) : SOUTH);
-  if (hops.length === 0) {
-    hops.push({
-      from: target,
-      to: target,
-      turn: [faces, faces],
-      leaves: now,
-      lands: now + 0.2,
-      high: 0.1,
-    });
-  }
-  const arrives = hops.at(-1)?.lands ?? now;
+  const place = ([across, along]: readonly [number, number]) =>
+    inYard(house, across, along);
+  const path =
+    options.path ?? (throws ? VISIT : ROUND).map((point) => place(point));
+  const hides = options.hides ?? place(HIDES);
+  const passes =
+    options.way ??
+    (options.hides === undefined ? PASSES.map((point) => place(point)) : []);
+  const peeks = options.peeks ?? place(PEEKS);
+  // Its body stands along the grid, more or less towards the skeleton, or to us.
+  const nearest =
+    (Math.round(((wayTo(path.at(-1) ?? house, peeks) + ASKEW) / TURN) * 4) +
+      4) %
+    4;
+  const way = wayOver(house, path, SLIDES, SOUTH, throws ? nearest : SOUTH);
+  const arrives = way.lasts;
+  const target = way.legs.at(-1)?.to ?? house;
+  const aims = wayTo(target, peeks);
+  const [ahead, left] = [Math.cos(aims), Math.sin(aims)];
+  // It comes round the last corner, already on its way to face the golem.
+  const last = wayTo(passes.at(-1) ?? hides, peeks);
+  const comes = lineThrough(
+    [hides, ...passes, peeks],
+    wayTo(hides, passes.at(0) ?? peeks),
+    last + 0.4 * between(last, aims + Math.PI),
+  );
+  const shoved: Point = [peeks[0] + ahead * PUSHES, peeks[1] + left * PUSHES];
+  const goes = lineThrough(
+    [shoved, ...passes.toReversed(), hides],
+    wayTo(shoved, passes.at(-1) ?? hides),
+    wayTo(passes.at(0) ?? shoved, hides),
+  );
+  const coming = lasting(comes.metres, COMES, HURRIES);
+  const ready = Math.max(coming + 0.3, arrives + 0.5 - THROWS[0]);
+  // As everyone knows it, the balls come from right before its face.
+  const from: Vec3 = [
+    target[0] + ahead * 0.5,
+    target[1] + left * 0.5,
+    23 * TEXEL,
+  ];
+  const balls = (throws ? THROWS : []).map((release, index) => {
+    // The first one goes to where it stands just then, and lands behind that; it has stepped aside.
+    const aside = index === 0 ? ASIDE[0][2] : 0;
+    const over = index === 0 ? 1.1 : -0.2;
+    const to: Vec3 = [
+      peeks[0] + ahead * over + left * aside,
+      peeks[1] + left * over - ahead * aside,
+      index === 0 ? 0.05 : 1.4,
+    ];
+    const leaves = ready + release;
+    return {
+      from,
+      to,
+      leaves,
+      lands: leaves + Math.hypot(to[0] - from[0], to[1] - from[1]) / FLIES,
+    };
+  });
+  const flees = (balls.at(-1)?.lands ?? ready) + FLEES;
+  const gone = flees + lasting(goes.metres, RUNS, HURRIES);
+  const walk: Walk = {
+    aims,
+    target,
+    comes,
+    goes,
+    sets: ready - coming,
+    ready,
+    flees,
+  };
 
   const random = seedrandom("crumbs");
   const crumbs = new Float32Array(CRUMBS * 4);
@@ -782,48 +1233,20 @@ export function planGolem(
     );
   }
 
-  const plan: GolemPlan = {
+  return {
     start: options.start,
-    lasts: arrives + (throws ? LASTS : QUIET),
+    lasts: (throws ? gone : arrives) + QUIET,
     glow: options.glow ?? 0,
-    hops,
-    looks,
+    way,
     arrives,
-    target,
-    hides,
-    peeks,
+    house,
     behind: house[1] + 5,
-    near: side > 0 ? -1 : 1,
-    balls: [],
+    ...walk,
+    steps: throws ? stepsOf(walk, gone) : [],
+    gone,
+    balls,
     crumbs,
   };
-  if (!throws) {
-    return plan;
-  }
-  // As everyone knows it, the balls come from right before its face.
-  const way = wayTo(target, peeks);
-  plan.balls = THROWS.map((release, index) => {
-    // The first one falls short, on the side of the camera; the second one does not.
-    const to: Vec3 =
-      index === 0
-        ? [
-            peeks[0] - Math.cos(way) * 1.1 - Math.sin(way) * plan.near * 0.8,
-            peeks[1] - Math.sin(way) * 1.1 + Math.cos(way) * plan.near * 0.8,
-            0.05,
-          ]
-        : [peeks[0] - Math.cos(way) * 0.2, peeks[1] - Math.sin(way) * 0.2, 1.5];
-    return {
-      from: [
-        target[0] + Math.cos(way) * 0.5,
-        target[1] + Math.sin(way) * 0.5,
-        23 * TEXEL,
-      ],
-      to,
-      leaves: arrives + release,
-      lands: arrives + release + FLIGHT,
-    };
-  });
-  return plan;
 }
 
 /** Blocks that throw a shadow on the figures themselves: three of the golem, two of the skeleton. */
@@ -845,7 +1268,9 @@ vec3 edges(vec3 f, vec2 n, float night){ float v=length(n*vec2(.75,.85)); return
 
 const BOX_IN = /* glsl */ `
 layout(location=0) in vec4 aAt; layout(location=1) in vec4 aHalf; layout(location=2) in vec4 aTurn; layout(location=3) in vec4 aDye;
-flat out vec4 vAt, vHalf, vTurn, vDye; flat out float vShare;`;
+flat out vec4 vAt, vHalf, vTurn, vDye; flat out float vShare, vHome; uniform vec4 uHouse;
+/** Whether it stands so near to the house that something there may cover it. */
+float home(vec2 p){ p-=uHouse.xy; return step(abs(p.x*uHouse.w-p.y*uHouse.z+1.),7.5)*step(abs(dot(p,uHouse.zw)),14.); }`;
 const TURNED = /* glsl */ `
 vec3 turned(vec4 q, vec3 v){ return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v); }
 vec3 back(vec4 q, vec3 v){ return turned(vec4(-q.xyz,q.w),v); }
@@ -854,13 +1279,37 @@ vec3 askew(vec3 d){ return mix(d,vec3(1e-5),lessThan(abs(d),vec3(1e-5))); }
 /** How large a box looks from there. */
 float looks(vec3 d, vec3 h){ d=abs(d); return d.x*h.y*h.z+d.y*h.x*h.z+d.z*h.x*h.y; }`;
 
+const list = (type: string, rows: readonly (readonly number[])[]) =>
+  `${type}[${rows.length.toString()}](${rows.map((row) => `${type}(${row.map((value) => value.toFixed(4)).join(",")})`).join(",")})`;
+/** How many metres of a ray go through one of the solids; less than 0 if none. */
+const THROUGH = /* glsl */ `
+uniform vec4 uHouse;
+const vec4 SPREAD[${SOLIDS.length.toString()}]=${list(
+  "vec4",
+  SOLIDS.map((solid) => solid.slice(0, 4)),
+)}, RISE[${SOLIDS.length.toString()}]=${list(
+  "vec4",
+  SOLIDS.map((solid) => solid.slice(4)),
+)};
+float through(vec3 p, vec3 d, int k){
+  mat2 yard=mat2(uHouse.w,uHouse.z,-uHouse.z,uHouse.w); vec4 a=SPREAD[k], b=RISE[k]; vec2 c=vec2(cos(b.w),sin(b.w)); mat2 own=mat2(c.x,-c.y,c.y,c.x);
+  p.xy=own*(yard*(p.xy-uHouse.xy)-a.xy); d.xy=own*(yard*d.xy); d=askew(d);
+  vec2 m=-p.xy/d.xy, r=abs(a.zw/d.xy); float from=max(0.,max(m.x-r.x,m.y-r.y)), to=min(m.x+r.x,m.y+r.y), low=(b.x-p.z)/d.z;
+  if(d.z>0.) from=max(from,low); else to=min(to,low);
+  for(float s=-1.;s<2.;s+=2.){ float up=d.z+s*b.z*d.x, t=(b.y-p.z-s*b.z*p.x)/up; if(up>0.) to=min(to,t); else from=max(from,t); }
+  return to-from;
+}`;
+
+const HASH = /* glsl */ `
+float hash(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }`;
+
 const BOX_VERTEX = /* glsl */ `
 precision highp float;
 ${BOX_IN}
 uniform vec3 uCam, uRight, uUp, uForward; uniform vec2 uTan, uSize; out vec2 vN;
 ${TURNED}
 void main(){
-  vAt=aAt; vTurn=aTurn; vDye=aDye; vec3 r=aAt.xyz-uCam; float px=dot(r,uForward)*uTan.y*2./uSize.y;
+  vAt=aAt; vTurn=aTurn; vDye=aDye; vHome=home(aAt.xy); vec3 r=aAt.xyz-uCam; float px=dot(r,uForward)*uTan.y*2./uSize.y;
   // Nothing gets thinner than a pixel: it fades instead.
   vec3 d=back(aTurn,normalize(r)), h=max(aHalf.xyz,vec3(px*.5)); vHalf=vec4(h,aHalf.w); vShare=min(1.,looks(d,aHalf.xyz)/looks(d,h));
   vec2 lo=vec2(9.), hi=vec2(-9.);
@@ -870,13 +1319,14 @@ void main(){
 
 const BOX_FRAGMENT = /* glsl */ `
 precision highp float; precision highp int;
-flat in vec4 vAt, vHalf, vTurn, vDye; flat in float vShare; in vec2 vN; layout(location=0) out vec4 o;
+flat in vec4 vAt, vHalf, vTurn, vDye; flat in float vShare, vHome; in vec2 vN; layout(location=0) out vec4 o;
 uniform vec3 uCam, uRight, uUp, uForward, uLight, uSource, uSky, uHorizon; uniform vec2 uTan, uSize;
 uniform float uExposure, uNightly, uHaze; uniform vec4 uBlocks[${(BLOCKS * 3).toString()}]; uniform int uBlocked; uniform sampler2D uSkin;
 ${TURNED}
+${THROUGH}
 ${FILM}
 ${EDGES}
-float hash(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+${HASH}
 const float ALL=${PICTURE.toFixed(1)};
 /**
  * A side of a box in the picture: the net has the top and the bottom above,
@@ -922,9 +1372,12 @@ vec3 lit(int axis, vec3 at, vec3 d, float px){
     vec4 q=uBlocks[k*3+2]; vec3 e=askew(back(q,uLight)), i=1./e, a=-back(q,w+n*.012-uBlocks[k*3].xyz)*i, r=abs(i)*uBlocks[k*3+1].xyz;
     float near=max(max(a.x-r.x,a.y-r.y),a.z-r.z), far=min(min(a.x+r.x,a.y+r.y),a.z+r.z); sun*=1.-smoothstep(0.,.03,far-max(near,.01));
   }
+  // The shadow of the house, at night as faint as on the snow.
+  if(sun>0.) sun*=1.-smoothstep(0.,.4,through(w,uLight,0))*mix(1.,.4,uNightly);
   if(skin<2) sun=sun/(1.+2.5*max(sun-uLight.z,0.));     // snow passes part of a strong light on
   // From below comes what the field throws back, a little less close to the ground.
   vec3 about=uSky*(.60+.40*n.z)+uSource*uLight.z*.4*max(-n.z+.5,0.); about*=mix(.80,1.,smoothstep(0.,.4,w.z));
+  about+=uNightly*.22*uSource*uLight.z;                 // by night the snow around it gives a little more
   return c*(uSource*sun+about)+dark*vDye.a*uNightly*(skin==${SKIN.picture.toString()}?1.:0.)*vec3(1.75,.86,.24);
 }
 void main(){
@@ -933,7 +1386,10 @@ void main(){
   float near=max(a.x,max(a.y,a.z)), gap=min(b.x,min(b.y,b.z))-near; float px=off*uTan.y*2./uSize.y;
   // How far each side lies before the other two: where that changes, they meet in this pixel.
   vec3 lead=a-max(a.yzx,a.zxy), gx=dFdx(lead), gy=dFdy(lead), part=clamp(lead/max(sqrt(gx*gx+gy*gy),vec3(1e-6))+.5,0.,1.);
-  float cover=vShare*clamp(gap/max(length(vec2(dFdx(gap),dFdy(gap))),1e-6)+.5,0.,1.); if(cover<.01) discard;
+  float cover=vShare*clamp(gap/max(length(vec2(dFdx(gap),dFdy(gap))),1e-6)+.5,0.,1.); 
+  // House, little roof and car stand before it: they are in the picture already.
+  if(vHome>0.) for(int k=0;k<SPREAD.length();k++){ float t=through(uCam+dir*(off+near),-dir,k); cover*=1.-clamp(t/max(length(vec2(dFdx(t),dFdy(t))),1e-5)+.5,0.,1.); }
+  if(cover<.01) discard;
   vec3 c=vec3(0.); float sum=0.;
   for(int s=0;s<3;s++) if(part[s]>.01){ c+=part[s]*lit(s,clamp(from+d*a[s],-vHalf.xyz,vHalf.xyz),d,px); sum+=part[s]; }
   c=mix(c/max(sum,.01),uHorizon,1.-exp(-off*uHaze));
@@ -946,9 +1402,9 @@ ${BOX_IN}
 uniform mat3 uGround; uniform vec3 uLight; uniform float uPixel; out vec2 vP;
 ${TURNED}
 void main(){
-  vAt=aAt; vTurn=aTurn; vDye=aDye; bool hollow=aAt.w>${(SKIN.hollow - 0.5).toFixed(1)};
+  vAt=aAt; vTurn=aTurn; vDye=aDye; vHome=home(aAt.xy); bool layer=aAt.w>${(SKIN.layer - 0.5).toFixed(1)}, hollow=!layer&&aAt.w>${(SKIN.hollow - 0.5).toFixed(1)};
   float low=length(uLight.xy)/uLight.z, soft=uPixel*.9+max(aAt.z,0.)*low*.0055+.004; vec2 to=-normalize(uLight.xy), side=vec2(-to.y,to.x), lo=vec2(1e9), hi=-lo;
-  vec3 d=back(aTurn,uLight), h=max(aHalf.xyz,vec3(soft)); vShare=min(1.,looks(d,aHalf.xyz)/looks(d,h)); if(hollow) h=aHalf.xyz; vHalf=vec4(h,aHalf.w);
+  vec3 d=back(aTurn,uLight), h=max(aHalf.xyz,vec3(soft)); vShare=min(1.,looks(d,aHalf.xyz)/looks(d,h)); if(hollow||layer) h=aHalf.xyz; vHalf=vec4(h,aHalf.w);
   for(int k=0;k<8;k++){ vec3 v=aAt.xyz+turned(aTurn,(vec3(k&1,(k>>1)&1,k>>2)*2.-1.)*h); vec2 p=v.xy+(hollow?vec2(0.):to*max(v.z,0.)*low), l=vec2(dot(p,to),dot(p,side)); lo=min(lo,l); hi=max(hi,l); }
   vec2 l=mix(lo-soft*vec2(6.,1.5),hi+soft*vec2(6.,1.5),vec2(gl_VertexID&1,gl_VertexID>>1)); vP=to*l.x+side*l.y; vec3 q=uGround*vec3(vP,1.); gl_Position=vec4(q.xy,0.,q.z);
 }`;
@@ -956,13 +1412,31 @@ void main(){
 /** Softer the further away it falls, just as the shadows of the people. */
 const SHADOW_FRAGMENT = /* glsl */ `
 precision highp float;
-flat in vec4 vAt, vHalf, vTurn, vDye; flat in float vShare; in vec2 vP; uniform vec3 uLight; uniform float uPixel; layout(location=0) out vec4 o;
+flat in vec4 vAt, vHalf, vTurn, vDye; flat in float vShare, vHome; in vec2 vP; uniform vec3 uLight; uniform float uPixel; layout(location=0) out vec4 o;
 ${TURNED}
-float inside(vec2 p){ vec2 l=back(vTurn,vec3(p-vAt.xy,0.)).xy, e=smoothstep(vec2(-1.),vec2(1.),(vHalf.xy-abs(l))/(uPixel*.6+min(.032,vHalf.y*.35))); return e.x*e.y; }
+${THROUGH}
+${HASH}
+/** How far inside of a hollow or a block, with an edge so soft. */
+float inside(vec2 l, float soft){ vec2 e=smoothstep(vec2(-1.),vec2(1.),(vHalf.xy-abs(l))/soft); return e.x*e.y; }
 void main(){
   if(vAt.w>${(SKIN.hollow - 0.5).toFixed(1)}){
+    vec2 l=back(vTurn,vec3(vP-vAt.xy,0.)).xy, sun=askew(back(vTurn,vec3(uLight.xy/uLight.z*vHalf.z*2.,0.))).xy;
+    if(vAt.w>${(SKIN.layer - 0.5).toFixed(1)}){
+      // Snow on a block lays its shadow beside it, unless snow lies there as well.
+      int round=int(vHalf.w+.5); ivec2 at=ivec2(floor(l/(vHalf.xy*2.)+.5)); float full=min(1.,vHalf.z*${(2 / LAYER).toFixed(1)});
+      if(at==ivec2(0)){
+        // The same pixels as on the golem, and a fine line round the block.
+        float grain=mix(hash(floor(l*16.)+vAt.xy),.5,smoothstep(.03,.07,uPixel)), rim=1.-inside(l,uPixel*.6+.02);
+        o=vec4(full*(.09+.08*grain+.10*rim)); return;
+      }
+      if(((round>>(at.x+1+3*(at.y+1)))&1)==1) discard;
+      // Together with the blocks beside it, or there would be notches.
+      vec2 high=vHalf.xy*(1.+2.*vec2((round>>5)&1,(round>>7)&1)), low=-vHalf.xy*(1.+2.*vec2((round>>3)&1,(round>>1)&1)), p=(low-l)/sun, q=(high-l)/sun, a=min(p,q), b=max(p,q);
+      o=vec4(.8*smoothstep(0.,uPixel*1.2+.024,(min(min(b.x,b.y),1.)-max(max(a.x,a.y),0.))*length(sun))); return;
+    }
     // The edge towards the sun lays its shadow on the floor of the hollow.
-    float here=inside(vP); o=vec4(here*(.44+.34*(1.-inside(vP+uLight.xy/uLight.z*vHalf.z*2.)))); return;
+    float soft=uPixel*.6+min(.032,vHalf.y*.35);
+    o=vec4(inside(l,soft)*(min(.44,vHalf.z*16.)+.34*(1.-inside(l+sun,soft)))); return;
   }
   vec3 d=askew(back(vTurn,uLight)), i=1./d, m=-back(vTurn,vec3(vP,0.)-vAt.xyz)*i, k=abs(i)*vHalf.xyz;
   vec3 a=m-k, b=m+k; float near=max(a.x,max(a.y,a.z)), far=min(b.x,min(b.y,b.z)), gap=far-near;
@@ -970,14 +1444,15 @@ void main(){
   vec3 goes=vec3(a.x==near,a.y==near,a.z==near)*i, gone=vec3(b.x==far,b.y==far,b.z==far)*i;
   vec2 g=turned(vTurn,goes-gone).xy; float steep=max(length(g),1e-6), along=dot(g/steep,uLight.xy);
   float s=uPixel*.9+max(near,0.)*length(uLight.xy)*.0055+.004;
-  o=vec4(far<0.?0.:vShare*smoothstep(-s,s,gap/steep*sqrt(max(1.-along*along,.01))));
+  // In the shadow of the house there is no second one.
+  o=vec4(far<0.?0.:(vHome>0.?1.-smoothstep(0.,.4,through(vec3(vP,0.),uLight,0)):1.)*vShare*smoothstep(-s,s,gap/steep*sqrt(max(1.-along*along,.01))));
 }`;
 
-/** What the golem does at one moment: which plan, how many seconds of it, jumps made before. */
+/** What the golem does at one moment: which plan, how many seconds of it, ways gone before. */
 export interface Acting {
   plan: GolemPlan;
   time: number;
-  earlier: readonly Hop[];
+  earlier: readonly Way[];
 }
 
 /** What `draw` and `shadow` need to know of a scene. */
@@ -1144,6 +1619,8 @@ export function createGolemPass(
       gl.uniformMatrix3fv(fall.at.uGround, false, view.ground);
       gl.uniform3fv(fall.at.uLight, scene.light);
       gl.uniform1f(fall.at.uPixel, pixelOf(scene, view));
+      const { house } = scene.golem.plan;
+      gl.uniform4f(fall.at.uHouse, house[0], house[1], ALONG[0], ALONG[1]);
       gl.enable(gl.BLEND);
       gl.blendEquation(gl.MAX);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
@@ -1175,6 +1652,8 @@ export function createGolemPass(
       gl.uniform1f(at.uNightly, scene.night);
       gl.uniform1f(at.uExposure, 1);
       gl.uniform1f(at.uHaze, scene.haze);
+      const { house } = scene.golem.plan;
+      gl.uniform4f(at.uHouse, house[0], house[1], ALONG[0], ALONG[1]);
       let blocked = 0;
       for (let index = 0; index < boxes.count && blocked < BLOCKS; index++) {
         const from = index * BOX;

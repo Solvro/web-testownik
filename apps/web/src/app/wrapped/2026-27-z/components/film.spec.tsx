@@ -16,7 +16,12 @@ vi.mock("next/image", () => ({ default: () => null }));
 
 const { createEngine, engine } = vi.hoisted(() => ({
   createEngine: vi.fn(),
-  engine: { render: vi.fn(), snapshot: vi.fn(), dispose: vi.fn() },
+  engine: {
+    photo: vi.fn().mockResolvedValue(true),
+    render: vi.fn(),
+    snapshot: vi.fn(),
+    dispose: vi.fn(),
+  },
 }));
 // Drawing needs a real graphics card; everything around it is the real film.
 vi.mock("../film/engine", async (importOriginal) => ({

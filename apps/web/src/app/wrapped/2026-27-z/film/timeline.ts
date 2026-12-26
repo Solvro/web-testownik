@@ -3,13 +3,14 @@ import type { Scene } from "./engine";
 export type SectionId =
   | "steps"
   | "question"
-  | "quiz"
+  | "semester"
   | "week"
   | "whole"
+  | "quiz"
   | "answers"
+  | "hours"
   | "others"
   | "rank"
-  | "hours"
   | "night";
 
 /** A part of the film with something of its own to read. Seconds. */
@@ -26,14 +27,16 @@ export interface Section {
 /** What the words count at one moment. */
 export interface Counts {
   answers: number;
-  /** Share of the time in the longest quiz, 0 to 1. */
-  quiz: number;
-  /** Answers in the busiest week so far. */
+  /** Answers in the busiest week, 0 to 1 of them. */
   week: number;
   /** Of the hardest question, so far. */
   asked: { wrong: number; correct: number };
-  /** As far as the colours have come. */
-  coloured: { wrong: number; correct: number };
+  /** Answers whose prints the storm has left. */
+  left: number;
+  /** Whether the storm is over. */
+  over: boolean;
+  /** Month of the time-lapse, 0 is January; null when nobody knows it. */
+  month: number | null;
 }
 
 export interface Timeline {
@@ -47,6 +50,8 @@ export interface Timeline {
   /** For so long something still moves after the end. */
   after: number;
   counts: (time: number) => Counts;
+  /** 0 to 1: how much the month and its answers can be read. */
+  monthly: (time: number) => number;
   hourAt: (time: number) => number;
 }
 

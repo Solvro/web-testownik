@@ -1,6 +1,7 @@
 import type { Field } from "./field";
-import { BANK, alongLane, besideLane, inYard, onLane } from "./field";
+import { ALONG, BANK, alongLane, besideLane, inYard, onLane } from "./field";
 import type { Point } from "./lines";
+import { STEP, curve, resample } from "./lines";
 import { clamp, mix } from "./math";
 import type { Prints } from "./press";
 import { steps, treadDown } from "./press";
@@ -26,16 +27,18 @@ export interface Visits extends Prints {
 }
 
 /** So many are drawn at most. */
-export const MOST_OTHERS = 160;
+export const MOST_OTHERS = 40;
 /** Metres a second of people who pass by, and the length of their steps. */
-const PASSING = 8.8;
-const STRIDE = 0.95;
-/** Metres below the owner of the number: where the first one is at the beginning, and the last one. */
-const AHEAD = 5;
-const COLUMN = [3, 28] as const;
+const PASSING = 2.3;
+const STRIDE = 0.86;
+/** On the way home the steps are so long. */
+const HOMEWARD = 0.8;
+/** Metres below the posts: where the first one is at the beginning; and from there to the last one. */
+const AHEAD = 12.5;
+const COLUMN = [3, 26] as const;
 /** So far below that, and so far beyond the house, nobody sees them any more. */
 const OUTSIDE = 34;
-const BEYOND = 120;
+const BEYOND = 150;
 /** Seconds that they walk outside the picture. */
 export const COMING = OUTSIDE / PASSING;
 /** Metres to the left of the lane's middle: over its bank, but not among the posts. */
@@ -56,12 +59,12 @@ export function comeIn(
   const total = Math.min(people, MOST_OTHERS);
   // Where the posts end, their tracks end too: below are the words.
   const bottom = field.stretch.to + 1;
-  const column = clamp(total * 0.76, ...COLUMN);
+  const column = clamp(total * 0.42, ...COLUMN);
   const shapes: number[] = [];
   const visitors = Array.from({ length: total }, (_, person): Visitor => {
     const late = person / Math.max(1, total - 1);
     const own = clamp(normal() * 0.75, -1.45, 1.45);
-    const start = until - AHEAD - column * late - 0.5 * random();
+    const start = field.stretch.to - AHEAD - column * late - 0.5 * random();
     const from = start - OUTSIDE;
     const end = alongLane(field, field.house) + BEYOND;
     const points = [onLane(field, from, own)];
@@ -128,52 +131,54 @@ export function comeIn(
   };
 }
 
-/** How many people walk home for each band: one of them is the owner of the number. */
-const IN_BAND: Record<number, number> = { 5: 20, 10: 10, 25: 4, 50: 2 };
-/** Metres a second on the way home, and the length of the steps. */
-const HOMEWARD = 3;
-const LONG = 0.72;
-/** The others of the band come after them, so fast and with such steps. */
-const CATCHING = 12;
-const STRETCHED = 0.9;
-/** Seconds until they have caught up. */
-const JOINED = 2;
-/** So far before the house they hurry on, out of the picture, and so fast. */
-const PARTS = 10;
-const AWAY = 6;
-
-export interface Homecoming {
-  own: Visitor;
-  /** The others of the band, a little behind. */
-  group: Visitor[];
-}
-
-/** From the last print over the lane to the door of the house, before all the others. */
+/** From the last print over the lane to the door of the house. */
 export function goHome(
-  rankBand: number | null,
   last: Point,
   field: Field,
   random: Random,
   normal: Random,
-): Homecoming {
+  /** Where they look at the last print; null when nobody sees them turn round. */
+  heading: number | null,
+): Float32Array {
   const { house } = field;
-  const from = alongLane(field, last);
+  // Who is seen to turn round does so in a wide bend.
+  const from = alongLane(field, last) + (heading === null ? 0 : 5);
   const door = alongLane(field, house);
-  const along = (start: number, end: number, own: number): Point[] => {
-    const parts = Math.max(1, Math.ceil((end - start) / 4));
-    return Array.from({ length: parts + 1 }, (_, k) =>
-      onLane(
-        field,
-        start + ((end - start) * k) / parts,
-        own + 0.12 * Math.sin(k),
-      ),
-    );
-  };
-  const place = steps(
+  const along = Math.max(0, door - 14.5 - from);
+  const parts = Math.ceil(along / 4);
+  const lane = Array.from({ length: parts + 1 }, (_, k) =>
+    onLane(
+      field,
+      from + 3 + (along * k) / Math.max(1, parts),
+      0.5 + 0.12 * Math.sin(k),
+    ),
+  );
+  const [nextX, nextY] = onLane(field, from + 1.2, 1.7);
+  const away = Math.hypot(nextX - last[0], nextY - last[1]);
+  const bend =
+    heading === null
+      ? null
+      : resample(
+          curve(
+            last,
+            heading,
+            [nextX, nextY],
+            Math.atan2(ALONG[1], ALONG[0]) + 0.5,
+            0.55,
+          ),
+        );
+  return steps(
     [
-      last,
-      onLane(field, from + 1.2, 1.7),
-      ...along(from + 3, door - 11.5, 0.5),
+      ...(bend === null
+        ? ([
+            [mix(last[0], nextX, 0.4 / away), mix(last[1], nextY, 0.4 / away)],
+            [nextX, nextY],
+          ] satisfies Point[])
+        : // In a bend, the first step as long as the others.
+          Array.from(bend.x, (x, k): Point => [x, bend.y[k]]).slice(
+            Math.round(HOMEWARD / STEP),
+          )),
+      ...lane,
       inYard(house, -9.4, -9.7),
       inYard(house, -3.5, -8.7),
       inYard(house, 0.2, -8),
@@ -181,48 +186,8 @@ export function goHome(
       inYard(house, 0.45, -5.7),
       inYard(house, 0.45, -3.6),
     ],
-    LONG,
+    HOMEWARD,
     random,
     normal,
   );
-  const own: Visitor = {
-    place,
-    when: Float32Array.from(
-      { length: place.length / 4 },
-      (_, step) => (step * LONG) / HOMEWARD,
-    ),
-  };
-  const others = rankBand === null ? 0 : (IN_BAND[rankBand] ?? 1) - 1;
-  const abreast = others > 6 ? 3 : 2;
-  const group = Array.from({ length: others }, (_, person) => {
-    const row = Math.floor(person / abreast);
-    const beside = person % abreast;
-    const gap = 2.6 + row * 1.45 + random() * 0.5 + beside * 0.35;
-    const way = steps(
-      along(
-        from - 55,
-        door + BEYOND,
-        0.95 - (beside * 1.9) / (abreast - 1) + normal() * 0.12,
-      ),
-      STRETCHED,
-      random,
-      normal,
-    );
-    /** Metres along the lane where this one has caught up, and where the ways part. */
-    const joins = from + HOMEWARD * JOINED - gap;
-    const passes = door - PARTS;
-    const past = JOINED + (passes - joins) / HOMEWARD;
-    return {
-      place: way,
-      when: Float32Array.from({ length: way.length / 4 }, (_empty, step) => {
-        const at = alongLane(field, [way[step * 4], way[step * 4 + 1]]);
-        return at < joins
-          ? JOINED - (joins - at) / CATCHING
-          : at < passes
-            ? JOINED + (at - joins) / HOMEWARD
-            : past + (at - passes) / AWAY;
-      }),
-    };
-  });
-  return { own, group };
 }

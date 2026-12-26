@@ -7,6 +7,8 @@ export interface FilmProps {
   shareText: string;
   /** No name of a quiz is shown, shared or read out. */
   hideNames: boolean;
+  /** Address of the person's own picture, on our origin: the face of the figure in the film. */
+  photo?: string | null;
   /** All numbers as a plain page. */
   onNumbers: () => void;
   onClose: () => void;

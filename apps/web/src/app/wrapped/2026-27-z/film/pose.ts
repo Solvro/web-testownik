@@ -124,6 +124,32 @@ export function framing(
   return pose;
 }
 
+/** The pose that shows somebody who stands here from `below` to `above`, metres, large in the middle of these heights of the picture; `yaw` is how far one stands beside their way. */
+export function portrait(
+  [x, y]: readonly [number, number],
+  [below, above]: readonly [number, number],
+  [low, high]: readonly [number, number],
+  aspect: number,
+  degrees: number,
+  yaw: number,
+): Pose {
+  const pitch = degrees * RADIAN;
+  const [cos, sin] = [Math.cos(pitch), Math.sin(pitch)];
+  const { tanY } = lensOf(aspect);
+  const deep = ((above - below) * cos) / (((high - low) / 2) * 2 * tanY);
+  const up = ((low + high) / 2) * tanY * deep;
+  const height = (below + above) / 2 - deep * sin - up * cos;
+  const far = height / -sin;
+  const behind = far * cos + up * sin - deep * cos;
+  return {
+    x: x - behind * Math.sin(yaw),
+    y: y + behind * Math.cos(yaw),
+    far,
+    pitch,
+    yaw,
+  };
+}
+
 /** The same pose, moved sideways until this place is so far to the right, -1 to 1. */
 export function shifted(
   pose: Pose,
@@ -229,6 +255,52 @@ function pulled(
     const low = Math.floor(at);
     const [a, b] = [soft[low] ?? 0, soft[low + 1] ?? 0];
     return a + (b - a) * (at - low);
+  };
+}
+
+/**
+ * The way of the camera through poses at given times. Coming nearer it goes
+ * straight to the place that it looks at: this moves in the picture as evenly as it grows.
+ */
+export function flight(
+  times: readonly number[],
+  poses: readonly Pose[],
+): (time: number) => Pose {
+  const way = (value: (pose: Pose) => number) =>
+    through(
+      times,
+      poses.map((pose) => value(pose)),
+    );
+  const [x, y, far, pitch, yaw] = [
+    way((pose) => pose.x),
+    way((pose) => pose.y),
+    way((pose) => Math.log(pose.far)),
+    way((pose) => pose.pitch),
+    way((pose) => pose.yaw),
+  ];
+  return (time) => {
+    const next = clamp(
+      times.findIndex((at) => at > time),
+      1,
+      times.length - 1,
+    );
+    const [a, b] = [poses[next - 1], poses[next]];
+    const share = clamp(
+      (time - times[next - 1]) / (times[next] - times[next - 1]),
+    );
+    const soft = share * share * (3 - 2 * share);
+    const grows = Math.log(b.far / a.far);
+    const ahead =
+      Math.abs(grows) < 1e-3 || time >= (times.at(-1) ?? 0)
+        ? 0
+        : Math.expm1(grows * soft) / Math.expm1(grows) - soft;
+    return {
+      x: x(time) + (b.x - a.x) * ahead,
+      y: y(time) + (b.y - a.y) * ahead,
+      far: Math.exp(far(time)),
+      pitch: pitch(time),
+      yaw: yaw(time),
+    };
   };
 }
 

@@ -4,13 +4,18 @@ import type { Semester } from "../story/semester";
 import { weekTotal } from "../story/semester";
 import type { Field } from "./field";
 import { alongLane, besideLane, furnish } from "./field";
+import type { Day } from "./lapse";
+import { daysOf } from "./lapse";
 import type { Point } from "./lines";
-import type { Homecoming, Visits } from "./people";
+import { clamp } from "./math";
+import type { Visits } from "./people";
 import { comeIn, goHome } from "./people";
 import type { Prints } from "./press";
 import { press, treadDown } from "./press";
+import type { Village } from "./village";
+import { settle } from "./village";
 import type { Way, Written } from "./writing";
-import { MIN_TO_WRITE, laneOf, stroll, write } from "./writing";
+import { laneOf, missesLine, stroll, write, writesNumber } from "./writing";
 
 type Random = () => number;
 
@@ -54,11 +59,18 @@ export interface Walk extends Prints {
   } | null;
   /** The busiest week of the term. */
   week: { from: number; to: number } | null;
+  /** What is made in the time-lapse, one turn of the sun after the other. */
+  days: Day[];
   /** The people who use this person's quizzes, and their tracks. */
   others: Visits | null;
-  home: Homecoming;
+  /** From the last print to the door: x, y, direction, side of every step. */
+  home: Float32Array;
+  /** The moments of the storm, 0 to 1, in which the prints of wrong answers fill, in order. */
+  fills: Float32Array;
   /** What else there is on the field. */
   field: Field;
+  /** The other houses; null when nobody knows this person's place among the others. */
+  village: Village | null;
 }
 
 /** Week of each answer, and whether it was wrong, in the order of the term. */
@@ -99,23 +111,17 @@ function answersInOrder(semester: Semester, random: Random) {
 }
 
 /**
- * The circle shows the wrong answers to one question and the way out the right
- * ones: what they were in the order of the term goes to other prints.
+ * What the first answers are is given: right ones on the way, wrong ones in the
+ * circle. What they were in the order of the term goes to other prints.
  */
-function askedFirst(
-  isWrong: Uint8Array,
-  from: number,
-  wrong: number,
-  correct: number,
-): void {
+function beginsWith(isWrong: Uint8Array, given: readonly number[]): void {
   let more = 0;
-  for (let index = from; index < from + wrong + correct; index++) {
-    const own = index < from + wrong ? 1 : 0;
+  for (const [index, own] of given.entries()) {
     more += own - isWrong[index];
     isWrong[index] = own;
   }
   for (
-    let index = from + wrong + correct;
+    let index = given.length;
     more !== 0 && index < isWrong.length;
     index++
   ) {
@@ -126,37 +132,66 @@ function askedFirst(
   }
 }
 
+/** Steps that somebody still makes while the time-lapse begins. */
+const WALKED = 6;
+
+/** Within one turn of the sun the prints come all over, not one behind the other. */
+function shuffled(
+  days: readonly Day[],
+  place: Float32Array,
+  line: Float32Array,
+  random: Random,
+) {
+  for (const [turn, { first, last }] of days.entries()) {
+    const from = turn === 0 ? Math.min(last, first + WALKED) : first;
+    for (let index = last - 1; index > from; index--) {
+      const other = from + Math.floor(random() * (index - from + 1));
+      for (const [values, size] of [
+        [place, 4],
+        [line, 3],
+      ] as const) {
+        for (let k = 0; k < size; k++) {
+          const [a, b] = [index * size + k, other * size + k];
+          [values[a], values[b]] = [values[b], values[a]];
+        }
+      }
+    }
+  }
+}
+
+/** How much earlier or later than its neighbours a print fills with snow. */
+export const UNEVEN = 0.24;
+
 export function createWalk(semester: Semester): Walk {
-  const {
-    answers: count,
-    busiestWeek,
-    creator,
-    hours,
-    peakHour,
-    rankBand,
-  } = semester;
+  const { answers: count, busiestWeek, creator, hours, peakHour } = semester;
   const random: Random = seedrandom("slady-2026-27-z");
   const normal = () =>
     Math.sqrt(-2 * Math.log(1 - random() * 0.9999)) *
     Math.cos(2 * Math.PI * random());
   const { week, isWrong, weeks } = answersInOrder(semester, random);
-  const written: Written | null =
-    count >= MIN_TO_WRITE ? write(semester, random, normal) : null;
+  const written: Written | null = writesNumber(semester)
+    ? write(semester, random, normal)
+    : null;
   const way: Way = written ?? stroll(semester, normal);
-  const firsts = [0];
-  for (const { count: prints } of way.legs) {
-    firsts.push((firsts.at(-1) ?? 0) + prints);
-  }
   const { ring } = way;
-  if (ring !== null) {
-    askedFirst(
-      isWrong,
-      firsts[ring.leg],
-      way.legs[ring.leg].count,
-      way.legs[ring.leg + 1].count,
-    );
-  }
-  const { place, line, tip } = press(
+  // Until the time-lapse one sees every step: there nobody misses the line.
+  const [out, around, on] = [0, 1, 2].map((leg) =>
+    ring === null && leg > 0 ? 0 : way.legs[leg].count,
+  );
+  const clean = missesLine(semester) ? WALKED : 0;
+  beginsWith(
+    isWrong,
+    Array.from(
+      { length: Math.min(count, out + around + on + clean) },
+      (_, index) =>
+        index >= out && index < out + around
+          ? 1
+          : clean > 0 || index >= out
+            ? 0
+            : isWrong[index],
+    ),
+  );
+  const { place, line, tip, firsts } = press(
     way.legs,
     count,
     written?.round ?? 3,
@@ -164,17 +199,34 @@ export function createWalk(semester: Semester): Walk {
     random,
     normal,
   );
+  const last: Point = [line[count * 3 - 3], line[count * 3 - 2]];
+  const days = daysOf(
+    week,
+    ring === null ? firsts[1] : firsts[ring.leg + 2],
+    weeks,
+    busiestWeek?.index ?? null,
+    semester.grid !== null,
+  );
+  shuffled(days, place, line, random);
   const wrongs = new Uint32Array(count + 1);
   for (let index = 0; index < count; index++) {
-    wrongs[index + 1] = wrongs[index] + isWrong[index];
+    wrongs[index + 1] =
+      wrongs[index] + (Math.abs(place[index * 4 + 3]) > 1.5 ? 1 : 0);
   }
   const trodden = treadDown(place, count);
+  const missed = (index: number) =>
+    Math.abs(place[index * 4 + 3]) > 1.5 &&
+    Math.hypot(
+      place[index * 4] - line[index * 3],
+      place[index * 4 + 1] - line[index * 3 + 1],
+    ) > 0.2;
   const kind = new Float32Array(count * 4);
   for (let index = 0; index < count; index++) {
     kind.set(
       [
         Math.floor(random() * 4) + 0.5,
-        0.88 + 0.24 * random(),
+        // Who misses the line does not step so firmly.
+        (0.88 + 0.24 * random()) * (missed(index) ? 0.82 : 1),
         week[index],
         trodden[index],
       ],
@@ -199,7 +251,6 @@ export function createWalk(semester: Semester): Walk {
   }
   const text = written?.text ?? null;
   const first: Point = [line[0], line[1]];
-  const last: Point = [line[count * 3 - 3], line[count * 3 - 2]];
   const lane = laneOf(first);
   const back = Math.abs(besideLane({ lane }, last)) > 5 ? first : last;
   const stands = alongLane({ lane }, back);
@@ -209,6 +260,17 @@ export function createWalk(semester: Semester): Walk {
     peakHour === null ? null : hours,
     stands,
   );
+  // The storm comes from the left: that is when each wrong answer goes.
+  const fills: number[] = [];
+  for (let index = 0; index < count; index++) {
+    const at = index * 4;
+    if (Math.abs(place[at + 3]) > 1.5) {
+      const share = (place[at] - all.left) / Math.max(1, all.right - all.left);
+      const moment = clamp(share * (1 - UNEVEN) + random() * UNEVEN, 0, 0.99);
+      place[at + 3] = Math.sign(place[at + 3]) * (2 + moment);
+      fills.push(moment);
+    }
+  }
   const from =
     busiestWeek === null
       ? -1
@@ -246,11 +308,20 @@ export function createWalk(semester: Semester): Walk {
         ? null
         : { from, to: from + busiestWeek.answers },
     field,
+    village: semester.rankBand === null ? null : settle(field),
+    days,
+    fills: Float32Array.from(fills.toSorted((a, b) => a - b)),
     others:
       creator === null
         ? null
         : comeIn(creator.people, field, stands, random, normal),
     // Someone with a few steps goes back over the lane where they came from.
-    home: goHome(rankBand, back, field, random, normal),
+    home: goHome(
+      last,
+      field,
+      random,
+      normal,
+      days.length > 0 ? null : line[count * 3 - 1],
+    ),
   };
 }

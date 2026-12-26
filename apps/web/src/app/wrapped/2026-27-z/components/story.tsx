@@ -2,8 +2,9 @@
 
 import type { WrappedStoryData } from "@testownik/core/wrapped/types";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 
+import { AppContext } from "@/app-context";
 import { env } from "@/env";
 
 import { usePrefersReducedMotion } from "../../2025-26-l/use-prefers-reduced-motion";
@@ -20,6 +21,10 @@ const FAILURES: Record<FilmFailure, string> = {
   offline: "Nie udało się wczytać filmu.",
   lost: "Film został przerwany.",
 };
+
+/** WebGL takes only pictures of our own origin, so the photo goes through the image route. */
+const samePhoto = (photo: string) =>
+  `/_next/image?url=${encodeURIComponent(photo)}&w=384&q=75`;
 
 /** What the film draws with. */
 function hasWebGL(): boolean {
@@ -50,6 +55,8 @@ async function loadFilm(): Promise<typeof FilmComponent | FilmFailure> {
 /** The film, or the same facts as a page. */
 export function Story({ data }: { data: WrappedStoryData }) {
   const router = useRouter();
+  const { user } = useContext(AppContext);
+  const photo = user?.photo ?? "";
   const semester = useMemo(() => createSemester(data), [data]);
   const text = shareText(semester, env.NEXT_PUBLIC_SITE_URL);
   const prefersReducedMotion = usePrefersReducedMotion();
@@ -110,6 +117,7 @@ export function Story({ data }: { data: WrappedStoryData }) {
           semester={semester}
           shareText={text}
           hideNames={hideNames}
+          photo={photo === "" ? null : samePhoto(photo)}
           onNumbers={() => {
             setChoice("page");
           }}

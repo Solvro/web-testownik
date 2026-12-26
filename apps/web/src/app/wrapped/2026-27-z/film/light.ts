@@ -168,3 +168,39 @@ export function lightAt(hour: number): Light {
     night: moon,
   };
 }
+
+/** Under clouds the light has nearly no colour. */
+const GREY: Vec3 = [0.95, 1, 1.07];
+
+/** The same light when clouds take a part of the sun away and make the sky brighter; `grey` is how much of its blue they take. */
+export function veiled(
+  light: Light,
+  sun: number,
+  sky: number,
+  grey = 0,
+): Light {
+  const even = (light.sky[0] + light.sky[1] + light.sky[2]) / 3;
+  return {
+    ...light,
+    source: light.source.map((value) => value * sun) as Vec3,
+    sky: light.sky.map(
+      (value, k) => mix(value, even * GREY[k], grey) * sky,
+    ) as Vec3,
+  };
+}
+
+/** From one light to another; the sun goes the short way. */
+export function between(a: Light, b: Light, share: number): Light {
+  if (share <= 0 || share >= 1) {
+    return share <= 0 ? a : b;
+  }
+  const way = mix3(a.light, b.light, share);
+  const long = Math.hypot(...way);
+  return {
+    light: way.map((value) => value / long) as Vec3,
+    source: mix3(a.source, b.source, share),
+    sky: mix3(a.sky, b.sky, share),
+    horizon: mix3(a.horizon, b.horizon, share),
+    night: mix(a.night, b.night, share),
+  };
+}

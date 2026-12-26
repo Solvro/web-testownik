@@ -11,9 +11,9 @@ import { cn } from "@/lib/utils";
 
 import { HardestQuestion } from "../components/details";
 import { SEASON } from "../story/captions";
-import { formatNumber } from "../story/plural";
+import { createDrawing, groundUnder, widthAt } from "./draw";
 import type { Engine, Scene } from "./engine";
-import { RIGHT, WRONG, createEngine } from "./engine";
+import { createEngine } from "./engine";
 import { LoadError } from "./gl";
 import { clamp, ease, mix, viewOf } from "./math";
 import type { FilmFailure, FilmProps } from "./props";
@@ -22,7 +22,7 @@ import type { SectionId, Timeline } from "./timeline";
 import { createTimeline } from "./timeline";
 import { expose } from "./tools";
 import { createWalk } from "./walk";
-import { describe, factOf, summaryOf, times } from "./words";
+import { describe, factOf, finished, summaryOf, times } from "./words";
 
 /** Pixels that are drawn at most; a phone's screen has three times as many. */
 const MAX_PIXELS = 740_000;
@@ -34,6 +34,8 @@ const STILL_AFTER = 180;
 const SHARE_AFTER = 500;
 /** Seconds of the way to another section, whatever lies between. */
 const RUNS = 0.7;
+/** Who goes back so soon after a calm picture wants the one before. */
+const BACK = 0.6;
 /** So often in a row the graphics may be lost before they have lasted `LASTS` milliseconds. */
 const LOSSES = 3;
 const LASTS = 2000;
@@ -47,18 +49,19 @@ const SNOW = [233, 231, 226];
 const DUSK = [66, 80, 122];
 /** Hours that have a number beside their post. */
 const LABELLED = [0, 6, 12, 18];
-/** Sections with the lane beside the words. */
-const BESIDE = new Set(["others", "rank", "hours"]);
+/** Pixels after which a touch draws in the snow. */
+const DRAWS = 8;
 /** Sections whose words are a number, in the order of the film. */
 const FACTS = [
   "steps",
-  "quiz",
+  "semester",
   "week",
   "whole",
+  "quiz",
   "answers",
+  "hours",
   "others",
   "rank",
-  "hours",
 ] as const satisfies SectionId[];
 
 interface Player {
@@ -67,7 +70,15 @@ interface Player {
   go: (ahead: 1 | -1) => void;
   jump: (index: number) => void;
   start: () => void;
+  /** A finger goes over the snow: places on the screen. */
+  draw: (
+    places: readonly (readonly [number, number])[],
+    begins: boolean,
+  ) => void;
+  clear: () => void;
   share: (text: string) => void;
+  /** The picture at this address is the face of the one who walks. */
+  face: (photo: string | null) => void;
 }
 
 const colour = (value: readonly number[]) => `rgb(${value.join(" ")})`;
@@ -113,6 +124,7 @@ export function Film({
   semester,
   shareText,
   hideNames,
+  photo = null,
   onNumbers,
   onClose,
   onFail,
@@ -124,7 +136,16 @@ export function Film({
   const hoursRef = useRef<HTMLDivElement>(null);
   const partRef = useRef<HTMLInputElement>(null);
   const playerRef = useRef<Player | null>(null);
-  const touchRef = useRef<{ timer: number; held: boolean } | null>(null);
+  const touchRef = useRef<{
+    timer: number;
+    held: boolean;
+    drawing: boolean;
+    from: readonly [number, number];
+  } | null>(null);
+  /** Whether somebody has drawn in the snow. */
+  const [drawn, setDrawn] = useState(false);
+  /** It is still there when the graphics were lost. */
+  const drawing = useMemo(() => createDrawing(), []);
   const [ready, setReady] = useState(false);
   const [playing, setPlaying] = useState(false);
   /** Whether the film has left its opening picture. */
@@ -142,6 +163,7 @@ export function Film({
   const fail = useEffectEvent((reason: FilmFailure) => {
     onFail(reason);
   });
+  const faceNow = useEffectEvent(() => photo);
   const walk = useMemo(() => createWalk(semester), [semester]);
   const parts = useMemo(
     () => createTimeline(walk, semester, 1).sections.map(({ id }) => id),
@@ -191,12 +213,12 @@ export function Film({
     const blocks = new Map(parts.map((id) => [id, find(id)]));
     const opening = find("opening");
     const [askedWrong, askedRight] = [find("asked-wrong"), find("asked-right")];
-    const [allRight, allWrong] = [find("all-right"), find("all-wrong")];
+    const percent = find("percent");
     const bars = [...(barRef.current?.children ?? [])] as HTMLElement[];
     const labels = [...(hoursRef.current?.children ?? [])] as HTMLElement[];
 
     const start = async () => {
-      const engine: Engine = await createEngine(canvas, walk);
+      const engine: Engine = await createEngine(canvas, walk, drawing);
       if (stopped) {
         engine.dispose();
         return;
@@ -285,13 +307,19 @@ export function Film({
         for (const [index, { id, from, to, said }] of sections.entries()) {
           const ends =
             index === sections.length - 1 ? 0 : ease(to, to + 0.35, time);
-          const shown = ease(said, said + 0.45, time) * (1 - ends);
+          const shown =
+            id === "semester"
+              ? timeline.monthly(time)
+              : ease(said, said + 0.45, time) * (1 - ends);
           const block = blocks.get(id);
           show(block, shown);
           if (shown > 0 && block != null) {
             // Only the number is written here, no name.
             const fact = factOf(id, semester, counts, true);
             if (fact !== null) {
+              if (id === "semester") {
+                write(block.querySelector("[data-above]"), fact.above ?? "");
+              }
               write(block.querySelector("[data-figure]"), fact.figure);
               write(block.querySelector("[data-unit]"), fact.unit);
             }
@@ -301,13 +329,12 @@ export function Film({
             bar.style.scale = `${clamp((time - from) / (to - from)).toFixed(4)} 1`;
           }
         }
-        const { asked, coloured } = counts;
+        const { asked, over } = counts;
         show(askedWrong, asked.wrong > 0 ? 1 : 0);
         write(askedWrong, times(asked.wrong, "źle"));
         show(askedRight, asked.correct > 0 ? 1 : 0);
         write(askedRight, times(asked.correct, "dobrze"));
-        write(allRight, `${formatNumber(coloured.correct)}\u00A0dobrze`);
-        write(allWrong, `${formatNumber(coloured.wrong)}\u00A0źle`);
+        show(percent, over ? 1 : 0);
         const hours = sections.find(({ id }) => id === "hours");
         const posts = walk.field.hours?.posts;
         if (hours !== undefined && posts !== undefined) {
@@ -345,6 +372,7 @@ export function Film({
       };
       resize();
       const quietFrom = sections.find(({ id }) => id === "whole")?.calm ?? 0;
+      let lens: Scene["camera"] | null = null;
       const draw = () => {
         if (calm !== time >= quietFrom) {
           calm = !calm;
@@ -352,6 +380,7 @@ export function Film({
           dirty = false;
         }
         const scene = timeline.scene(time, idle, after);
+        lens = scene.camera;
         const waits = time === 0;
         const acts = after > 0 && after < timeline.after;
         engine.render(
@@ -479,10 +508,15 @@ export function Film({
         setBegun(true);
         seek(seconds);
       };
+      /** The calm picture of a section, with all that it says. */
+      const restOf = (index: number) => {
+        const { id, calm: rests } = sections[index];
+        return id === "night" ? duration : rests + 0.1;
+      };
       const jump = (index: number) => {
         const section = sections[clamp(index, 0, sections.length - 1)];
         if (calmly.matches) {
-          fadeTo(section.id === "night" ? duration : section.calm + 0.1);
+          fadeTo(restOf(clamp(index, 0, sections.length - 1)));
           return;
         }
         // The first one begins just after the opening picture.
@@ -521,9 +555,32 @@ export function Film({
           }
           return;
         }
-        const far = calmly.matches ? false : time - sections[index].from > 1.2;
-        jump(Math.max(0, far ? index : index - 1));
+        // Back to the last picture on which everything was said; there it stays.
+        const back = sections.findLastIndex(
+          (_, one) => restOf(one) < time - BACK,
+        );
+        if (calmly.matches) {
+          if (back !== -1) {
+            fadeTo(restOf(back));
+          }
+          return;
+        }
+        window.clearTimeout(pictureTimer);
+        after = 0;
+        run = {
+          from: time,
+          to: back === -1 ? 0 : restOf(back),
+          began: performance.now(),
+          plays: false,
+        };
       };
+      /** Nothing waits for it: until it is there, they have a face of their own. */
+      const face = (url: string | null) => {
+        void engine.photo(url).then((fresh) => {
+          dirty ||= fresh;
+        });
+      };
+      face(faceNow());
       frame = requestAnimationFrame(tick);
       const observer = new ResizeObserver(() => {
         resize();
@@ -542,7 +599,12 @@ export function Film({
         },
         hold: (value) => {
           if (value) {
-            resume = running;
+            resume = run === null ? running : run.plays;
+            if (run !== null) {
+              time = run.to;
+              run = null;
+              dirty = true;
+            }
             if (running) {
               setRunning(false);
             }
@@ -554,6 +616,36 @@ export function Film({
         go,
         jump,
         start: begin,
+        draw: (places, begins) => {
+          if (lens === null) {
+            return;
+          }
+          const { left, top, width, height } = stage.getBoundingClientRect();
+          const points = places.flatMap(([x, y]) => {
+            const where = [
+              ((x - left) / width) * 2 - 1,
+              1 - ((y - top) / height) * 2,
+            ] as const;
+            const point =
+              lens === null
+                ? null
+                : groundUnder(lens, aspect, where, walk.field);
+            return point === null ? [] : [point];
+          });
+          if (begins) {
+            drawing.lift();
+          }
+          drawing.draw(points, widthAt(lens));
+          setDrawn(!drawing.empty);
+          dirty = true;
+          prepare();
+        },
+        clear: () => {
+          drawing.clear();
+          setDrawn(false);
+          dirty = true;
+          prepare();
+        },
         share: (text) => {
           if (picture !== null) {
             share(picture, text).catch((error: unknown) => {
@@ -561,6 +653,7 @@ export function Film({
             });
           }
         },
+        face,
       };
       const close = expose({
         ready: true,
@@ -585,6 +678,7 @@ export function Film({
       whereNow = () => ({ time, idle, after, running });
       const lostAt = lostAtRef.current;
       lostAtRef.current = null;
+      setDrawn(!drawing.empty);
       if (lostAt !== null) {
         seek(lostAt.time, lostAt.idle, lostAt.after);
         setRunning(lostAt.running);
@@ -626,7 +720,11 @@ export function Film({
     return () => {
       release();
     };
-  }, [semester, walk, parts, canvases]);
+  }, [semester, walk, parts, canvases, drawing]);
+
+  useEffect(() => {
+    playerRef.current?.face(photo);
+  }, [photo]);
 
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
@@ -661,9 +759,9 @@ export function Film({
       return;
     }
     window.clearTimeout(touch.timer);
-    if (touch.held) {
+    if (touch.held || touch.drawing) {
       playerRef.current?.hold(false);
-    } else if (taps) {
+    } else if (taps && begun) {
       const { left, width } = event.currentTarget.getBoundingClientRect();
       playerRef.current?.go((event.clientX - left) / width < 0.33 ? -1 : 1);
     }
@@ -686,13 +784,7 @@ export function Film({
   const logo = "h-9 w-auto landscape:h-11 [@media(max-height:480px)]:h-7";
   const round =
     "grid size-11 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-(--ink)";
-  const whole = {
-    answers: semester.answers,
-    quiz: 1,
-    week: 1,
-    asked: { wrong: 0, correct: 0 },
-    coloured: { wrong: 0, correct: 0 },
-  };
+  const whole = finished(semester);
 
   return (
     <div
@@ -702,7 +794,7 @@ export function Film({
       onPointerDown={(event) => {
         const { target } = event;
         if (
-          !begun ||
+          !ready ||
           event.button !== 0 ||
           (target instanceof Element && target.closest("button,input") !== null)
         ) {
@@ -711,12 +803,48 @@ export function Film({
         event.currentTarget.setPointerCapture(event.pointerId);
         const touch = {
           held: false,
+          drawing: false,
+          from: [event.clientX, event.clientY] as const,
           timer: window.setTimeout(() => {
             touch.held = true;
             playerRef.current?.hold(true);
           }, HOLDS),
         };
         touchRef.current = touch;
+      }}
+      onPointerMove={(event) => {
+        const touch = touchRef.current;
+        const player = playerRef.current;
+        if (touch === null || player === null) {
+          return;
+        }
+        const { from } = touch;
+        const begins = !touch.drawing;
+        if (begins) {
+          if (
+            Math.hypot(event.clientX - from[0], event.clientY - from[1]) < DRAWS
+          ) {
+            return;
+          }
+          // The film rests while somebody draws.
+          window.clearTimeout(touch.timer);
+          touch.drawing = true;
+          if (!touch.held) {
+            player.hold(true);
+          }
+        }
+        const moves = event.nativeEvent
+          .getCoalescedEvents()
+          .map(({ clientX, clientY }) => [clientX, clientY] as const);
+        player.draw(
+          [
+            ...(begins ? [from] : []),
+            ...(moves.length > 0
+              ? moves
+              : [[event.clientX, event.clientY] as const]),
+          ],
+          begins,
+        );
       }}
       onPointerUp={(event) => {
         letGo(event, true);
@@ -774,12 +902,18 @@ export function Film({
               data-words={id}
               className={cn(
                 block,
-                BESIDE.has(id) && "portrait:mr-[20vw]",
-                id === "others" && "portrait:max-w-[56vw]",
+                // The lane is beside these words.
+                id === "hours" && "portrait:mr-[20vw]",
+                id === "others" && "portrait:mr-[34vw] portrait:max-w-[56vw]",
+                id === "rank" &&
+                  "mr-[14vw] portrait:mr-[36vw] portrait:max-w-[56vw]",
               )}
             >
               {fact.above === undefined ? null : (
-                <span className={id === "rank" ? unit : small}>
+                <span
+                  data-above=""
+                  className={id === "rank" || id === "semester" ? unit : small}
+                >
                   {fact.above}
                 </span>
               )}
@@ -795,27 +929,19 @@ export function Film({
               </span>
               {fact.below === undefined ? null : (
                 <span
+                  data-words={id === "answers" ? "percent" : undefined}
                   className={
                     id === "rank"
                       ? unit
-                      : cn(small, "line-clamp-3 wrap-anywhere")
+                      : cn(
+                          small,
+                          "line-clamp-3 wrap-anywhere transition-opacity duration-300",
+                        )
                   }
                 >
                   {fact.below}
                 </span>
               )}
-              {id === "answers" ? (
-                <span className="mt-0.5 flex gap-7 text-2xl leading-tight font-semibold tabular-nums landscape:text-3xl [@media(max-height:480px)]:text-xl">
-                  <span
-                    data-words="all-right"
-                    style={{ color: colour(RIGHT) }}
-                  />
-                  <span
-                    data-words="all-wrong"
-                    style={{ color: colour(WRONG) }}
-                  />
-                </span>
-              ) : null}
             </p>
           );
         })}
@@ -831,8 +957,8 @@ export function Film({
               />
             )}
             <p className="flex gap-6 text-2xl font-semibold tabular-nums landscape:text-3xl [@media(max-height:480px)]:text-xl">
-              <span data-words="asked-wrong" style={{ color: colour(WRONG) }} />
-              <span data-words="asked-right" style={{ color: colour(RIGHT) }} />
+              <span data-words="asked-wrong" />
+              <span data-words="asked-right" />
             </p>
           </div>
         )}
@@ -878,7 +1004,7 @@ export function Film({
           data-words="night"
           className="invisible grid justify-items-center gap-x-10 gap-y-3 opacity-0 [grid-area:1/1] [@media(max-height:480px)]:gap-y-0.5"
         >
-          <div className="grid justify-items-center gap-1 [@media(max-height:480px)]:flex [@media(max-height:480px)]:items-center [@media(max-height:480px)]:gap-5">
+          <div className="grid justify-items-center gap-1 landscape:flex landscape:items-center landscape:gap-5">
             <Image
               src={LogoFullDark as StaticImageData}
               alt="Testownik"
@@ -899,6 +1025,7 @@ export function Film({
               </span>
             ))}
           </p>
+          <p className="text-lg leading-tight font-medium">Rysuj po śniegu</p>
           <div className="mt-1 grid items-center justify-items-center gap-x-9 gap-y-1 landscape:grid-flow-col">
             <button
               type="button"
@@ -968,6 +1095,17 @@ export function Film({
           />
         </div>
         <div className="flex justify-end">
+          {drawn ? (
+            <button
+              type="button"
+              className={cn(quiet, "mr-auto px-1 text-lg font-medium")}
+              onClick={() => {
+                playerRef.current?.clear();
+              }}
+            >
+              Wyczyść
+            </button>
+          ) : null}
           {begun ? (
             <button
               type="button"

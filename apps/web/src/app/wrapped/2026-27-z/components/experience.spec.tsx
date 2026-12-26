@@ -281,6 +281,14 @@ describe("the film", () => {
     supportWebGL(true);
   });
 
+  it("gives the photo to the film from our own origin", async () => {
+    await open(report(people.typical));
+    await screen.findByText("film");
+    expect(film.props?.photo).toBe(
+      "/_next/image?url=https%3A%2F%2Fexample.com%2Favatar.jpg&w=384&q=75",
+    );
+  });
+
   it("opens by itself and gives way to the page and back", async () => {
     await open(report(people.typical));
     expect(await screen.findByText("film")).toBeInTheDocument();

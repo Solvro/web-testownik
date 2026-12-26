@@ -1,5 +1,6 @@
 import type { Point } from "./lines";
 import { STEP, join, resample, smooth } from "./lines";
+import { clamp, mix } from "./math";
 import type { Leg } from "./writing";
 
 type Random = () => number;
@@ -64,6 +65,8 @@ export function press(
   const place = new Float32Array(count * 4);
   const line = new Float32Array(count * 3);
   const tip = new Float32Array(count * 4);
+  /** Prints until the end of each leg. */
+  const firsts = [0];
   let index = 0;
   let first = 0;
   for (const leg of legs) {
@@ -83,14 +86,26 @@ export function press(
     // The circle has to be seen as one.
     const exact = leg.exact === true;
     const loose = exact ? 0.02 : 0.08;
+    const { misses } = leg;
+    // What misses the end of the line belongs to it too.
+    const last = misses !== undefined && leg === legs.at(-1) ? count : 0;
     let cursor = 0;
-    for (let print = 0; print < leg.count && index < count; print++, index++) {
+    // Where wrong answers miss the line, only the others go on along it.
+    for (
+      let print = 0;
+      index < count && (print < leg.count || index < last);
+      index++
+    ) {
+      const wrong = isWrong(index);
+      const beside = misses !== undefined && wrong;
       const target = Math.max(0, (print + 0.5 + normal() * loose) * stride);
+      if (!beside) {
+        print++;
+      }
       while (cursor < lengths.length - 2 && lengths[cursor + 1] < target) {
         cursor++;
       }
-      const share = Math.min(
-        1,
+      const share = clamp(
         (target - lengths[cursor]) /
           Math.max(1e-6, lengths[cursor + 1] - lengths[cursor]),
       );
@@ -102,39 +117,53 @@ export function press(
       const b = Math.min(x.length - 1, p + 2);
       const angle = Math.atan2(y[b] - y[a], x[b] - x[a]);
       const side = index % 2 === 0 ? 1 : -1;
-      const wrong = isWrong(index);
-      const aside = !exact && wrong ? (leg.near === true ? 0.3 : 1) : 0;
-      // A wrong answer is a step off the line, to the side of that foot.
-      const off =
-        -side * ((exact ? 0.085 : 0.105) + aside * (0.24 + 0.2 * random())) +
-        normal() * (exact ? 0.012 : 0.026);
-      place.set(
-        [
-          px - Math.sin(angle) * off,
-          py + Math.cos(angle) * off,
-          angle -
-            side * (0.09 + aside * (0.25 + 0.4 * random())) +
-            normal() * (exact ? 0.05 : 0.09),
-          side * (wrong ? 2 : 1),
-        ],
-        index * 4,
-      );
+      const mark = side * (wrong ? 2 : 1);
       line.set([px, py, angle], index * 3);
-      const straight = leg.tip === leg.line;
-      tip.set(
-        straight
+      const middle =
+        leg.tip === leg.line
           ? [px, py]
           : [
               tips.x[p] + (tips.x[q] - tips.x[p]) * share,
               tips.y[p] + (tips.y[q] - tips.y[p]) * share,
-            ],
+            ];
+      tip.set(middle, index * 4);
+      if (beside) {
+        // From the edge of the stroke on, to any side and in any direction.
+        const thin =
+          Math.hypot(tips.x[p] - all.x[p], tips.y[p] - all.y[p]) < 1e-4;
+        const off =
+          (random() < 0.5 ? -1 : 1) *
+          ((thin ? 0 : misses.half) + mix(misses.least, misses.most, random()));
+        const along = (random() - 0.5) * 2 * STEP;
+        const [ox, oy] = thin ? [px, py] : middle;
+        place.set(
+          [
+            ox - Math.sin(angle) * off + Math.cos(angle) * along,
+            oy + Math.cos(angle) * off + Math.sin(angle) * along,
+            random() * 2 * Math.PI - Math.PI,
+            mark,
+          ],
+          index * 4,
+        );
+        continue;
+      }
+      const off =
+        -side * (exact ? 0.085 : 0.105) + normal() * (exact ? 0.012 : 0.026);
+      place.set(
+        [
+          px - Math.sin(angle) * off,
+          py + Math.cos(angle) * off,
+          angle - side * 0.09 + normal() * (exact ? 0.05 : 0.09),
+          mark,
+        ],
         index * 4,
       );
     }
+    firsts.push(index);
     first += leg.line.x.length;
   }
   headed(tip, count);
-  return { place, line, tip };
+  return { place, line, tip, firsts };
 }
 
 /** Metres before and behind that decide where someone looks. */

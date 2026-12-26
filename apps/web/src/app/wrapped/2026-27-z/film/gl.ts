@@ -98,9 +98,12 @@ export async function loadGray(
   return { width, height, data };
 }
 
+export const loadBytes = async (url: string): Promise<ArrayBuffer> =>
+  load(url, async (response) => response.arrayBuffer());
+
 /** Points, shadow solids and triangles of the house. */
 export async function loadMesh(url: string) {
-  const buffer = await load(url, async (response) => response.arrayBuffer());
+  const buffer = await loadBytes(url);
   const [points, corners, solid] = new Uint32Array(buffer, 0, 3);
   const solidsAt = 12 + points * 12;
   return {

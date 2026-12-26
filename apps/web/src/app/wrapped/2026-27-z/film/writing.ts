@@ -7,13 +7,16 @@ import type { Layout, PlacedGlyph } from "./places";
 import { layOut, wordsOf } from "./places";
 
 /** With fewer answers the prints cannot write anything. */
-export const MIN_TO_WRITE = 100;
+const MIN_TO_WRITE = 100;
+const LEAST_ON_LINE = 88;
 /** Metres between two prints of one walk. */
 export const STRIDE = 0.66;
 /** The first steps, one by one. */
 const FIRST = 6;
 /** From the middle of the lane to the first print and to the last one. */
 const VERGE = 3.6;
+/** Down the lane and out of it: the direction of the first step, radians. */
+export const LEAVES = -0.36;
 /** So many times over every stroke: fewer would not cover it. */
 const LEAST_PASSES = 3;
 /** The way straight out of the circle. */
@@ -21,7 +24,10 @@ const MOST_OUT = 5;
 
 type Random = () => number;
 
-/** Prints `count` answers along `line`. */
+/**
+ * `count` steps along `line`. Where wrong answers may miss it, only the right
+ * ones are counted: the others lie beside, and the line is whole without them.
+ */
 export interface Leg {
   line: Line;
   /** How far the writing has come: a stroke is filled a little behind that. */
@@ -29,8 +35,15 @@ export interface Leg {
   count: number;
   /** Every step sits where it should. */
   exact?: boolean;
-  /** Seen from close by: even a wrong answer is only a small step aside. */
-  near?: boolean;
+  /** Metres beside the line where wrong answers lie, from the edge of a stroke on; without it they are steps like all others. */
+  misses?: Misses;
+}
+
+/** Half the width of a stroke, and from there on the least and the most. */
+export interface Misses {
+  half: number;
+  least: number;
+  most: number;
 }
 
 export interface Ring {
@@ -151,7 +164,7 @@ class Walker {
    * Fills a stroke from its beginning to its end, as a brush does: a few steps
    * there, nearly as many back, always a little further. A few favourite lanes
    * take most of the steps and get trodden down, the rest fills the space
-   * between, and now and then the way leads aside.
+   * between. Only wrong answers lie beside.
    */
   fill(points: readonly Point[], metres: number): void {
     const { half, random, normal } = this;
@@ -181,14 +194,6 @@ class Walker {
       const lane = lanes[Math.floor(random() * lanes.length)];
       const beaten = random() < 0.58;
       const free = (random() + random() - 1) * half * 1.05;
-      const bump = {
-        at: from + (to - from) * random(),
-        wide: (1.5 + 2 * random()) / STEP,
-        off:
-          random() < 0.03
-            ? (random() < 0.5 ? -1 : 1) * half * (0.9 + random())
-            : 0,
-      };
       this.pass(
         line,
         from,
@@ -198,8 +203,7 @@ class Walker {
           (wander === null ? 0 : wander[at] * roam) +
           (beaten
             ? lane.at + lane.sway[at] * half * 0.2 + own[at] * 0.09
-            : free * (1 + 0.16 * breathe[at]) + own[at] * (0.1 + 0.06 * half)) +
-          bump.off * Math.exp(-(((at - bump.at) / bump.wide) ** 2)),
+            : free * (1 + 0.16 * breathe[at]) + own[at] * (0.1 + 0.06 * half)),
         tip,
       );
     };
@@ -350,9 +354,7 @@ function begin(
     from[0] + first * STRIDE * 0.995,
     from[1] + first * STRIDE * 0.1,
   ];
-  const legs = [
-    once(resample(curve(from, 0.32, ends, 0, 0.4)), first, { near: true }),
-  ];
+  const legs = [once(resample(curve(from, LEAVES, ends, 0, 0.4)), first)];
   if (wrong === 0) {
     return { legs, ring: null, glyphs: 1, ends };
   }
@@ -427,13 +429,46 @@ const boxOf = ({ left, right, top, bottom }: Layout, half: number) => ({
   bottom: bottom - half,
 });
 
+/**
+ * How far wrong answers miss the line: on large digits further, and further
+ * when there are many, so that the digits can still be read among them.
+ */
+function missesOf(
+  { answers, wrong }: Semester,
+  size: number,
+  half: number,
+): Misses {
+  const share = wrong / Math.max(1, answers);
+  const scale = clamp(size / 10, 0.55, 1.9);
+  return {
+    half,
+    least: scale * (0.25 + 0.35 * share),
+    most: scale * (1.05 + 1.5 * share),
+  };
+}
+
+/** With so few right answers the wrong ones are steps like all others. */
+const LEAST_RIGHT = 24;
+/** Whether wrong answers miss the line. */
+export const missesLine = ({ answers, wrong }: Semester): boolean =>
+  answers - wrong >= LEAST_RIGHT;
+/** Prints that make up the line: all but the wrong answers that miss it. The circle is made of wrong ones. */
+const onLineOf = (semester: Semester): number =>
+  missesLine(semester)
+    ? semester.answers -
+      Math.max(0, semester.wrong - (semester.hardest?.wrong ?? 0))
+    : semester.answers;
+/** Whether the prints write the number. */
+export const writesNumber = (semester: Semester): boolean =>
+  semester.answers >= MIN_TO_WRITE && onLineOf(semester) >= LEAST_ON_LINE;
+
 /** The number, written from the left to the right in one walk. */
 export function write(
   semester: Semester,
   random: Random,
   normal: Random,
 ): Written {
-  const { answers: count } = semester;
+  const count = onLineOf(semester);
   const wanted = wantedSize(count);
   /** All ways for digits of this size; strokes count once. */
   const plan = (
@@ -537,8 +572,12 @@ export function write(
   const lanes = metres / strokes;
   const half = single
     ? 0.1
-    : Math.min(size * 0.076, Math.max(0.1, lanes * 0.085 - 0.06));
+    : Math.min(
+        size * 0.076 * clamp(lanes / 13, 0.6, 1),
+        Math.max(0.1, lanes * 0.085 - 0.06),
+      );
 
+  const misses = missesOf(semester, size, half);
   let left = count - begun - Math.round(lengthOf(home) / STRIDE);
   const total = thin - lengthOf(home) + metres;
   /** A few prints more or less here do no harm. */
@@ -569,11 +608,15 @@ export function write(
         ? left
         : Math.min(left, Math.round(own * perMetre));
     left -= prints;
-    legs.push(walker.leg(prints));
+    legs.push(walker.leg(prints, { misses }));
   }
   const last = new Walker(half, size, random, normal);
   last.go(home, 0.08);
-  legs.push(last.leg(count - legs.reduce((sum, leg) => sum + leg.count, 0)));
+  legs.push(
+    last.leg(count - legs.reduce((sum, leg) => sum + leg.count, 0), {
+      misses: { ...misses, half: 0 },
+    }),
+  );
   return {
     legs,
     ring,
@@ -588,7 +631,7 @@ export function write(
 
 /** Only a few steps: off the lane, across a corner of the field and back to the lane. */
 export function stroll(semester: Semester, normal: Random): Way {
-  const { answers } = semester;
+  const answers = onLineOf(semester);
   const start: Point = [0, 0];
   const { legs, ring, glyphs, ends } = begin(semester, start, 0, normal);
   const left = answers - legs.reduce((sum, leg) => sum + leg.count, 0);
@@ -613,7 +656,13 @@ export function stroll(semester: Semester, normal: Random): Way {
       along += 0.25;
     }
     const line = bendTo(along);
-    legs.push(once(resample(line), left));
+    legs.push(
+      once(
+        resample(line),
+        left,
+        missesLine(semester) ? { misses: missesOf(semester, 0, 0) } : {},
+      ),
+    );
   }
   return { legs, ring, glyphs };
 }
