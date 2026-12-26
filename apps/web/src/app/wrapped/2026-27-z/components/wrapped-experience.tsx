@@ -16,8 +16,7 @@ import { SUMMER_2026, WINTER_2027 } from "../../editions";
 import { Notice } from "./notice";
 import { Story } from "./story";
 
-const primary =
-  "bg-(--gold) px-6 text-base text-(--night) hover:bg-(--gold)/85";
+const primary = "bg-(--ink) px-6 text-base text-(--snow) hover:bg-(--ink)/90";
 
 function PreviousLink() {
   return (
@@ -56,7 +55,7 @@ export function WrappedExperience() {
         title={
           isGuest
             ? "Wrapped jest dla zalogowanych"
-            : "Zaloguj się i zobacz swój semestr z daleka"
+            : "Zaloguj się, żeby zobaczyć swój semestr"
         }
         actions={
           <ButtonLink
@@ -70,7 +69,7 @@ export function WrappedExperience() {
       >
         {isGuest
           ? "Konto gościa nie ma podsumowania semestru."
-          : "Pokażemy tylko Twoje dane i tylko Tobie."}
+          : "Swoje liczby widzisz tylko Ty."}
       </Notice>
     );
   }
@@ -124,7 +123,7 @@ export function WrappedExperience() {
   }
 
   if (data === undefined) {
-    return <Notice title="Szukamy Twojego semestru" />;
+    return <Notice title="Wczytywanie" />;
   }
 
   // A backend that does not know terms yet answers with the newest report.
@@ -142,7 +141,7 @@ export function WrappedExperience() {
   if (!isWrappedStoryData(data) || data.volume.total_answers === 0) {
     return (
       <Notice
-        title="W tym semestrze nie ma tu żadnej odpowiedzi"
+        title="Brak odpowiedzi w tym semestrze"
         actions={
           <>
             <ButtonLink size="lg" className={primary} href="/quizzes">
@@ -151,9 +150,7 @@ export function WrappedExperience() {
             <PreviousLink />
           </>
         }
-      >
-        Pierwsza zapali pierwszą gwiazdę.
-      </Notice>
+      />
     );
   }
 

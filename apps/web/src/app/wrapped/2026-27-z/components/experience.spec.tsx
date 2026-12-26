@@ -1,33 +1,51 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { WrappedData } from "@testownik/core/wrapped/types";
 import { HttpResponse, http } from "msw";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { API_URL } from "@/lib/api";
 import { server } from "@/test-utils/mocks/server";
 import { Providers } from "@/test-utils/providers";
 import { generateTestToken } from "@/test-utils/token-factory";
 
+import type { FilmProps } from "../film/props";
 import { people } from "../test-data/reports";
 import { WrappedExperience } from "./wrapped-experience";
 
-vi.mock("../fonts", () => ({
-  digits: { variable: "", style: { fontFamily: "Doto" } },
+vi.mock("next/image", () => ({ default: () => null }));
+
+const film = vi.hoisted(() => ({
+  isBroken: false,
+  props: null as FilmProps | null,
 }));
-// Drawing needs a real canvas. What is printed is tested with the poster.
-vi.mock("../share/use-poster", () => ({
-  usePoster: () => ({
-    posters: {},
-    failed: false,
-    kinds: ["numbers", "hours"],
-    kind: "numbers",
-    setKind: vi.fn(),
-    rank: false,
-    setRank: vi.fn(),
-  }),
+// The film itself is tested in film.spec.tsx.
+vi.mock("../film/film", () => ({
+  get Film() {
+    if (film.isBroken) {
+      throw new Error("offline");
+    }
+    function Film(props: FilmProps) {
+      film.props = props;
+      return (
+        <>
+          <p>film</p>
+          <button type="button" onClick={props.onNumbers}>
+            Wszystkie liczby
+          </button>
+        </>
+      );
+    }
+    return Film;
+  },
 }));
-vi.mock("./chart-canvas", () => ({ ChartCanvas: () => null }));
 
 const { motion } = vi.hoisted(() => ({ motion: { reduced: true } }));
 vi.mock("../../2025-26-l/use-prefers-reduced-motion", () => ({
@@ -36,7 +54,13 @@ vi.mock("../../2025-26-l/use-prefers-reduced-motion", () => ({
 
 beforeEach(() => {
   motion.reduced = true;
-  Element.prototype.scrollIntoView = vi.fn();
+  film.isBroken = false;
+  film.props = null;
+  vi.stubGlobal("scrollTo", vi.fn());
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 async function open(answer: () => Response) {
@@ -93,7 +117,7 @@ describe("before the story", () => {
   it("has a page for a semester without answers", async () => {
     await open(report({ is_empty: true, term: "2026/27-Z", season: null }));
     expect(
-      await screen.findByText(/nie ma tu żadnej odpowiedzi/),
+      await screen.findByText("Brak odpowiedzi w tym semestrze"),
     ).toBeInTheDocument();
   });
 
@@ -140,36 +164,74 @@ describe("while it is open", () => {
         <Refresh />
       </Providers>,
     );
-    await screen.findByRole("heading", { name: "Czas nauki" });
+    await screen.findByRole("heading", { name: "Semestr zimowy 2026/27" });
     fireEvent.click(screen.getByRole("button", { name: "refresh" }));
     await waitFor(() => {
       expect(requests).toBe(2);
     });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(
-      screen.getByRole("heading", { name: "Czas nauki" }),
+      screen.getByRole("heading", { name: "Semestr zimowy 2026/27" }),
     ).toBeInTheDocument();
   });
 });
 
-describe("the page without motion", () => {
-  it("has every fact of the film", async () => {
+const content = () =>
+  screen.getByRole("article").textContent.replaceAll("\u00A0", " ");
+
+describe("the page with all numbers", () => {
+  it("has every fact", async () => {
     await open(report(people.typical));
-    for (const title of [
-      "Czas nauki",
-      "Odpowiedzi",
-      "Skuteczność",
-      "Godziny",
-      "Tygodnie",
-      "Quizy",
-      "Najtrudniejsze pytanie",
-      "Twoje quizy u innych",
-      "Na tle innych",
+    await screen.findByRole("article");
+    for (const fact of [
+      "47 godzin 12 minut nauki",
+      "47 dni z nauką",
+      "2 413 odpowiedzi",
+      "52 sesje, średnio 46 odpowiedzi na sesję",
+      "78% dobrze",
+      "64% dobrze za pierwszym razem",
+      "1 882 dobrze",
+      "531 źle",
+      "Najczęściej o 22:00",
+      "Rekordowy tydzień: ",
+      "Fizyka 18 godzin",
+      "9 razy źle 3 razy dobrze",
+      "Uczyło się z nich37 osób 5 120 odpowiedzi, 88 godzin nauki",
+      "Jesteś wśród10% najwytrwalszych",
     ]) {
-      expect(
-        await screen.findByRole("heading", { name: title }),
-      ).toBeInTheDocument();
+      expect(content()).toContain(fact);
     }
+    expect(content()).not.toMatch(/godz\.|\bmin\b/);
+  });
+
+  it("gives the charts as tables too", async () => {
+    await open(report(people.typical));
+    const hours = await screen.findByRole("table", {
+      name: "Odpowiedzi według godziny",
+    });
+    expect(within(hours).getAllByRole("rowheader")).toHaveLength(24);
+    const weeks = screen.getByRole("table", {
+      name: "Odpowiedzi według tygodnia",
+    });
+    expect(within(weeks).getAllByRole("rowheader")).toHaveLength(22);
+  });
+
+  it("leaves out what a report does not have", async () => {
+    await open(report(people.light));
+    await screen.findByRole("article");
+    expect(
+      screen
+        .getAllByRole("heading", { level: 2 })
+        .map((heading) => heading.textContent),
+    ).toEqual(["Dobre i złe odpowiedzi", "Najwięcej czasu"]);
+    expect(content()).toContain("2 dobrze 1 źle");
+    expect(content()).not.toContain("%");
+  });
+
+  it("knows only the proportions of the hours without the weekly data", async () => {
+    await open(report(people.noGrid));
+    const hours = await screen.findByRole("table");
+    expect(within(hours).getAllByText(/^\d+% odpowiedzi$/)).toHaveLength(24);
   });
 
   it("hides the names of quizzes", async () => {
@@ -192,15 +254,116 @@ describe("the page without motion", () => {
     fireEvent.error(image);
     expect(screen.queryByText("Co widać na rysunku?")).not.toBeInTheDocument();
     expect(
-      screen.getByText(/pytanie z obrazkiem z quizu „Analiza/),
+      screen.getByText(/Pytanie z obrazkiem z quizu „Analiza/),
     ).toBeInTheDocument();
   });
 
-  it("replaces the film when WebGL is missing", async () => {
+  it("copies the sentence where there is no share sheet", async () => {
+    const writeText = vi.fn().mockResolvedValue(null);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    await open(report(people.typical));
+    fireEvent.click(await screen.findByRole("button", { name: "Udostępnij" }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(
+        expect.stringMatching(/47\u00A0godzin nauki\. http/),
+      );
+    });
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("the film", () => {
+  const gl = { getExtension: () => ({ loseContext: vi.fn() }) };
+  const supportWebGL = (isSupported: boolean) => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+      (isSupported ? gl : null) as unknown as null,
+    );
+  };
+
+  beforeEach(() => {
     motion.reduced = false;
+    supportWebGL(true);
+  });
+
+  it("opens by itself and gives way to the page and back", async () => {
+    await open(report(people.typical));
+    expect(await screen.findByText("film")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Wszystkie liczby" }));
+    expect(
+      screen.getByRole("heading", { name: "Semestr zimowy 2026/27" }),
+    ).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Obejrzyj film" }));
+    expect(screen.getByText("film")).toBeInTheDocument();
+  });
+
+  it("keeps the page behind it still", async () => {
+    await open(report(people.typical));
+    await screen.findByText("film");
+    const behind = [...document.body.children].filter(
+      (element) => (element as HTMLElement).dataset.wrappedFilm === undefined,
+    ) as HTMLElement[];
+    expect(behind.every(({ inert }) => inert)).toBe(true);
+    // A browser ignores the focus of anything inert, jsdom does not.
+    const inertOnFocus: boolean[] = [];
+    vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => {
+      inertOnFocus.push(behind.some(({ inert }) => inert));
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Wszystkie liczby" }));
+    expect(inertOnFocus).toEqual([false]);
+    expect(behind.some(({ inert }) => inert)).toBe(false);
+  });
+
+  it("waits to be asked when motion is reduced", async () => {
+    motion.reduced = true;
+    await open(report(people.typical));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Obejrzyj film" }),
+    );
+    expect(await screen.findByText("film")).toBeInTheDocument();
+  });
+
+  it("is replaced for good when WebGL is missing", async () => {
+    supportWebGL(false);
     await open(report(people.typical));
     expect(
-      await screen.findByText(/nie może pokazać przelotu/),
+      await screen.findByText("Ta przeglądarka nie może pokazać filmu."),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Obejrzyj film" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("can be tried again when it did not load", async () => {
+    film.isBroken = true;
+    await open(report(people.typical));
+    expect(
+      await screen.findByText("Nie udało się wczytać filmu."),
+    ).toBeInTheDocument();
+    film.isBroken = false;
+    fireEvent.click(screen.getByRole("button", { name: "Obejrzyj film" }));
+    expect(await screen.findByText("film")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["missing", "Ta przeglądarka nie może pokazać filmu."],
+    ["offline", "Nie udało się wczytać filmu."],
+    ["lost", "Film został przerwany."],
+  ] as const)("leads to the page when it fails: %s", async (reason, notice) => {
+    await open(report(people.typical));
+    await screen.findByText("film");
+    act(() => {
+      film.props?.onFail(reason);
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(notice);
+  });
+
+  it("hides the names that the page hides", async () => {
+    await open(report(people.typical));
+    await screen.findByText("film");
+    expect(film.props?.hideNames).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Wszystkie liczby" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Ukryj nazwy quizów" }));
+    fireEvent.click(screen.getByRole("button", { name: "Obejrzyj film" }));
+    expect(film.props?.hideNames).toBe(true);
   });
 });

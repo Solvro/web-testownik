@@ -1,25 +1,14 @@
 import type { WrappedStoryData } from "@testownik/core/wrapped/types";
 
+import { formatRange } from "./captions";
+
 const DAY_MS = 86_400_000;
 
 /** Below this, one hour or one week says more about chance than about habits. */
-export const FEW_ANSWERS = 40;
+const FEW_ANSWERS = 40;
 const MIN_FOR_PERCENT = 10;
 /** With fewer people, the numbers would describe individuals. */
 const MIN_CREATOR_PEOPLE = 5;
-
-export type StopId =
-  | "start"
-  | "time"
-  | "answers"
-  | "accuracy"
-  | "hours"
-  | "weeks"
-  | "quizzes"
-  | "hardest"
-  | "creator"
-  | "rank"
-  | "finale";
 
 /** Answers per week of the term and hour of the day, at `week * 24 + hour`. */
 export interface ActivityGrid {
@@ -30,16 +19,15 @@ export interface ActivityGrid {
   correct: number[];
 }
 
-export interface BusiestWeek {
+interface BusiestWeek {
   index: number;
   answers: number;
   from: Date;
   to: Date;
 }
 
-/** Everything the story shows, checked and derived once. */
+/** Everything the film and the page show, checked and derived once. */
 export interface Semester {
-  label: string;
   dateRange: string;
   minutes: number;
   answers: number;
@@ -68,17 +56,6 @@ export interface Semester {
   creator: { people: number; answers: number; hours: number } | null;
   /** The share of the most persistent people this one surely belongs to. */
   rankBand: number | null;
-  stops: StopId[];
-}
-
-/** "1 paź — 28 lut" becomes "1 paź. – 28 lut." */
-export function formatRange(range: string): string {
-  return range
-    .replaceAll("—", "–")
-    .replaceAll(
-      /(sty|lut|mar|kwi|cze|lip|sie|wrz|paź|lis|gru)(?=\s|$)/g,
-      "$1.",
-    );
 }
 
 /** Calendar days as UTC, so that clock changes never move a week. */
@@ -121,17 +98,31 @@ function findBusiestWeek(grid: ActivityGrid): BusiestWeek {
       answers = count;
     }
   }
+  return { index, answers, ...weekDays(grid, index) };
+}
+
+/** First and last day of a week; the last week of a term can be shorter. */
+export function weekDays(
+  grid: ActivityGrid,
+  week: number,
+): { from: Date; to: Date } {
   return {
-    index,
-    answers,
-    from: addDays(grid.start, index * 7),
-    to: addDays(grid.start, Math.min(index * 7 + 7, grid.days) - 1),
+    from: addDays(grid.start, week * 7),
+    to: addDays(grid.start, Math.min(week * 7 + 7, grid.days) - 1),
   };
 }
 
 export function weekTotal(grid: ActivityGrid, week: number): number {
   let count = 0;
   for (let hour = 0; hour < 24; hour++) {
+    count += grid.total[week * 24 + hour];
+  }
+  return count;
+}
+
+export function hourTotal(grid: ActivityGrid, hour: number): number {
+  let count = 0;
+  for (let week = 0; week < grid.weeks; week++) {
     count += grid.total[week * 24 + hour];
   }
   return count;
@@ -174,22 +165,7 @@ export function createSemester(data: WrappedStoryData): Semester {
       ? data.rhythm.hours.map((weight) => weight / peak)
       : Array.from({ length: 24 }, () => 0);
 
-  const present: Record<StopId, boolean> = {
-    start: true,
-    time: true,
-    answers: true,
-    accuracy: true,
-    hours: enough,
-    weeks: busiestWeek !== null,
-    quizzes: quizzes.length > 0,
-    hardest: hardest !== null,
-    creator: creator !== null,
-    rank: true,
-    finale: true,
-  };
-
   return {
-    label: data.season.label,
     dateRange: formatRange(data.season.date_range),
     minutes: data.study_time.total_minutes,
     answers,
@@ -207,6 +183,5 @@ export function createSemester(data: WrappedStoryData): Semester {
     hardest,
     creator,
     rankBand: rankBand(data.rank.top_percent),
-    stops: (Object.keys(present) as StopId[]).filter((id) => present[id]),
   };
 }

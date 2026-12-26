@@ -4,33 +4,58 @@ import type { WrappedStoryData } from "@testownik/core/wrapped/types";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
+import { env } from "@/env";
+
 import { usePrefersReducedMotion } from "../../2025-26-l/use-prefers-reduced-motion";
-import type { Flight as FlightComponent } from "../flight/flight";
-import { digits } from "../fonts";
+import type { Film as FilmComponent } from "../film/film";
+import type { FilmFailure } from "../film/props";
+import { shareText } from "../story/captions";
 import { createSemester } from "../story/semester";
 import "../winter.css";
-import { Opening, OpeningLight } from "./opening";
-import { PaperPage } from "./paper-page";
-import { TEXT_AREA } from "./text-area";
+import { FilmStage } from "./film-stage";
+import { NumbersPage } from "./numbers-page";
 
-const FAILURES = {
-  missing:
-    "Ta przeglądarka nie może pokazać przelotu. Wszystkie liczby są tutaj.",
-  offline: "Nie udało się wczytać przelotu. Wszystkie liczby są tutaj.",
-  lost: "Przelot został przerwany.",
+const FAILURES: Record<FilmFailure, string> = {
+  missing: "Ta przeglądarka nie może pokazać filmu.",
+  offline: "Nie udało się wczytać filmu.",
+  lost: "Film został przerwany.",
 };
+
+/** What the film draws with. */
+function hasWebGL(): boolean {
+  const gl = document.createElement("canvas").getContext("webgl2");
+  if (gl === null) {
+    return false;
+  }
+  const canDraw =
+    (gl.getExtension("EXT_color_buffer_float") ??
+      gl.getExtension("EXT_color_buffer_half_float")) !== null;
+  // Browsers allow only a few contexts at a time.
+  gl.getExtension("WEBGL_lose_context")?.loseContext();
+  return canDraw;
+}
+
+async function loadFilm(): Promise<typeof FilmComponent | FilmFailure> {
+  if (!hasWebGL()) {
+    return "missing";
+  }
+  try {
+    const { Film } = await import("../film/film");
+    return Film;
+  } catch {
+    return "offline";
+  }
+}
 
 /** The film, or the same facts as a page. */
 export function Story({ data }: { data: WrappedStoryData }) {
   const router = useRouter();
   const semester = useMemo(() => createSemester(data), [data]);
+  const text = shareText(semester, env.NEXT_PUBLIC_SITE_URL);
   const prefersReducedMotion = usePrefersReducedMotion();
   const [choice, setChoice] = useState<"film" | "page" | null>(null);
-  const [failure, setFailure] = useState<keyof typeof FAILURES | null>(null);
-  const [film, setFilm] = useState<{ Flight: typeof FlightComponent } | null>(
-    null,
-  );
-  const [stop, setStop] = useState(0);
+  const [failure, setFailure] = useState<FilmFailure | null>(null);
+  const [film, setFilm] = useState<{ Film: typeof FilmComponent } | null>(null);
   const [hideNames, setHideNames] = useState(false);
 
   const showFilm =
@@ -42,18 +67,16 @@ export function Story({ data }: { data: WrappedStoryData }) {
       return;
     }
     let cancelled = false;
-    import("../flight/flight").then(
-      (module) => {
-        if (!cancelled) {
-          setFilm({ Flight: module.Flight });
-        }
-      },
-      () => {
-        if (!cancelled) {
-          setFailure("offline");
-        }
-      },
-    );
+    void loadFilm().then((result) => {
+      if (cancelled) {
+        return;
+      }
+      if (typeof result === "string") {
+        setFailure(result);
+      } else {
+        setFilm({ Film: result });
+      }
+    });
     return () => {
       cancelled = true;
     };
@@ -61,58 +84,41 @@ export function Story({ data }: { data: WrappedStoryData }) {
 
   if (!showFilm) {
     return (
-      <div className={digits.variable}>
-        <PaperPage
-          semester={semester}
-          focusStop={
-            stop === 0 || stop === semester.stops.length - 1
-              ? null
-              : semester.stops[stop]
-          }
-          notice={failure === null ? undefined : FAILURES[failure]}
-          hideNames={hideNames}
-          onHideNames={setHideNames}
-          watchLabel={failure === null ? "Obejrzyj przelot" : "Wznów przelot"}
-          onWatch={
-            failure === "missing"
-              ? null
-              : () => {
-                  if (failure === null) {
-                    setStop(0);
-                  }
-                  setFailure(null);
-                  setChoice("film");
-                }
-          }
-        />
-      </div>
+      <NumbersPage
+        semester={semester}
+        shareText={text}
+        notice={failure === null ? undefined : FAILURES[failure]}
+        focusOnOpen={choice === "page" || failure !== null}
+        hideNames={hideNames}
+        onHideNames={setHideNames}
+        onWatch={
+          failure === "missing"
+            ? null
+            : () => {
+                setFailure(null);
+                setChoice("film");
+              }
+        }
+      />
     );
   }
 
-  const showPage = () => {
-    setChoice("page");
-  };
-  return film === null ? (
-    <div className="winter fixed inset-0 z-50 overflow-hidden bg-(--night) text-(--starlight)">
-      <OpeningLight />
-      <div className={TEXT_AREA}>
-        <div className="max-h-full overflow-y-auto">
-          <Opening semester={semester} onPage={showPage} />
-        </div>
-      </div>
-    </div>
-  ) : (
-    <film.Flight
-      semester={semester}
-      initialStop={stop}
-      hideNames={hideNames}
-      onHideNames={setHideNames}
-      onStop={setStop}
-      onPage={showPage}
-      onClose={() => {
-        router.push("/quizzes");
-      }}
-      onFail={setFailure}
-    />
+  return (
+    <FilmStage>
+      {film === null ? null : (
+        <film.Film
+          semester={semester}
+          shareText={text}
+          hideNames={hideNames}
+          onNumbers={() => {
+            setChoice("page");
+          }}
+          onClose={() => {
+            router.push("/quizzes");
+          }}
+          onFail={setFailure}
+        />
+      )}
+    </FilmStage>
   );
 }

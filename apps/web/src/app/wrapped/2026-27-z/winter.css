@@ -1,83 +1,30 @@
+/* The snowy field of the film: by day, and at night in dark mode. */
 .winter {
-  --night: #04060e;
-  --starlight: #eef3ff;
-  --mist: #b9c7e4;
-  --gold: #ffc65c;
-  --paper: #e9eff6;
-  --ink: #14337a;
-  --ink-soft: #44578a;
+  --snow: #f4f2ee;
+  --snow-shade: #e4e8f0;
+  --ink: #1d2946;
+  --ink-soft: #4a5876;
+  --hairline: rgb(29 41 70 / 18%);
+  --shadow: #6f86ad;
+  --right: #185fd6;
+  --right-text: #185fd6;
+  --wrong: #c96000;
+  --wrong-text: #a64b00;
+}
+.dark .winter {
+  --snow: #1b2747;
+  --snow-shade: #22305a;
+  --ink: #ecf0f8;
+  --ink-soft: #b4c0da;
+  --hairline: rgb(236 240 248 / 20%);
+  --shadow: #7f93bd;
+  --right: #5b95f5;
+  --right-text: #8fb6ff;
+  --wrong: #d9812b;
+  --wrong-text: #ffb26b;
 }
 
-/* The digits shrink with their number, so that they always fit the column. */
-.winter-figure {
-  font-family: var(--font-digits), "Hanken Grotesk", sans-serif;
-  /* Wide enough that "2 413" does not read as one block. */
-  word-spacing: 0.08em;
-  font-weight: 900;
-  font-size: min(
-    var(--figure-size, 9rem),
-    calc(100cqw / (var(--characters) * 0.64))
-  );
-  line-height: 0.86;
-  letter-spacing: -0.02em;
-}
-
-/* Eased by hand: a plain two-colour gradient shows an edge on a dark sky. */
-.winter-scrim {
-  --towards: to top;
-  background: linear-gradient(
-    var(--towards),
-    rgb(4 6 14 / 88%),
-    rgb(4 6 14 / 80%) 35%,
-    rgb(4 6 14 / 58%) 58%,
-    rgb(4 6 14 / 26%) 78%,
-    rgb(4 6 14 / 7%) 92%,
-    transparent
-  );
-}
-@media (orientation: landscape) {
-  .winter-scrim {
-    --towards: to right;
-  }
-}
-
-/* The invisible thumb is as wide as one segment, so a click lands on it. */
-.winter-progress {
-  appearance: none;
-  cursor: pointer;
-  opacity: 0;
-}
-.winter-progress::-webkit-slider-runnable-track {
-  height: 100%;
-}
-.winter-progress::-webkit-slider-thumb {
-  appearance: none;
-  width: calc(100cqw / var(--segments));
-  height: 100%;
-}
-.winter-progress::-moz-range-thumb {
-  width: calc(100cqw / var(--segments));
-  height: 100%;
-  border: 0;
-}
-
-.winter[data-input="pointer"] button:focus-visible {
-  border-color: transparent;
-  box-shadow: none;
-  outline: none;
-}
-
-/* Opacity only: the browser moves it without painting anything again. */
-.winter-pulse {
-  animation: winter-pulse 1.7s ease-in-out infinite alternate;
-}
-@keyframes winter-pulse {
-  from {
-    opacity: 0.25;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .winter-pulse {
-    animation: none;
-  }
+.winter ::selection {
+  background: var(--ink);
+  color: var(--snow);
 }

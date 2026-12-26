@@ -5,47 +5,53 @@ import { useState } from "react";
 
 import { cn } from "@/lib/utils";
 
-import { quizTime } from "../story/captions";
+import { formatQuizTime } from "../story/captions";
 import type { Semester } from "../story/semester";
 
-// Formulas need a large library; most of the film does not.
+// Formulas need a large library; most questions do not.
 const MarkdownRenderer = dynamic(async () =>
   import("@/components/markdown-renderer").then(
     (module) => module.MarkdownRenderer,
   ),
 );
 
-/** Up to five quizzes, the longest first. */
+/** Up to five quizzes, the longest first, with bars that compare their time. */
 export function QuizList({
   quizzes,
   hideNames,
-  className,
-  itemStyle,
 }: {
   quizzes: Semester["quizzes"];
   hideNames: boolean;
-  className?: string;
-  itemStyle?: (index: number) => React.CSSProperties;
 }) {
+  const longest = Math.max(...quizzes.map(({ seconds }) => seconds));
   return (
-    <ol className={cn("grid gap-2.5", className)}>
+    <ol className="grid gap-5">
       {quizzes.map(({ name, seconds }, index) => (
-        <li
-          // The list never changes its order, and two quizzes can share a name.
-          // eslint-disable-next-line react/no-array-index-key
-          key={index}
-          className="flex items-baseline justify-between gap-4 text-lg leading-snug lg:text-[1.375rem]"
-          style={itemStyle?.(index)}
-        >
-          <span
-            className="line-clamp-2 min-w-0 wrap-anywhere"
+        // The list never changes its order, and two quizzes can share a name.
+        // eslint-disable-next-line react/no-array-index-key
+        <li key={index}>
+          <p
+            className="line-clamp-2 text-lg leading-snug wrap-anywhere"
             title={hideNames ? undefined : name}
           >
             {hideNames ? `Quiz ${(index + 1).toString()}` : name}
-          </span>
-          <span className="shrink-0 font-semibold tabular-nums">
-            {quizTime(seconds)}
-          </span>
+          </p>
+          <p className="mt-1 flex items-center gap-3">
+            <span
+              aria-hidden
+              className={cn(
+                "h-3 min-w-1 rounded-r-sm",
+                index === 0 ? "bg-(--ink)" : "bg-(--shadow)",
+              )}
+              // The longest one leaves room for its time.
+              style={{
+                width: `calc((100% - 10.5rem) * ${(seconds / longest).toFixed(3)})`,
+              }}
+            />
+            <span className="font-semibold whitespace-nowrap">
+              {formatQuizTime(seconds)}
+            </span>
+          </p>
         </li>
       ))}
     </ol>
@@ -56,13 +62,10 @@ export function HardestQuestion({
   hardest,
   hideNames,
   className,
-  showImage = false,
 }: {
   hardest: NonNullable<Semester["hardest"]>;
   hideNames: boolean;
   className?: string;
-  /** Only where there is room for one. */
-  showImage?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
   if (hideNames) {
@@ -71,17 +74,17 @@ export function HardestQuestion({
     );
   }
   // Without its picture the question would make no sense.
-  if (hardest.image !== null && (!showImage || failed)) {
+  if (hardest.image !== null && failed) {
     return (
-      <p className={cn("text-lg wrap-anywhere lg:text-[1.375rem]", className)}>
-        To pytanie z obrazkiem z quizu „{hardest.quiz}”.
+      <p className={cn("text-lg wrap-anywhere", className)}>
+        Pytanie z obrazkiem z quizu „{hardest.quiz}”
       </p>
     );
   }
   return (
     <figure className={className}>
       <blockquote>
-        <MarkdownRenderer className="text-lg leading-snug wrap-anywhere text-inherit lg:text-[1.375rem] [&_*]:text-inherit [&_p]:my-0">
+        <MarkdownRenderer className="text-[length:inherit] leading-snug wrap-anywhere text-inherit [&_*]:text-inherit [&_p]:my-0">
           {hardest.text}
         </MarkdownRenderer>
       </blockquote>
@@ -91,14 +94,14 @@ export function HardestQuestion({
         <img
           src={hardest.image}
           alt="Ilustracja do pytania"
-          className="mt-3 max-h-80 max-w-full rounded-md"
+          className="mt-4 max-h-80 max-w-full rounded-md"
           onError={() => {
             setFailed(true);
           }}
         />
       )}
-      <figcaption className="mt-1.5 line-clamp-2 text-base wrap-anywhere opacity-80">
-        Quiz: {hardest.quiz}
+      <figcaption className="mt-3 line-clamp-2 text-base wrap-anywhere text-(--ink-soft)">
+        {hardest.quiz}
       </figcaption>
     </figure>
   );
