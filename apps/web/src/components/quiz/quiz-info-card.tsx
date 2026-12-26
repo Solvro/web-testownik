@@ -53,7 +53,7 @@ import { cn } from "@/lib/utils";
 import { servicesFor, useServices } from "@/services/client-services";
 
 import { formatStudyTime } from "./helpers/study-time";
-import type { PauseReason, TimerStore } from "./hooks/use-study-timer";
+import type { TimerStore } from "./hooks/use-study-timer";
 import {
   useStudyTimeValue,
   useTimerPauseReason,
@@ -107,13 +107,6 @@ const getProgressColor = (percentage: number): string => {
   return "rgb(25, 135, 84)";
 };
 
-const PAUSE_REASON_LABELS: Record<PauseReason, string> = {
-  manual: "wstrzymano",
-  away: "poza quizem",
-  idle: "brak aktywności",
-  focus: "tryb skupienia",
-};
-
 function StudyTimeDisplay({
   timerStore,
   isQuizFinished,
@@ -131,16 +124,11 @@ function StudyTimeDisplay({
 
   return (
     <span className="flex items-center gap-1.5">
-      {isPaused ? (
-        <span className="text-muted-foreground text-xs">
-          {PAUSE_REASON_LABELS[pauseReason]}
-        </span>
-      ) : null}
       <span
         className={cn(
           "font-medium tabular-nums",
           isPaused
-            ? "text-muted-foreground animate-pulse"
+            ? "text-muted-foreground"
             : "text-emerald-600 dark:text-emerald-400",
         )}
       >
