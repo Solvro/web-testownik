@@ -6,10 +6,11 @@ import type { Scene } from "./engine";
 import { ALONG, inYard } from "./field";
 import type { Figures } from "./figures";
 import { FIGURE } from "./figures";
-import type { Acting, GolemCarry, GolemPlan, Way } from "./golem";
+import type { Acting, GolemCarry, GolemPlan } from "./golem";
 import {
   SOLIDS,
   golemState,
+  goneOn,
   nearestFreeCell,
   planDropWay,
   solidTopAt,
@@ -533,12 +534,23 @@ export function createGolemCarrier(house: Point) {
   let swing: [number, number] = [0, 0];
   let grabZ = 0;
   let drops = 0;
-  const laidWays: Way[] = [];
+  let laid: GolemCarry["laid"] = [];
 
   const grab = (acting: Acting, nowSec: number) => {
     const { at, turn } = golemState(acting);
-    if (carry?.mode === "dropped" && carry.way !== undefined) {
-      laidWays.push(carry.way);
+    // Its trail stays as long as it is now: the rest of the way it will not go.
+    if (carry === null) {
+      laid = [
+        [
+          acting.plan.way,
+          goneOn(acting.plan.way, acting.time - acting.plan.start),
+        ],
+      ];
+    } else if (carry.mode === "dropped" && carry.way !== undefined) {
+      laid = [
+        ...laid,
+        [carry.way, goneOn(carry.way, nowSec - carry.at - carry.fall)],
+      ];
     }
     ownerPlan = acting.plan;
     grabZ = at[2];
@@ -554,7 +566,7 @@ export function createGolemCarrier(house: Point) {
       swing: [0, 0],
       land: [at[0], at[1]],
       fall: 0,
-      laid: [...laidWays],
+      laid,
     };
   };
 
@@ -668,7 +680,6 @@ export function createGolemCarrier(house: Point) {
     reset: () => {
       carry = null;
       ownerPlan = null;
-      laidWays.length = 0;
     },
   };
 }

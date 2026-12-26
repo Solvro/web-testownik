@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createSemester } from "../story/semester";
 import { people } from "../test-data/reports";
 import { ALONG, inYard as placeIn } from "./field";
+import type { Acting } from "./golem";
 import {
   BOX,
   EDGES,
@@ -548,6 +549,39 @@ describe("golem", () => {
       const [a1, b1] = inYard(leg.to, house);
       expect(Math.min(Math.abs(a1 - a0), Math.abs(b1 - b0))).toBeLessThan(1e-4);
     }
+  });
+
+  it("leaves the snow as it is when the golem is picked up, also for the second time", () => {
+    const carrier = createGolemCarrier(walk.field.house);
+    const layers = (acting: Acting) => {
+      const { count, data } = golemBoxes(
+        acting.plan,
+        acting.time,
+        emptyBoxes(),
+        acting.earlier,
+        acting.carry,
+      );
+      return Array.from({ length: count }, (_, k) =>
+        data.slice(k * BOX, (k + 1) * BOX),
+      )
+        .filter((box) => box[3] === SKIN.layer)
+        .map((box) => [...box].map((value) => value.toFixed(3)).join(","))
+        .toSorted();
+    };
+    const acting: Acting = { plan: stroll, time: START + 8, earlier: [] };
+    const first = layers(acting);
+    expect(first.length).toBeGreaterThan(3);
+    carrier.grab(acting, 10);
+    carrier.drag(placeIn(walk.field.house, 14, -9), 10.4);
+    expect(layers(carrier.apply(acting, 11))).toEqual(first);
+
+    carrier.release(placeIn(walk.field.house, 14, -9), 11);
+    const later = layers(carrier.apply(acting, 16));
+    expect(later.length).toBeGreaterThan(first.length);
+    carrier.grab(carrier.apply(acting, 16), 16);
+    expect(layers(carrier.apply(acting, 16))).toEqual(later);
+    carrier.drag(placeIn(walk.field.house, 11, -4), 16.5);
+    expect(layers(carrier.apply(acting, 18))).toEqual(later);
   });
 
   it("blocks drawing when a touch starts on house, shed, car, person or golem, and clips lines at walls", () => {

@@ -112,8 +112,8 @@ export interface GolemCarry {
   fall: number;
   /** Grid way from `land` onward after touchdown. */
   way?: Way;
-  /** Ways whose snow blocks were laid earlier. */
-  laid?: readonly Way[];
+  /** Ways it was taken away from before, and how many metres it had gone on each. */
+  laid: readonly (readonly [Way, number])[];
 }
 export interface Boxes {
   count: number;
@@ -929,6 +929,13 @@ function follow(way: Way, time: number, spot: Float64Array) {
   spot[0] = mix(from[0], to[0], share);
   spot[1] = mix(from[1], to[1], share);
   spot[2] = before + gone;
+}
+
+/** Metres it has gone on this way by then. */
+export function goneOn(way: Way, time: number): number {
+  const spot = new Float64Array(3);
+  follow(way, Math.max(0, time), spot);
+  return spot[2];
 }
 
 /** One smooth curve through all points, that begins and ends in these directions. */
@@ -1757,7 +1764,10 @@ function addLayers(
       ) {
         same++;
       }
-      if (high > 0 && same === count && count < LAID) {
+      if (same < count) {
+        // Snow that lies there already does not sink when the golem comes again.
+        laid[same * 3 + 2] = Math.max(laid[same * 3 + 2], high);
+      } else if (high > 0 && count < LAID) {
         laid[count * 3] = across;
         laid[count * 3 + 1] = along;
         laid[count * 3 + 2] = high;
@@ -1769,15 +1779,10 @@ function addLayers(
   if (carry === undefined) {
     follow(plan.way, time, spot);
     lay(plan.way, spot[2]);
-    for (const way of earlier) {
-      // Avoid plastering a whole long opening tour onto the ending if only a few seconds elapsed.
-      lay(
-        way,
-        way.metres + 1,
-        plan.balls.length > 0 && way.blocks.length > 32 ? 16 : LAID,
-      );
-    }
   } else {
+    for (const [way, metres] of carry.laid) {
+      lay(way, metres);
+    }
     if (carry.mode === "dropped" && carry.way !== undefined) {
       const afterLand = carry.now - carry.at - carry.fall;
       if (afterLand >= 0) {
@@ -1785,9 +1790,14 @@ function addLayers(
         lay(carry.way, spot[2]);
       }
     }
-    for (const way of carry.laid ?? []) {
-      lay(way, way.metres + 1, 24);
-    }
+  }
+  for (const way of earlier) {
+    // Avoid plastering a whole long opening tour onto the ending if only a few seconds elapsed.
+    lay(
+      way,
+      way.metres + 1,
+      plan.balls.length > 0 && way.blocks.length > 32 ? 16 : LAID,
+    );
   }
   for (let k = 0; k < count; k++) {
     const [across, along, high] = [
@@ -1845,7 +1855,7 @@ export function golemBoxes(
   into.count = 0;
 
   addGolem(plan, time, into, carry);
-  if (balls.length > 0 && carry === undefined) {
+  if (balls.length > 0) {
     addSkeleton(plan, time, into);
   }
 
@@ -1863,7 +1873,7 @@ export function golemBoxes(
       into,
     );
   }
-  if (balls.length > 0 && carry === undefined) {
+  if (balls.length > 0) {
     for (const { to, lands } of steps) {
       addHollow(
         into,
@@ -1887,33 +1897,36 @@ export function golemBoxes(
     );
   }
 
-  if (carry === undefined) {
-    for (const [index, ball] of balls.entries()) {
-      const flight = ball.lands - ball.leaves;
-      const share = (time - ball.leaves) / flight;
-      if (share >= 0 && share < 1) {
-        stand(
-          into,
-          mix(ball.from[0], ball.to[0], share),
-          mix(ball.from[1], ball.to[1], share),
-          mix(ball.from[2], ball.to[2], share) +
-            (FALLS / 2) * flight * flight * share * (1 - share),
-          share * 5,
-          share * 7,
-        );
-        part(into, SKIN.snow, WHITE, 0, 0, 0, 0.16, 0.16, 0.16, 0, 0, 0, 11);
-      }
-      addPuff(
-        plan,
-        time - ball.lands,
-        ball.to,
-        index * 5,
-        CRUMBS,
-        index === 0 ? 2.1 : 2.7,
-        index === 0 ? 0.075 : 0.1,
+  for (const [index, ball] of balls.entries()) {
+    const flight = ball.lands - ball.leaves;
+    const share = (time - ball.leaves) / flight;
+    // With the golem gone, the ball meant for it falls into the snow.
+    const to: Vec3 =
+      carry === undefined
+        ? ball.to
+        : [ball.to[0], ball.to[1], Math.min(ball.to[2], 0.1)];
+    if (share >= 0 && share < 1) {
+      stand(
         into,
+        mix(ball.from[0], to[0], share),
+        mix(ball.from[1], to[1], share),
+        mix(ball.from[2], to[2], share) +
+          (FALLS / 2) * flight * flight * share * (1 - share),
+        share * 5,
+        share * 7,
       );
+      part(into, SKIN.snow, WHITE, 0, 0, 0, 0.16, 0.16, 0.16, 0, 0, 0, 11);
     }
+    addPuff(
+      plan,
+      time - ball.lands,
+      to,
+      index * 5,
+      CRUMBS,
+      index === 0 ? 2.1 : 2.7,
+      index === 0 ? 0.075 : 0.1,
+      into,
+    );
   }
   return into;
 }
