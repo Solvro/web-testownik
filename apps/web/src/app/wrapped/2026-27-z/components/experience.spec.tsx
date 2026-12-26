@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import type { WrappedData } from "@testownik/core/wrapped/types";
 import { HttpResponse, http } from "msw";
+import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { API_URL } from "@/lib/api";
@@ -34,6 +35,10 @@ vi.mock("../film/film", () => ({
     }
     function Film(props: FilmProps) {
       film.props = props;
+      const { onProgress } = props;
+      useEffect(() => {
+        onProgress?.(1);
+      }, [onProgress]);
       return (
         <>
           <p>film</p>
@@ -303,6 +308,9 @@ describe("the film", () => {
   it("keeps the page behind it still", async () => {
     await open(report(people.typical));
     await screen.findByText("film");
+    await waitFor(() => {
+      expect(document.querySelector("[data-opening]")).toHaveAttribute("inert");
+    });
     const behind = [...document.body.children].filter(
       (element) => (element as HTMLElement).dataset.wrappedFilm === undefined,
     ) as HTMLElement[];

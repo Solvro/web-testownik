@@ -118,22 +118,21 @@ export function Story({ data }: { data: WrappedStoryData }) {
   };
 
   return (
-    <FilmStage
-      loaded={film !== null}
-      onNumbers={openNumbers}
-      onClose={closeStory}
-    >
-      {film === null ? null : (
-        <film.Film
-          semester={semester}
-          shareText={text}
-          hideNames={hideNames}
-          photo={photo === "" ? null : samePhoto(photo)}
-          onNumbers={openNumbers}
-          onClose={closeStory}
-          onFail={setFailure}
-        />
-      )}
+    <FilmStage onNumbers={openNumbers} onClose={closeStory}>
+      {film === null
+        ? null
+        : (loading) => (
+            <film.Film
+              {...loading}
+              semester={semester}
+              shareText={text}
+              hideNames={hideNames}
+              photo={photo === "" ? null : samePhoto(photo)}
+              onNumbers={openNumbers}
+              onClose={closeStory}
+              onFail={setFailure}
+            />
+          )}
     </FilmStage>
   );
 }
