@@ -831,25 +831,6 @@ export function createShot(
     return walk.others.when.findLastIndex((when) => when <= now) + 1;
   };
 
-  /** Prints that are deeper than the others: the circle, and those of the record week. */
-  const markedAt = (time: number): Scene["marked"] => {
-    if (ring !== null && time < looked + 1.2) {
-      return {
-        from: ring.from,
-        to: ring.out,
-        strength: 0.8 * (1 - smooth(looked, looked + 1.2, time)),
-      };
-    }
-    const until = whole?.to ?? 0;
-    return weekly === null || lapse?.record == null
-      ? { from: 0, to: 0, strength: 0 }
-      : {
-          from: weekly.from,
-          to: Math.min(weekly.to, count(time)),
-          strength: 1 - smooth(until, until + 1, time),
-        };
-  };
-
   // The golem to the right of the house.
   const strolls = planGolem(field, { start: 0, throws: false, glow: 1 });
   const evening = planGolem(field, { start: WAITS, glow: 1 });
@@ -959,7 +940,6 @@ export function createShot(
       press: clamp(now - count(time - presses), 0.75, prints),
       others: joined(time),
       week: mix(walk.kind[index * 4 + 2], walk.weeks, now >= prints ? 1 : 0),
-      marked: markedAt(time),
       filled: filledAt(time),
       gale: galeAt(time),
       front: frontAt(time),

@@ -41,7 +41,7 @@ export const PRINT_VERTEX = /* glsl */ `
 precision highp float;
 layout(location=0) in vec4 aPlace;
 layout(location=1) in vec4 aKind;
-uniform mat3 uGround; uniform float uOver, uNow, uPress, uWeek, uRest, uFirst, uTight, uBoot, uFilled; uniform vec3 uMarked;
+uniform mat3 uGround; uniform float uOver, uNow, uPress, uWeek, uRest, uFirst, uTight, uBoot, uFilled;
 out vec3 vAt; out vec4 vOwn; out vec2 vIn, vOn; out float vDeep, vPress, vSoft, vTrod;
 const vec2 HALF=vec2(.4,.3);
 void main(){
@@ -61,8 +61,8 @@ void main(){
   // The boots are sculpted for the left foot seen from above; mirror the other.
   vAt=vec3(c.x*.5+.5,(c.y*sign(aPlace.w))*.5+.5,floor(aKind.x)); vOn=p;
   float snow=max(0.,uWeek-aKind.z)*uRest;           // new snow since then
-  float own=uFirst+float(gl_InstanceID), marked=step(uMarked.x,own)*step(own+.5,uMarked.y)*uMarked.z;
-  vSoft=snow*(1.-marked)*(1.-.8*clear)+full*1.6; vDeep=aKind.y*exp(-snow*(1.-marked)*(1.-clear)*.6)*(1.+max(.35*marked,.22*clear))*(1.-full)*(1.-full);
+  float own=uFirst+float(gl_InstanceID);
+  vSoft=snow*(1.-.8*clear)+full*1.6; vDeep=aKind.y*exp(-snow*(1.-clear)*.6)*(1.+.22*clear)*(1.-full)*(1.-full);
   vPress=clamp((uNow-own)/uPress,0.,1.);
   vTrod=aKind.w;
 }`;
@@ -142,7 +142,7 @@ uniform mat3 uGround; uniform vec3 uCam, uRight, uUp, uForward; uniform vec2 uTa
 uniform float uOver, uTime, uExposure, uRelief, uSteps, uNightly, uRefTall, uHasPrints;
 uniform vec3 uLight, uHorizon, uSource, uSky;         // direction, sun or moon, sky
 uniform vec4 uBoxA, uBoxB; uniform float uShare;      // two maps of what is large, one a moment older: centre, half size
-uniform float uGrain, uHaze, uMasked, uMarked; uniform sampler2D uTint, uCoverA, uCoverB;
+uniform float uGrain, uHaze, uMasked; uniform sampler2D uCoverA, uCoverB;
 uniform vec4 uCoverBoxA, uCoverBoxB;
 
 ${NOISE}
@@ -320,8 +320,6 @@ void main(){
   c+=albedo*vec3(1.,.56,.22)*large.b*large.b*8.*(.6+.4*open);   // from the windows
   // From high up in the middle of the day, trodden snow needs more of its blue to be read.
   c*=1.-vec3(.50,.40,.27)*cover*smoothstep(.022,.055,px)*(1.-uNightly);
-  // The prints of one week are darker than the others.
-  if(uMarked>0.&&walked) c*=1.-vec3(.62,.56,.42)*texture(uTint,uv).r*uMarked*smoothstep(.1,.5,cover);
   // Loose snow that the wind drives over the crust, never in front of prints.
   if(px<.12){
     vec2 q=vec2(dot(p,vec2(.940,-.342)),dot(p,vec2(.342,.940))); q.y+=.35*sin(q.x*.5+uTime*.4);
@@ -515,19 +513,3 @@ void main(){
   dark*=1.-smoothstep(.055,.09,uPixel);
   o=vec4(mix(vec3(1.),vShade,min(dark,.9)),1.);
 }`;
-
-/** A spot over each print of the busiest week. */
-export const TINT_VERTEX = /* glsl */ `
-precision highp float;
-layout(location=0) in vec4 aPlace;
-uniform mat3 uGround; uniform float uOver, uWide; out vec2 vIn;
-void main(){
-  vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.; vIn=c;
-  vec2 l=c*vec2(.215,.125)*uWide; float s=sin(aPlace.z), k=cos(aPlace.z); vec3 q=uGround*vec3(aPlace.xy+vec2(l.x*k-l.y*s,l.x*s+l.y*k),1.);
-  gl_Position=vec4(q.xy/uOver,0.,q.z);
-}`;
-
-export const TINT_FRAGMENT = /* glsl */ `
-precision highp float;
-in vec2 vIn; layout(location=0) out vec4 o;
-void main(){ float d=length(vIn), w=clamp(fwidth(d),.07,.4); o=vec4(1.-smoothstep(.84-w,.84+w,d)); }`;

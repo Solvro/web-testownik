@@ -30,8 +30,6 @@ import {
   PRINT_VERTEX,
   STICK_FRAGMENT,
   STICK_VERTEX,
-  TINT_FRAGMENT,
-  TINT_VERTEX,
 } from "./shaders";
 import { STICK, plant } from "./trees";
 import { aroundVillage, createVillagePass } from "./village";
@@ -49,8 +47,6 @@ export interface Scene {
   others: number;
   /** Week of the term, for the snow that fell on older prints. */
   week: number;
-  /** These prints are deeper and darker than the others: so many of the walk, how much. */
-  marked: { from: number; to: number; strength: number };
   /** How far the storm has filled the prints of wrong answers, 0 to 1. */
   filled: number;
   /** Snow in the air: driven by the storm, and falling. */
@@ -474,7 +470,6 @@ export async function createEngine(
   const dune = createProgram(gl, FULL_VERTEX, DUNE_FRAGMENT);
   const cast = createProgram(gl, CAST_VERTEX, CAST_FRAGMENT);
   const stick = createProgram(gl, STICK_VERTEX, STICK_FRAGMENT);
-  const dyes = createProgram(gl, TINT_VERTEX, TINT_FRAGMENT);
   const blades = createProgram(gl, GRASS_VERTEX, GRASS_FRAGMENT);
 
   const drawDrawing = createDrawingPass(gl);
@@ -722,7 +717,6 @@ export async function createEngine(
     gl.uniform1f(at.uWeek, scene.week);
     gl.uniform1f(at.uRest, 0.05);
     gl.uniform1f(at.uFilled, scene.filled);
-    const { marked } = scene;
     // From far away a pixel averages rim and sole; deeper prints make up for it.
     const reach = reachOf(scene.camera);
     const deep = 1 + 0.5 * clamp((reach - 8) / 60);
@@ -745,15 +739,8 @@ export async function createEngine(
       { count: total, buffers, chunks }: ReturnType<typeof upload>,
       now: number,
       press: number,
-      own: boolean,
     ) => {
       gl.uniform1f(at.uBoot, 1);
-      gl.uniform3f(
-        at.uMarked,
-        marked.from,
-        marked.to,
-        own ? marked.strength : 0,
-      );
       gl.uniform1f(at.uDeep, deep);
       gl.uniform1f(at.uNow, now);
       gl.uniform1f(at.uPress, Math.max(1e-3, press));
@@ -783,56 +770,16 @@ export async function createEngine(
       }
     };
     if (scene.now > 0) {
-      walked(mine, scene.now, scene.press, true);
+      walked(mine, scene.now, scene.press);
     }
     if (theirs !== null && scene.others > 0) {
-      walked(theirs, scene.others, 60, false);
+      walked(theirs, scene.others, 60);
     }
     gl.disable(gl.BLEND);
     if (drawPaws(view.ground, OVER, pixel)) {
       any = true;
     }
     return any;
-  };
-
-  const tintOf = sized(gl.R8);
-  /** Where the marked prints are, over the picture of their heights. */
-  const drawTint = (
-    { camera, marked }: Scene,
-    view: View,
-    across: number,
-    tall: number,
-  ) => {
-    const into = tintOf(across, tall);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, into.target);
-    gl.viewport(0, 0, across, tall);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    const { at, program } = dyes;
-    gl.useProgram(program);
-    gl.uniformMatrix3fv(at.uGround, false, view.ground);
-    gl.uniform1f(at.uOver, OVER);
-    // From far away a print would be smaller than a pixel.
-    const refTall = Math.sqrt(740_610 * (canvas.height / canvas.width));
-    const pixel = (reachOf(camera) * view.tanY * 2) / refTall;
-    gl.uniform1f(at.uWide, Math.max(1, pixel / 0.07) * 1.15);
-    gl.enable(gl.BLEND);
-    gl.blendEquation(gl.MAX);
-    gl.bindVertexArray(array);
-    gl.bindBuffer(gl.ARRAY_BUFFER, mine.buffers[0]);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribDivisor(0, 1);
-    const first = Math.floor(marked.from);
-    gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, first * 16);
-    gl.drawArraysInstanced(
-      gl.TRIANGLE_STRIP,
-      0,
-      4,
-      Math.min(mine.count, Math.ceil(marked.to)) - first,
-    );
-    gl.blendEquation(gl.FUNC_ADD);
-    gl.disable(gl.BLEND);
-    return into.map;
   };
 
   /** The shadow of the house, into a picture just as large as that. */
@@ -1412,7 +1359,6 @@ export async function createEngine(
   let drawnMap: WebGLTexture | null = null;
   let drawnReach = 0;
   let heightEmpty = false;
-  let dye: WebGLTexture | null = null;
   let projection: number[] = [];
   /** Whether every corner of the ground seen now still sits inside the stored height map's guard band. */
   const coversView = (camera: Camera, view: View): boolean => {
@@ -1468,15 +1414,9 @@ export async function createEngine(
       Math.round((refWide * 0.86 * OVER) / 4) * 4,
       Math.round((refTall * 0.86 * OVER) / 4) * 4,
     );
-    const { marked } = scene;
-    const marks = marked.strength > 0 && marked.to > marked.from;
-    const walked = [
-      scene.now,
-      scene.others,
-      scene.week,
-      marks ? marked.strength : 0,
-      scene.filled,
-    ].join(" ");
+    const walked = [scene.now, scene.others, scene.week, scene.filled].join(
+      " ",
+    );
     const drew = drawing.version;
     const sameContent =
       map.map === drawnMap &&
@@ -1508,9 +1448,6 @@ export async function createEngine(
         gl.generateMipmap(gl.TEXTURE_2D);
         heightEmpty = nowEmpty;
       }
-      if (marks) {
-        dye = drawTint(scene, view, map.width >> 1, map.height >> 1);
-      }
     }
 
     // The figures first: all scenes keep them in one and the same array.
@@ -1538,7 +1475,6 @@ export async function createEngine(
       ["uShadeB", shades[1].map],
       ["uMask", falls.map],
       ["uMacro", macroMap],
-      ["uTint", dye ?? micro],
     ].entries()) {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, value);
@@ -1575,7 +1511,6 @@ export async function createEngine(
           ],
     );
     gl.activeTexture(gl.TEXTURE0);
-    gl.uniform1f(at.uMarked, marks && dye !== null ? marked.strength : 0);
     gl.uniformMatrix3fv(at.uGround, false, projection);
     lit(at, scene, view);
     gl.uniform1f(at.uOver, OVER);
