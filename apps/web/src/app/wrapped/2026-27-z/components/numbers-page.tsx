@@ -1,14 +1,12 @@
 "use client";
 
 import { PlayIcon, Share2Icon } from "lucide-react";
-import Link from "next/link";
 import { useId } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-import { SUMMER_2026 } from "../../editions";
 import {
   SEASON,
   formatAnswers,
@@ -398,15 +396,6 @@ export function NumbersPage({
             </Section>
           )}
         </div>
-
-        <footer className="mt-14 border-t border-(--hairline) pt-6 text-base">
-          <Link
-            href={SUMMER_2026.path}
-            className="inline-block py-2 underline underline-offset-4"
-          >
-            Zobacz poprzedni Wrapped
-          </Link>
-        </footer>
       </div>
     </article>
   );

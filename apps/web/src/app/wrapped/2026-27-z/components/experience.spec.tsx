@@ -83,16 +83,12 @@ const missing = (code: string) => () =>
   );
 
 describe("before the story", () => {
-  it.each(["wrapped_not_open", "wrapped_disabled"])(
-    "leads to the previous edition: %s",
-    async (code) => {
-      await open(missing(code));
-      const link = await screen.findByRole("link", {
-        name: "Zobacz poprzedni Wrapped",
-      });
-      expect(link).toHaveAttribute("href", "/wrapped/2025-26-l");
-    },
-  );
+  it("says when it is switched off", async () => {
+    await open(missing("wrapped_disabled"));
+    expect(
+      await screen.findByText("Wrapped jest teraz wyłączony"),
+    ).toBeInTheDocument();
+  });
 
   it("says when it opens", async () => {
     await open(missing("wrapped_not_open"));

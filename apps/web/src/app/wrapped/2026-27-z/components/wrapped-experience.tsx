@@ -3,7 +3,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { ACCOUNT_TYPE } from "@testownik/core/user/types";
 import { isWrappedStoryData } from "@testownik/core/wrapped/types";
-import Link from "next/link";
 import { useContext } from "react";
 
 import { AppContext } from "@/app-context";
@@ -12,22 +11,11 @@ import { ApiError } from "@/lib/api-error";
 import { PermissionAction } from "@/lib/auth/permissions";
 import { getWrappedService } from "@/services";
 
-import { SUMMER_2026, WINTER_2027 } from "../../editions";
+import { WINTER_2027 } from "../../editions";
 import { Notice } from "./notice";
 import { Story } from "./story";
 
 const primary = "bg-(--ink) px-6 text-base text-(--snow) hover:bg-(--ink)/90";
-
-function PreviousLink() {
-  return (
-    <Link
-      href={SUMMER_2026.path}
-      className="text-lg underline underline-offset-4"
-    >
-      Zobacz poprzedni Wrapped
-    </Link>
-  );
-}
 
 const opensOn = new Intl.DateTimeFormat("pl-PL", {
   day: "numeric",
@@ -79,27 +67,21 @@ export function WrappedExperience() {
     const isMissing = error instanceof ApiError && error.status === 404;
     if (isMissing && error.code === "wrapped_not_open") {
       return (
-        <Notice
-          title="Zimowy Wrapped nie jest jeszcze gotowy"
-          actions={<PreviousLink />}
-        >
+        <Notice title="Zimowy Wrapped nie jest jeszcze gotowy">
           Otworzymy go po sesji, najwcześniej {opensOn}.
         </Notice>
       );
     }
     if (isMissing && error.code === "wrapped_unknown_term") {
       return (
-        <Notice
-          title="Tego semestru jeszcze tu nie ma"
-          actions={<PreviousLink />}
-        >
+        <Notice title="Tego semestru jeszcze tu nie ma">
           Serwer nie ma jeszcze zimowego podsumowania. Zajrzyj tu później.
         </Notice>
       );
     }
     if (isMissing) {
       return (
-        <Notice title="Wrapped jest teraz wyłączony" actions={<PreviousLink />}>
+        <Notice title="Wrapped jest teraz wyłączony">
           Spróbuj ponownie za jakiś czas.
         </Notice>
       );
@@ -129,10 +111,7 @@ export function WrappedExperience() {
   // A backend that does not know terms yet answers with the newest report.
   if (data.term !== WINTER_2027.term) {
     return (
-      <Notice
-        title="Zimowy Wrapped nie jest jeszcze gotowy"
-        actions={<PreviousLink />}
-      >
+      <Notice title="Zimowy Wrapped nie jest jeszcze gotowy">
         Otworzymy go po sesji, najwcześniej {opensOn}.
       </Notice>
     );
@@ -143,12 +122,9 @@ export function WrappedExperience() {
       <Notice
         title="Brak odpowiedzi w tym semestrze"
         actions={
-          <>
-            <ButtonLink size="lg" className={primary} href="/quizzes">
-              Przejdź do quizów
-            </ButtonLink>
-            <PreviousLink />
-          </>
+          <ButtonLink size="lg" className={primary} href="/quizzes">
+            Przejdź do quizów
+          </ButtonLink>
         }
       />
     );
