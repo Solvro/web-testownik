@@ -1,14 +1,21 @@
 import { inferChoiceType } from "@testownik/core/quiz/question";
-import type { Answer, Question, Quiz } from "@testownik/core/quiz/types";
+import type {
+  Answer,
+  Question,
+  QuestionType,
+  Quiz,
+} from "@testownik/core/quiz/types";
 import JSZip from "jszip";
 import type React from "react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { plural } from "@/components/quiz/editor/version-history";
 import { validateLegacyQuiz } from "@/components/quiz/helpers/legacy-quiz-validation";
 import { validateQuiz } from "@/components/quiz/helpers/quiz-validation";
 import {
   migrateLegacyQuiz,
+  normalizeAnswerOrder,
   normalizeQuestionTypeFields,
 } from "@/lib/migration";
 import { getImageService, getQuizService } from "@/services";
@@ -22,6 +29,54 @@ const trueFalseStrings = {
   nie: false,
   false: false,
 };
+
+function trueFalseValue(text: string): boolean | undefined {
+  const labels: Partial<Record<string, boolean>> = trueFalseStrings;
+  return labels[text.toLowerCase()];
+}
+
+function isTrueFalseAnswerPair(answers: Answer[]): boolean {
+  return (
+    answers.length === 2 &&
+    answers.filter((answer) => answer.is_correct).length === 1 &&
+    answers.some((answer) => trueFalseValue(answer.text) === true) &&
+    answers.some((answer) => trueFalseValue(answer.text) === false)
+  );
+}
+
+/** The type fields of a text question; `type` is for all but true/false. */
+function txtQuestionTypeFields(
+  answers: Answer[],
+  isTrueFalse: boolean,
+  type: QuestionType,
+) {
+  if (isTrueFalse) {
+    answers.sort(
+      (a, b) => Number(trueFalseValue(b.text)) - Number(trueFalseValue(a.text)),
+    );
+    for (const [index, answer] of answers.entries()) {
+      answer.order = index + 1;
+    }
+  }
+  return {
+    type: isTrueFalse ? ("true_false" as const) : type,
+    open_matching: "exact" as const,
+  };
+}
+
+/** Whether the questions carry the older `question` field for their text. */
+function isLegacyFormat(data: unknown): boolean {
+  const questions = (data as { questions?: unknown } | null)?.questions;
+  return (
+    Array.isArray(questions) &&
+    questions.some(
+      (question: unknown) =>
+        typeof question === "object" &&
+        question !== null &&
+        "question" in question,
+    )
+  );
+}
 
 export type UploadType = "file" | "json" | "legacy";
 
@@ -103,8 +158,12 @@ const parseQTemplate = (
     order: index,
     text: questionText,
     answers,
-    type: inferChoiceType(answers),
-    open_matching: "exact",
+    // The app this format comes from shows one correct answer as single choice.
+    ...txtQuestionTypeFields(
+      answers,
+      isTrueFalseAnswerPair(answers),
+      inferChoiceType(answers),
+    ),
     explanation: "",
   };
 };
@@ -193,20 +252,82 @@ export const parseQuestion = (
   }
 
   const isTrueFalse =
-    (template.endsWith("X01") || template.endsWith("X10")) &&
-    answers.length === 2 &&
-    answers.every((a) => a.text.toLowerCase() in trueFalseStrings);
+    (template.toUpperCase().endsWith("X01") ||
+      template.toUpperCase().endsWith("X10")) &&
+    isTrueFalseAnswerPair(answers);
 
   return {
     id: crypto.randomUUID(),
     order: index,
     text: question,
     answers,
-    type: isTrueFalse ? "single_choice" : "multiple_choice",
-    open_matching: "exact",
+    // The format does not say whether only one answer can be correct, so
+    // single choice would give away more than the author wrote.
+    ...txtQuestionTypeFields(answers, isTrueFalse, "multiple_choice"),
     explanation: "",
   };
 };
+
+interface TextFiles {
+  questions: Question[];
+  images: Map<string, File>;
+  skipped: SkippedFile[];
+}
+
+/** A text file which gave no question. */
+interface SkippedFile {
+  name: string;
+  /** A question with gaps to fill from lists, which Testownik has no type for. */
+  hasGaps: boolean;
+}
+
+const MAX_SKIPPED_NAMES = 5;
+
+/** What to tell the user about skipped files, or null when there are none. */
+export function describeSkippedFiles(skipped: SkippedFile[]): string | null {
+  if (skipped.length === 0) {
+    return null;
+  }
+  const names = skipped
+    .slice(0, MAX_SKIPPED_NAMES)
+    .map(({ name }) => name)
+    .join(", ");
+  const rest = skipped.length - MAX_SKIPPED_NAMES;
+  return [
+    `Pominięto ${String(skipped.length)} ${plural(skipped.length, "plik", "pliki", "plików")}: ${names}${rest > 0 ? ` i jeszcze ${String(rest)}` : ""}.`,
+    skipped.some(({ hasGaps }) => hasGaps)
+      ? "Pytania z lukami (typ Y) nie są obsługiwane."
+      : "",
+  ]
+    .join(" ")
+    .trim();
+}
+
+/** Adds the question in a text file to `result`, or the file as skipped. */
+function addTextFile(
+  result: TextFiles,
+  lines: string[],
+  path: string,
+  index: number,
+) {
+  const question = parseQuestion(lines, path, index);
+  if (question === null) {
+    result.skipped.push({
+      name: path.split("/").pop() ?? path,
+      hasGaps: /^y\d/i.test(lines[0] ?? ""),
+    });
+  } else {
+    result.questions.push(question);
+  }
+}
+
+/** Files macOS adds to archives and folders, which hold no questions. */
+function isSystemFile(path: string) {
+  return (
+    path.startsWith("__MACOSX/") ||
+    path.split("/").pop()?.startsWith("._") === true
+  );
+}
 
 /**
  * Get MIME type from file extension
@@ -448,6 +569,8 @@ export const useImportQuiz = () => {
   const monacoEditorRef = useRef<JsonCodeEditor | null>(null);
   const [legacyContent, setLegacyContent] = useState<string>("");
   const [quiz, setQuiz] = useState<Quiz | null>(null);
+  /** The text files left out of the import, for the summary after it. */
+  const [skippedNotice, setSkippedNotice] = useState<string | null>(null);
 
   const [uploadProgress, setUploadProgress] = useState<{
     current: number;
@@ -655,14 +778,18 @@ export const useImportQuiz = () => {
     }
   };
 
-  const processDirectory = async (
-    files: File[],
-  ): Promise<{ questions: Question[]; images: Map<string, File> }> => {
-    const questions: Question[] = [];
-    const images = new Map<string, File>();
+  const processDirectory = async (files: File[]): Promise<TextFiles> => {
+    const result: TextFiles = {
+      questions: [],
+      images: new Map(),
+      skipped: [],
+    };
     let index = 1;
 
     for (const file of files) {
+      if (isSystemFile(file.name)) {
+        continue;
+      }
       if (file.name.endsWith(".txt")) {
         let content;
         try {
@@ -671,13 +798,11 @@ export const useImportQuiz = () => {
           console.error(
             `Error reading file ${file.name}: ${error_ instanceof Error ? error_.message : String(error_)}`,
           );
+          result.skipped.push({ name: file.name, hasGaps: false });
           continue;
         }
         const lines = content.split("\n").map((line) => line.trim());
-        const question = parseQuestion(lines, file.name, index++);
-        if (question !== null) {
-          questions.push(question);
-        }
+        addTextFile(result, lines, file.name, index++);
       } else {
         const extension = file.name.split(".").pop()?.toLowerCase();
         const mimeType = getMimeTypeFromExtension(extension);
@@ -685,21 +810,25 @@ export const useImportQuiz = () => {
           mimeType === file.type
             ? file
             : new File([file], file.name, { type: mimeType });
-        images.set(file.name, normalizedFile);
+        result.images.set(file.name, normalizedFile);
       }
     }
-    return { questions, images };
+    return result;
   };
 
-  const processZip = async (
-    file: File,
-  ): Promise<{ questions: Question[]; images: Map<string, File> }> => {
-    const questions: Question[] = [];
-    const images = new Map<string, File>();
+  const processZip = async (file: File): Promise<TextFiles> => {
+    const result: TextFiles = {
+      questions: [],
+      images: new Map(),
+      skipped: [],
+    };
     const zip = await JSZip.loadAsync(file);
     let index = 1;
 
     for (const filename of Object.keys(zip.files)) {
+      if (isSystemFile(filename)) {
+        continue;
+      }
       if (filename.endsWith(".txt")) {
         const fileData = zip.file(filename);
         if (fileData == null) {
@@ -720,10 +849,7 @@ export const useImportQuiz = () => {
             .split("\n")
             .map((line) => line.trim());
         }
-        const question = parseQuestion(lines, filename, index++);
-        if (question !== null) {
-          questions.push(question);
-        }
+        addTextFile(result, lines, filename, index++);
       } else {
         const fileData = zip.file(filename);
         if (fileData !== null) {
@@ -732,17 +858,14 @@ export const useImportQuiz = () => {
           const type = getMimeTypeFromExtension(extension);
           const simpleFilename = filename.split("/").pop() ?? filename;
           const imageFile = new File([blob], simpleFilename, { type });
-          images.set(simpleFilename, imageFile);
+          result.images.set(simpleFilename, imageFile);
         }
       }
     }
-    return { questions, images };
+    return result;
   };
 
-  const processFiles = async (): Promise<{
-    questions: Question[];
-    images: Map<string, File>;
-  }> => {
+  const processFiles = async (): Promise<TextFiles> => {
     if (directoryFiles.length > 0) {
       return processDirectory(directoryFiles);
     } else if (fileLegacyRef.current?.files?.[0] === undefined) {
@@ -807,10 +930,16 @@ export const useImportQuiz = () => {
       type RawAnswer = Omit<Answer, "id" | "order"> & {
         order?: number;
       };
-      type RawQuestion = Omit<Question, "id" | "order" | "answers"> & {
-        order?: number;
-        answers: RawAnswer[];
-      };
+      type RawQuestion = Omit<
+        Question,
+        "id" | "order" | "answers" | "type" | "open_matching"
+      > &
+        Partial<Pick<Question, "type" | "open_matching">> & {
+          shuffle_answers?: unknown;
+          multiple?: boolean;
+          order?: number;
+          answers: RawAnswer[];
+        };
       type RawQuiz = Omit<Quiz, "questions"> & {
         questions: RawQuestion[];
         comment?: string;
@@ -828,26 +957,27 @@ export const useImportQuiz = () => {
       const normalizedQuiz: Quiz = {
         ...quizData,
         questions: quizData.questions.map((q, qIndex) => {
-          const { image: qImage, ...qRest } = q;
+          const { image: qImage, multiple, shuffle_answers, ...qRest } = q;
+          const typeFields = normalizeQuestionTypeFields({
+            ...qRest,
+            multiple,
+          });
           return {
             ...qRest,
             image_url: q.image_url ?? qImage,
             order: q.order ?? qIndex + 1,
-            answers: q.answers.map((a, aIndex) => {
-              const { image: aImage, ...aRest } = a;
-              return {
-                ...aRest,
-                image_url: a.image_url ?? aImage,
-                order: a.order ?? aIndex + 1,
-              };
-            }),
-            // As before, files without `type` take the choice type from the
-            // correct answers rather than from `multiple`.
-            ...normalizeQuestionTypeFields({
-              type: q.type,
-              open_matching: q.open_matching,
-              answers: q.answers,
-            }),
+            answers: normalizeAnswerOrder(
+              typeFields.type,
+              q.answers.map((a, aIndex) => {
+                const { image: aImage, ...aRest } = a;
+                return {
+                  ...aRest,
+                  image_url: a.image_url ?? aImage,
+                  order: a.order ?? aIndex + 1,
+                };
+              }),
+            ),
+            ...typeFields,
           };
         }),
       } as Quiz;
@@ -868,7 +998,10 @@ export const useImportQuiz = () => {
       return;
     }
 
-    setErrorAndNotify(`Nieprawidłowy format quizu. ${validationError}`);
+    // Each format reports against its own fields.
+    setErrorAndNotify(
+      `Nieprawidłowy format quizu. ${isLegacyFormat(data) ? legacyError : validationError}`,
+    );
   };
 
   const handleSkipImages = () => {
@@ -878,6 +1011,7 @@ export const useImportQuiz = () => {
   const handleImport = async () => {
     setError(null);
     setErrorDetail(null);
+    setSkippedNotice(null);
     setLoading(true);
     switch (uploadType) {
       case "file": {
@@ -939,10 +1073,13 @@ export const useImportQuiz = () => {
         }
 
         try {
-          const { questions, images } = await processFiles();
+          const { questions, images, skipped } = await processFiles();
+          const skippedMessage = describeSkippedFiles(skipped);
+          setSkippedNotice(skippedMessage);
 
           if (questions.length === 0) {
             setError("Nie znaleziono pytań w wybranych plikach.");
+            setErrorDetail(skippedMessage);
             setLoading(false);
             return;
           }
@@ -1081,6 +1218,7 @@ export const useImportQuiz = () => {
     quizTitle,
     quizDescription,
     quiz,
+    skippedNotice,
     errorDetail,
     uploadProgress,
     isUploading,
