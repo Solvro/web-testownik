@@ -8,8 +8,9 @@ import {
   Link2Icon,
   Loader2Icon,
   MenuIcon,
+  PauseIcon,
+  PlayIcon,
   PlugIcon,
-  RotateCcwIcon,
   ScanEyeIcon,
   SearchIcon,
   SettingsIcon,
@@ -21,6 +22,7 @@ import { toast } from "sonner";
 
 import { AppContext } from "@/app-context";
 import { QuizSettingsDialog } from "@/components/quiz/quiz-settings-dialog";
+import { ResetProgressButton } from "@/components/quiz/reset-progress-button";
 import { ShareQuizDialog } from "@/components/quiz/share-quiz-dialog/share-quiz-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -39,6 +41,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Kbd } from "@/components/ui/kbd";
 import { Progress } from "@/components/ui/progress";
 import {
   Tooltip,
@@ -46,11 +49,15 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { PermissionAction } from "@/lib/auth/permissions";
+import { cn } from "@/lib/utils";
 import { servicesFor, useServices } from "@/services/client-services";
 
 import { formatStudyTime } from "./helpers/study-time";
 import type { TimerStore } from "./hooks/use-study-timer";
-import { useStudyTimeValue } from "./hooks/use-study-timer";
+import {
+  useStudyTimeValue,
+  useTimerPauseReason,
+} from "./hooks/use-study-timer";
 
 interface QuizInfoCardProps {
   quiz: Quiz | null;
@@ -59,6 +66,7 @@ interface QuizInfoCardProps {
   masteredCount: number;
   totalQuestions: number;
   timerStore: TimerStore;
+  isQuizFinished: boolean;
   resetProgress: () => void;
   isFocusModeActive: boolean;
   toggleFocusMode: () => void;
@@ -99,12 +107,55 @@ const getProgressColor = (percentage: number): string => {
   return "rgb(25, 135, 84)";
 };
 
-function StudyTimeDisplay({ timerStore }: { timerStore: TimerStore }) {
+function StudyTimeDisplay({
+  timerStore,
+  isQuizFinished,
+}: {
+  timerStore: TimerStore;
+  isQuizFinished: boolean;
+}) {
   const studyTime = useStudyTimeValue(timerStore);
+  const pauseReason = useTimerPauseReason(timerStore);
+  const isPaused = !isQuizFinished && pauseReason !== null;
+  const isManuallyPaused = pauseReason === "manual";
+  const toggleLabel = isManuallyPaused
+    ? "Wznów czas nauki"
+    : "Wstrzymaj czas nauki";
 
   return (
-    <span className="font-medium text-emerald-600 dark:text-emerald-400">
-      {formatStudyTime(studyTime)}
+    <span className="flex items-center gap-1.5">
+      <span
+        className={cn(
+          "font-medium tabular-nums",
+          isPaused
+            ? "text-muted-foreground"
+            : "text-emerald-600 dark:text-emerald-400",
+        )}
+      >
+        {formatStudyTime(studyTime)}
+      </span>
+      {isQuizFinished ? null : (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                onClick={() => {
+                  timerStore.toggleManualPause();
+                }}
+                aria-label={toggleLabel}
+                aria-pressed={isManuallyPaused}
+              >
+                {isManuallyPaused ? <PlayIcon /> : <PauseIcon />}
+              </Button>
+            }
+          ></TooltipTrigger>
+          <TooltipContent>
+            {toggleLabel} <Kbd>P</Kbd>
+          </TooltipContent>
+        </Tooltip>
+      )}
     </span>
   );
 }
@@ -116,6 +167,7 @@ export function QuizInfoCard({
   masteredCount,
   totalQuestions,
   timerStore,
+  isQuizFinished,
   resetProgress,
   isFocusModeActive,
   toggleFocusMode,
@@ -271,9 +323,12 @@ export function QuizInfoCard({
                 {totalQuestions}
               </span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex items-center justify-between">
               <span>Czas nauki</span>
-              <StudyTimeDisplay timerStore={timerStore} />
+              <StudyTimeDisplay
+                timerStore={timerStore}
+                isQuizFinished={isQuizFinished}
+              />
             </div>
           </div>
           <Progress
@@ -334,22 +389,10 @@ export function QuizInfoCard({
                 </Tooltip>
               ) : null}
             </div>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    onClick={resetProgress}
-                    disabled={totalQuestions === 0}
-                    aria-label="Resetuj postęp"
-                  >
-                    <RotateCcwIcon /> Reset
-                  </Button>
-                }
-              ></TooltipTrigger>
-              <TooltipContent>Resetuj postęp</TooltipContent>
-            </Tooltip>
+            <ResetProgressButton
+              onReset={resetProgress}
+              disabled={totalQuestions === 0}
+            />
           </div>
         </CardContent>
       </Card>

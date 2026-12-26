@@ -8,6 +8,7 @@ interface Options {
   isHistoryQuestion: boolean;
   questionChecked: boolean;
   togglePreviousQuestion: () => void;
+  toggleTimerPause: () => void;
 }
 
 export function useKeyShortcuts({
@@ -16,6 +17,7 @@ export function useKeyShortcuts({
   isHistoryQuestion,
   questionChecked,
   togglePreviousQuestion,
+  toggleTimerPause,
 }: Options) {
   useEffect(() => {
     const handleKeyPress = (event: KeyboardEvent) => {
@@ -26,7 +28,11 @@ export function useKeyShortcuts({
 
       const key = event.key.toLowerCase();
       const isHandledKey =
-        key === "enter" || key === "s" || key === "a" || key === "backspace";
+        key === "enter" ||
+        key === "s" ||
+        key === "a" ||
+        key === "p" ||
+        key === "backspace";
 
       if (!isHandledKey || isModalOpen()) {
         return;
@@ -59,6 +65,13 @@ export function useKeyShortcuts({
           }
           break;
         }
+        case "p": {
+          if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) {
+            break;
+          }
+          toggleTimerPause();
+          break;
+        }
         case "backspace": {
           if (!isHistoryQuestion && !questionChecked) {
             togglePreviousQuestion();
@@ -76,6 +89,7 @@ export function useKeyShortcuts({
     skipQuestion,
     isHistoryQuestion,
     togglePreviousQuestion,
+    toggleTimerPause,
     questionChecked,
   ]);
 }
