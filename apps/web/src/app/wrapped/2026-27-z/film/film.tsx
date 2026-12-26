@@ -804,16 +804,16 @@ export function Film({
             return;
           }
           const nowSec = performance.now() / 1000;
-          carrier.grab(lastScene.golem, nowSec);
           const rect = stage.getBoundingClientRect();
           const ndc = pxToNdc({ width: rect.width, height: rect.height }, [
             x - rect.left,
             y - rect.top,
           ]);
-          const ground = groundUnder(lens, aspect, ndc, walk.field);
-          if (ground !== null) {
-            carrier.drag(ground, nowSec);
-          }
+          carrier.grab(
+            lastScene.golem,
+            nowSec,
+            groundUnder(lens, aspect, ndc, walk.field),
+          );
           stage.style.cursor = "grabbing";
           dirty = true;
         },

@@ -551,6 +551,19 @@ describe("golem", () => {
     }
   });
 
+  it("stays where it is under the pointer when it is grabbed", () => {
+    const carrier = createGolemCarrier(walk.field.house);
+    const acting: Acting = { plan: stroll, time: START, earlier: [] };
+    const [x, y] = golemState(acting).at;
+    // The pointer is on its head: the snow under it is behind the golem.
+    const under: [number, number] = [x + 0.7, y + 2.4];
+    carrier.grab(acting, 10, under);
+    carrier.drag(under, 10.1);
+    const [heldX, heldY] = golemState(carrier.apply(acting, 10.1)).at;
+    expect(heldX).toBeCloseTo(x);
+    expect(heldY).toBeCloseTo(y);
+  });
+
   it("leaves the snow as it is when the golem is picked up, also for the second time", () => {
     const carrier = createGolemCarrier(walk.field.house);
     const layers = (acting: Acting) => {

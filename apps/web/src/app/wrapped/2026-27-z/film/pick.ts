@@ -531,13 +531,16 @@ export function createGolemCarrier(house: Point) {
   let ownerPlan: GolemPlan | null = null;
   let lastMoveAt = 0;
   let lastGround: Point = [0, 0];
+  /** From the snow under the pointer to where the golem stood when it was grabbed. */
+  let offset: Point = [0, 0];
   let swing: [number, number] = [0, 0];
   let grabZ = 0;
   let drops = 0;
   let laid: GolemCarry["laid"] = [];
 
-  const grab = (acting: Acting, nowSec: number) => {
+  const grab = (acting: Acting, nowSec: number, under: Point | null = null) => {
     const { at, turn } = golemState(acting);
+    offset = under === null ? [0, 0] : [at[0] - under[0], at[1] - under[1]];
     // Its trail stays as long as it is now: the rest of the way it will not go.
     if (carry === null) {
       laid = [
@@ -570,10 +573,11 @@ export function createGolemCarrier(house: Point) {
     };
   };
 
-  const drag = (ground: Point, nowSec: number) => {
+  const drag = (under: Point, nowSec: number) => {
     if (carry?.mode !== "carried") {
       return;
     }
+    const ground: Point = [under[0] + offset[0], under[1] + offset[1]];
     const dt = Math.max(1 / 120, Math.min(0.1, nowSec - lastMoveAt));
     const vx = (ground[0] - lastGround[0]) / dt;
     const vy = (ground[1] - lastGround[1]) / dt;
@@ -601,11 +605,14 @@ export function createGolemCarrier(house: Point) {
     };
   };
 
-  const release = (ground: Point | null, nowSec: number) => {
+  const release = (under: Point | null, nowSec: number) => {
     if (carry?.mode !== "carried") {
       return;
     }
-    const dropPoint: Point = ground ?? [carry.from[0], carry.from[1]];
+    const dropPoint: Point =
+      under === null
+        ? [carry.from[0], carry.from[1]]
+        : [under[0] + offset[0], under[1] + offset[1]];
     const landCell = nearestFreeCell(house, dropPoint);
     const land = inYard(house, landCell[0], landCell[1]);
     const span = Math.hypot(land[0] - carry.from[0], land[1] - carry.from[1]);
