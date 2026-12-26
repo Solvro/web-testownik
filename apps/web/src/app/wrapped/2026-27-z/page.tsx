@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { WrappedExperience } from "./components/wrapped-experience";
+import { STILL } from "./story/still";
 
 const description =
   "Godziny nauki, odpowiedzi i quizy z semestru zimowego 2026/27.";
@@ -17,5 +18,21 @@ export const metadata: Metadata = {
 };
 
 export default function WrappedPage() {
-  return <WrappedExperience />;
+  return (
+    <>
+      <link
+        rel="preload"
+        as="image"
+        href={STILL.phone}
+        media="(orientation: portrait)"
+      />
+      <link
+        rel="preload"
+        as="image"
+        href={STILL.desktop}
+        media="(orientation: landscape)"
+      />
+      <WrappedExperience />
+    </>
+  );
 }

@@ -1,0 +1,36 @@
+import type { StaticImageData } from "next/image";
+import Image from "next/image";
+
+import LogoFull from "@/assets/logo-full.svg";
+
+import { SEASON } from "../story/captions";
+import { STILL } from "../story/still";
+
+/** A still of the film's opening, with everything where the film shows it too, so that nothing jumps. */
+export function OpeningStill({ children }: { children?: React.ReactNode }) {
+  return (
+    <>
+      <picture>
+        <source media="(orientation: landscape)" srcSet={STILL.desktop} />
+        <img
+          src={STILL.phone}
+          alt=""
+          fetchPriority="high"
+          className="absolute inset-0 size-full object-cover"
+        />
+      </picture>
+      <div className="absolute inset-x-[6%] top-[64%] grid justify-items-center gap-4 text-center landscape:top-[70%] [@media(max-height:480px)]:top-[66%] [@media(max-height:480px)]:gap-1.5">
+        <Image
+          src={LogoFull as StaticImageData}
+          alt="Testownik"
+          loading="eager"
+          className="h-9 w-auto landscape:h-11 [@media(max-height:480px)]:h-7"
+        />
+        <h1 className="text-2xl leading-snug font-semibold landscape:text-3xl [@media(max-height:480px)]:text-xl">
+          {SEASON}
+        </h1>
+        {children}
+      </div>
+    </>
+  );
+}

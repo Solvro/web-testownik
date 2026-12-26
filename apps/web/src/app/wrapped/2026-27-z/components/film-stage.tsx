@@ -1,8 +1,6 @@
 "use client";
 
 import { X } from "lucide-react";
-import type { StaticImageData } from "next/image";
-import Image from "next/image";
 import {
   useEffect,
   useEffectEvent,
@@ -12,10 +10,9 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import LogoFull from "@/assets/logo-full.svg";
 import { cn } from "@/lib/utils";
 
-import { SEASON } from "../story/captions";
+import { OpeningStill } from "./opening-still";
 
 const SNOW = "#e9e7e2";
 
@@ -71,7 +68,7 @@ interface OpeningProps {
   onClose: () => void;
 }
 
-/** A still of the opening, with everything where the film shows it too, so that nothing jumps. */
+/** Seen until the film is ready. */
 function Opening({
   progress,
   wanted,
@@ -90,27 +87,7 @@ function Opening({
         ready && "invisible opacity-0",
       )}
     >
-      <picture>
-        <source
-          media="(orientation: landscape)"
-          srcSet="/images/wrapped/opening-desktop.webp"
-        />
-        <img
-          src="/images/wrapped/opening-phone.webp"
-          alt=""
-          fetchPriority="high"
-          className="absolute inset-0 size-full object-cover"
-        />
-      </picture>
-      <div className="absolute inset-x-[6%] top-[64%] grid justify-items-center gap-4 text-center landscape:top-[70%] [@media(max-height:480px)]:top-[66%] [@media(max-height:480px)]:gap-1.5">
-        <Image
-          src={LogoFull as StaticImageData}
-          alt="Testownik"
-          className="h-9 w-auto landscape:h-11 [@media(max-height:480px)]:h-7"
-        />
-        <h1 className="text-2xl leading-snug font-semibold landscape:text-3xl [@media(max-height:480px)]:text-xl">
-          {SEASON}
-        </h1>
+      <OpeningStill>
         <div className="mt-1 grid items-center justify-items-center gap-x-9 gap-y-2 landscape:grid-cols-[1fr_auto_1fr] portrait:[@media(max-height:600px)]:-mt-1 portrait:[@media(max-height:600px)]:gap-y-0.5">
           <button
             type="button"
@@ -134,7 +111,7 @@ function Opening({
             Wszystkie liczby
           </button>
         </div>
-      </div>
+      </OpeningStill>
       <div className="absolute inset-x-0 top-[max(.6rem,env(safe-area-inset-top))] flex justify-end px-3">
         <button
           type="button"

@@ -13,6 +13,7 @@ import { getWrappedService } from "@/services";
 
 import { WINTER_2027 } from "../../editions";
 import { Notice } from "./notice";
+import { OpeningStill } from "./opening-still";
 import { Story } from "./story";
 
 const primary = "bg-(--ink) px-6 text-base text-(--snow) hover:bg-(--ink)/90";
@@ -105,7 +106,14 @@ export function WrappedExperience() {
   }
 
   if (data === undefined) {
-    return <Notice title="Wczytywanie" />;
+    return (
+      <div
+        aria-busy="true"
+        className="fixed inset-0 z-50 overflow-hidden bg-[#e9e7e2] text-[#1d2946]"
+      >
+        <OpeningStill />
+      </div>
+    );
   }
 
   // A backend that does not know terms yet answers with the newest report.
