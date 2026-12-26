@@ -6,6 +6,8 @@ import type { CSSProperties, ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
+import type { LensFrame } from "../../canvasui/canvas-bubble";
+import { cappedDevicePixelRatio } from "../../canvasui/runtime/webgl";
 import { HERO_PROGRESS, attachHeroProgress } from "../hero-progress";
 import { wordmarkDark, wordmarkLight } from "../logos";
 import { DeviceScene } from "../scene/device-scene";
@@ -22,17 +24,20 @@ const openLogoStyle: CSSProperties = {
 /**
  * The hero at `lg` and above: the Bubble, the WebGL device scene and what reads
  * the scroll progress. Loaded lazily, so smaller viewports never download it.
- * `children` (the shared copy and header) render inside the Bubble so the
+ * `children` (the shared copy) render inside the Bubble so the
  * droplet refracts them.
  */
 export function HeroDesktopStage({
   children,
+  captureNav,
   isStatic,
   onUnavailable,
   onRestored,
   onReady,
 }: {
   children: ReactNode;
+  /** The header copy, for the droplet only. */
+  captureNav?: ReactNode;
   isStatic: boolean;
   onUnavailable: () => void;
   onRestored: () => void;
@@ -40,36 +45,44 @@ export function HeroDesktopStage({
 }): React.JSX.Element {
   const resetFallback = useEffectEvent(onRestored);
   const lensStripReference = useRef<HTMLCanvasElement>(null);
+  const isStripUsed = useRef(false);
   // The droplet canvas sits under the fixed header, so the header can stay
-  // above the device layer in every frame. Its top strip is copied here, a
-  // canvas above the header, so the droplet still passes over the bar.
-  const copyLensStrip = (output: HTMLCanvasElement): void => {
+  // above the device layer in every frame. What reaches the header is copied
+  // to a canvas above it, so the droplet still passes over the bar.
+  const copyLensStrip = (lens: LensFrame | null): void => {
     const strip = lensStripReference.current;
-    const context = strip?.getContext("2d") ?? null;
-    if (strip === null || context === null) {
+    if (strip === null) {
       return;
     }
-    const height = Math.round(
-      (strip.clientHeight * output.width) / Math.max(output.clientWidth, 1),
-    );
-    if (strip.width !== output.width || strip.height !== height) {
-      strip.width = output.width;
+    const isNear = lens !== null && lens.top < strip.clientHeight;
+    if (!isNear && !isStripUsed.current) {
+      return;
+    }
+    const context = strip.getContext("2d");
+    if (context === null) {
+      return;
+    }
+    isStripUsed.current = isNear;
+    if (lens === null || !isNear) {
+      context.clearRect(0, 0, strip.width, strip.height);
+      return;
+    }
+    const ratio = cappedDevicePixelRatio();
+    const width = Math.round(strip.clientWidth * ratio);
+    const height = Math.round(strip.clientHeight * ratio);
+    if (strip.width === width && strip.height === height) {
+      context.clearRect(0, 0, width, height);
+    } else {
+      strip.width = width;
       strip.height = height;
     }
-    context.clearRect(0, 0, strip.width, strip.height);
-    if (height > 0 && output.width > 0) {
-      context.drawImage(
-        output,
-        0,
-        0,
-        output.width,
-        height,
-        0,
-        0,
-        strip.width,
-        height,
-      );
-    }
+    context.drawImage(
+      lens.canvas,
+      lens.left * ratio,
+      lens.top * ratio,
+      lens.width * ratio,
+      lens.height * ratio,
+    );
   };
   useEffect(() => {
     // A new desktop scene gets a fresh chance after a mobile viewport visit.
@@ -80,12 +93,12 @@ export function HeroDesktopStage({
   return (
     <>
       {/*
-       * Not a stacking context of its own: landing.css layers its content
-       * canvas and its droplet canvas under the fixed header, beneath the
-       * device layer.
+       * Not a stacking context of its own: landing.css layers its droplet
+       * canvas under the fixed header, beneath the device layer.
        */}
       <HeroBubble
-        className="lp-bubble-capture absolute! inset-0"
+        className="lp-bubble-stage absolute! inset-0"
+        captureOnly={captureNav}
         onRender={copyLensStrip}
       >
         {/* Over the grid, beneath the copy and the scroll hint. */}

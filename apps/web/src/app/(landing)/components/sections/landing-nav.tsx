@@ -112,9 +112,7 @@ export function LandingNav({
         NAV_VARIABLES,
         NAV_HEIGHT,
         NAV_SURFACE,
-        capture
-          ? "invisible absolute [canvas_&]:visible"
-          : "fixed data-[settled=true]:[--lp-nav-t:1]",
+        capture ? "absolute" : "fixed data-[settled=true]:[--lp-nav-t:1]",
       )}
     >
       <span aria-hidden="true" className={NAV_HAZE} />
