@@ -11,7 +11,6 @@ import {
   PauseIcon,
   PlayIcon,
   PlugIcon,
-  RotateCcwIcon,
   ScanEyeIcon,
   SearchIcon,
   SettingsIcon,
@@ -23,6 +22,7 @@ import { toast } from "sonner";
 
 import { AppContext } from "@/app-context";
 import { QuizSettingsDialog } from "@/components/quiz/quiz-settings-dialog";
+import { ResetProgressButton } from "@/components/quiz/reset-progress-button";
 import { ShareQuizDialog } from "@/components/quiz/share-quiz-dialog/share-quiz-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -389,22 +389,10 @@ export function QuizInfoCard({
                 </Tooltip>
               ) : null}
             </div>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    onClick={resetProgress}
-                    disabled={totalQuestions === 0}
-                    aria-label="Resetuj postęp"
-                  >
-                    <RotateCcwIcon /> Reset
-                  </Button>
-                }
-              ></TooltipTrigger>
-              <TooltipContent>Resetuj postęp</TooltipContent>
-            </Tooltip>
+            <ResetProgressButton
+              onReset={resetProgress}
+              disabled={totalQuestions === 0}
+            />
           </div>
         </CardContent>
       </Card>
