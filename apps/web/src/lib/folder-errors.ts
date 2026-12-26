@@ -15,6 +15,14 @@ const KNOWN_ERRORS: [pattern: RegExp, message: string][] = [
     /cannot (create subfolders in|move folders into) (archive|trash)/i,
     "Archiwum i kosz nie mogą zawierać folderów.",
   ],
+  [
+    /contains quizzes/i,
+    "Folder nie jest pusty. Przenieś lub usuń quizy, które się w nim znajdują.",
+  ],
+  [
+    /contains the root folder/i,
+    "Nie można usunąć folderu, który zawiera folder główny.",
+  ],
   [/root folder/i, "Folderu głównego nie można zmieniać ani usuwać."],
   [
     /cannot (rename|move|delete) (archive|trash) folder/i,
@@ -60,15 +68,4 @@ export function getFolderErrorMessage(
   return (
     (status === undefined ? undefined : STATUS_MESSAGES[status]) ?? fallback
   );
-}
-
-/**
- * The backend answers 500 when a deleted folder still holds a quiz, so that
- * case gets its own message.
- */
-export function getFolderDeleteErrorMessage(error: unknown): string {
-  if (getErrorStatus(error) === 500) {
-    return "Folder nie jest pusty. Przenieś lub usuń quizy, które się w nim znajdują.";
-  }
-  return getFolderErrorMessage(error, "Nie udało się usunąć folderu.");
 }

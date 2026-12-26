@@ -4,10 +4,7 @@ import type { Folder, Library } from "@testownik/core/quiz/types";
 import { toast } from "sonner";
 
 import { folderQueryKeys, invalidateLibrary } from "@/hooks/use-folders";
-import {
-  getFolderDeleteErrorMessage,
-  getFolderErrorMessage,
-} from "@/lib/folder-errors";
+import { getFolderErrorMessage } from "@/lib/folder-errors";
 import { getFolderService, getQuizService } from "@/services";
 
 /**
@@ -147,7 +144,7 @@ export function useLibraryActions() {
     return run(
       async () => getFolderService().deleteFolder(folderId),
       "Usunięto folder.",
-      getFolderDeleteErrorMessage,
+      (error) => getFolderErrorMessage(error, "Nie udało się usunąć folderu."),
     );
   };
 
