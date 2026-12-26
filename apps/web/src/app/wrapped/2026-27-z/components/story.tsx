@@ -110,20 +110,27 @@ export function Story({ data }: { data: WrappedStoryData }) {
     );
   }
 
+  const openNumbers = () => {
+    setChoice("page");
+  };
+  const closeStory = () => {
+    router.push("/quizzes");
+  };
+
   return (
-    <FilmStage>
+    <FilmStage
+      loaded={film !== null}
+      onNumbers={openNumbers}
+      onClose={closeStory}
+    >
       {film === null ? null : (
         <film.Film
           semester={semester}
           shareText={text}
           hideNames={hideNames}
           photo={photo === "" ? null : samePhoto(photo)}
-          onNumbers={() => {
-            setChoice("page");
-          }}
-          onClose={() => {
-            router.push("/quizzes");
-          }}
+          onNumbers={openNumbers}
+          onClose={closeStory}
           onFail={setFailure}
         />
       )}
