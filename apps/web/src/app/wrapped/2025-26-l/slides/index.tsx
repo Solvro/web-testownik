@@ -12,6 +12,7 @@ import { SiGithub } from "react-icons/si";
 
 import { MarkdownRenderer } from "@/components/markdown-renderer";
 
+import { SUMMER_2026 } from "../../editions";
 import { CountUp, TimeCountUp } from "../components/count-up";
 import { formatStudyDuration, peakHourLabel, personaForHour } from "../derived";
 import { formatValue } from "../format";
@@ -1405,7 +1406,7 @@ function OutroSlide({ data, onShare, onRestart }: SlideProps) {
         </button>
         {global ? (
           <Link
-            href="/wrapped"
+            href={SUMMER_2026.path}
             style={{
               flex: 1,
               height: "clamp(38px, 5.4dvh, 46px)",

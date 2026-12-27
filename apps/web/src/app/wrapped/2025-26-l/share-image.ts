@@ -3,6 +3,7 @@ import { toast } from "sonner";
 
 import { env } from "@/env";
 
+import { SUMMER_2026 } from "../editions";
 import { personaForHour } from "./derived";
 import { wrappedDisplay, wrappedSans } from "./fonts";
 import { formatValue } from "./format";
@@ -109,8 +110,10 @@ function summaryTiles(data: WrappedStoryData): Tile[] {
   ];
 }
 
-function wrappedPath(data: WrappedStoryData): "/wrapped" | "/wrapped/global" {
-  return data.is_global === true ? "/wrapped/global" : "/wrapped";
+function wrappedPath(data: WrappedStoryData): string {
+  return data.is_global === true
+    ? `${SUMMER_2026.path}/global`
+    : SUMMER_2026.path;
 }
 
 function fitText(

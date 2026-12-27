@@ -29,7 +29,7 @@ it.each([
     vi.stubGlobal("fetch", fetchMock);
     const request =
       status === 404
-        ? new WrappedService(api).getWrapped()
+        ? new WrappedService(api).getWrapped("2025/26-L")
         : users.getUserData();
     await expect(request).rejects.toBeInstanceOf(ApiError);
     await expect(request).rejects.toMatchObject({
