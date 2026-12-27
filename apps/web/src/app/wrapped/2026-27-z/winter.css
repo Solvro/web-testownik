@@ -1,0 +1,30 @@
+/* The snowy field of the film: by day, and at night in dark mode. */
+.winter {
+  --snow: #f4f2ee;
+  --snow-shade: #e4e8f0;
+  --ink: #1d2946;
+  --ink-soft: #4a5876;
+  --hairline: rgb(29 41 70 / 18%);
+  --shadow: #6f86ad;
+  --right: #185fd6;
+  --right-text: #185fd6;
+  --wrong: #c96000;
+  --wrong-text: #a64b00;
+}
+.dark .winter {
+  --snow: #1b2747;
+  --snow-shade: #22305a;
+  --ink: #ecf0f8;
+  --ink-soft: #b4c0da;
+  --hairline: rgb(236 240 248 / 20%);
+  --shadow: #7f93bd;
+  --right: #5b95f5;
+  --right-text: #8fb6ff;
+  --wrong: #d9812b;
+  --wrong-text: #ffb26b;
+}
+
+.winter ::selection {
+  background: var(--ink);
+  color: var(--snow);
+}

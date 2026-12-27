@@ -3,21 +3,33 @@ export interface WrappedEdition {
   /** Term id in the API, for example "2025/26-L". */
   term: string;
   path: `/wrapped/${string}`;
-  /** The navbar button is shown until this moment (local time). */
+  /** From here on `/wrapped` leads to it. The API has its own opening date. */
+  opensAt: Date;
+  /** The navbar button is shown until this moment. */
   promoEndsAt: Date;
 }
 
 export const SUMMER_2026 = {
   term: "2025/26-L",
   path: "/wrapped/2025-26-l",
-  promoEndsAt: new Date("2026-08-01T00:00:00"),
+  opensAt: new Date("2026-07-01T00:00:00+02:00"),
+  promoEndsAt: new Date("2026-08-01T00:00:00+02:00"),
 } as const satisfies WrappedEdition;
 
-/** Where `/wrapped` leads. */
-export const CURRENT_EDITION: WrappedEdition = SUMMER_2026;
+export const WINTER_2027 = {
+  term: "2026/27-Z",
+  path: "/wrapped/2026-27-z",
+  opensAt: new Date("2027-03-01T00:00:00+01:00"),
+  promoEndsAt: new Date("2027-04-01T00:00:00+02:00"),
+} as const satisfies WrappedEdition;
+
+/** Where `/wrapped` leads: the newest edition that has opened. */
+export function currentEdition(now: Date = new Date()): WrappedEdition {
+  return now < WINTER_2027.opensAt ? SUMMER_2026 : WINTER_2027;
+}
 
 export function isWrappedPromoActive(now: Date = new Date()): boolean {
-  return now < CURRENT_EDITION.promoEndsAt;
+  return now < currentEdition(now).promoEndsAt;
 }
 
 /** `path` with the query the visitor came with, such as campaign parameters. */
