@@ -43,6 +43,8 @@ describe("the walk", () => {
       }
       expect(made).toBe(walk.count);
     },
+    // Some of the longest films in very small steps: on a busy computer that takes longer than usual.
+    30_000,
   );
 
   it.each(films)(

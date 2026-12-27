@@ -18,6 +18,8 @@ export function OpeningStill({ children }: { children?: React.ReactNode }) {
           src={STILLS[0].src}
           alt=""
           fetchPriority="high"
+          // It comes twice, before and after the report has loaded: no empty moment between.
+          decoding="sync"
           className="absolute inset-0 size-full object-cover"
         />
       </picture>

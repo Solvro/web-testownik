@@ -204,8 +204,7 @@ export function Film({
     }
     // A canvas of its own, because a lost context cannot be used again.
     const canvas = document.createElement("canvas");
-    canvas.className =
-      "absolute inset-0 size-full opacity-0 transition-opacity duration-500";
+    canvas.className = "absolute inset-0 size-full opacity-0";
     canvas.setAttribute("aria-hidden", "true");
     stage.prepend(canvas);
     const calmly = matchMedia("(prefers-reduced-motion: reduce)");
@@ -475,7 +474,8 @@ export function Film({
               }
             : null,
         );
-        // Seen from its first picture on: before that it is black.
+        // Seen from its first picture on: before that it is black. At once and not softly: it lies
+        // under the still picture, and with both half there one would see the background through them.
         canvas.style.opacity = "1";
         if (!reportedReady) {
           reportedReady = true;

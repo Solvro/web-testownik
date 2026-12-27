@@ -162,9 +162,9 @@ export interface Square {
 const UNKNOWN = { size: 0.7, y: 0.46 } as const;
 /** No face, so a drawing, an animal, letters: nearly all of it. */
 const NOBODY = { size: 0.92, y: 0.5 } as const;
-/** How much more than the face itself the hood shows, so that frost covers no eye and no mouth; and how far below its middle that is. */
+/** How much more than the face itself the hood shows, so that frost covers no eye and no mouth; and how far below its middle that is: hair needs more room than the chin. */
 const ROOM = 1.34;
-const LOWER = 0.05;
+const LOWER = -0.03;
 /** Fewer pixels than this would only be a blur. */
 const FEWEST = 72;
 

@@ -83,7 +83,8 @@ function Opening({
       aria-hidden={ready}
       data-opening=""
       className={cn(
-        "absolute inset-0 transition-[opacity,visibility] duration-500 select-none",
+        // The film is whole under it before it goes: nothing pale shines through.
+        "absolute inset-0 transition-[opacity,visibility] delay-100 duration-500 select-none",
         ready && "invisible opacity-0",
       )}
     >
