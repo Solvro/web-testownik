@@ -339,11 +339,7 @@ export function NumbersPage({
 
           {hardest === null ? null : (
             <Section title="Najtrudniejsze pytanie">
-              <HardestQuestion
-                hardest={hardest}
-                hideNames={false}
-                className="text-xl"
-              />
+              <HardestQuestion hardest={hardest} className="text-xl" />
               <p className="mt-6 flex flex-wrap gap-x-6 text-2xl font-semibold">
                 <span className="text-(--wrong-text)">
                   {formatTimes(hardest.wrong)}&nbsp;źle

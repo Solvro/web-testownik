@@ -64,7 +64,7 @@ describe("the walk", () => {
       if (semester.accuracyPercent !== null) {
         expect(end.right).toBe(semester.correct);
         expect(
-          factOf("answers", semester, end, false)?.figure.replaceAll(/\D/g, ""),
+          factOf("answers", semester, end)?.figure.replaceAll(/\D/g, ""),
         ).toBe(semester.correct.toString());
       }
     },
@@ -412,7 +412,7 @@ describe("the walk", () => {
 
   it.each(films)("ends among all the houses: %s", (_, { semester, walk }) => {
     expect(walk.village).not.toBeNull();
-    const fact = factOf("rank", semester, finished(semester), false);
+    const fact = factOf("rank", semester, finished(semester));
     expect([fact?.above, fact?.figure].join(" ")).toBe(
       semester.rankBand === null
         ? "Jesteś częścią Testownika"

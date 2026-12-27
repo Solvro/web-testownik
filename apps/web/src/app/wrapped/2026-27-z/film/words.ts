@@ -72,11 +72,10 @@ function shareOfTime(
   minutes: number,
   share: number,
 ): Pick<Fact, "figure" | "unit"> {
-  const [part, all] = [seconds, minutes * 60].map((value) => timeSpent(value));
+  const all = timeSpent(minutes * 60);
   const inHours = minutes >= 60;
-  const figure = formatNumber(
-    Math.floor((seconds * share) / (seconds >= 3600 ? 3600 : 60)),
-  );
+  const counts = Math.floor((seconds * share) / (seconds >= 3600 ? 3600 : 60));
+  const figure = formatNumber(counts);
   const total = `z\u00A0${all.figure}\u00A0${
     all.figure === "1"
       ? inHours
@@ -88,7 +87,10 @@ function shareOfTime(
   }`;
   return seconds >= 3600 === inHours
     ? { figure, unit: total }
-    : { figure, unit: `${part.unit} ${total}` };
+    : {
+        figure,
+        unit: `${plural(counts, "minuta", "minuty", "minut")} ${total}`,
+      };
 }
 
 /** What each section says at a moment; what is not known is not said. */
@@ -96,7 +98,6 @@ export function factOf(
   id: SectionId,
   semester: Semester,
   now: Counts,
-  hideNames: boolean,
 ): Fact | null {
   const {
     minutes,
@@ -117,9 +118,7 @@ export function factOf(
     case "quiz": {
       return {
         ...shareOfTime(quizzes[0].seconds, minutes, now.share),
-        below: hideNames
-          ? "w\u00A0jednym quizie"
-          : quizzes[0].name.replace(/ (?=\S{1,3}$)/, "\u00A0"),
+        below: quizzes[0].name.replace(/ (?=\S{1,3}$)/, "\u00A0"),
       };
     }
     case "week": {
@@ -204,7 +203,7 @@ export const summaryOf = (semester: Semester): string[] =>
   );
 
 /** All of it for people who cannot see the picture. */
-export function describe(semester: Semester, hideNames: boolean): string {
+export function describe(semester: Semester): string {
   const { minutes, hardest } = semester;
   const whole: Counts = {
     ...finished(semester),
@@ -218,7 +217,7 @@ export function describe(semester: Semester, hideNames: boolean): string {
         (id !== "quiz" || (semester.quizzes.length > 0 && minutes > 0)) &&
         (id !== "answers" || semester.accuracyPercent !== null),
     )
-    .map((id) => factOf(id, semester, whole, hideNames))
+    .map((id) => factOf(id, semester, whole))
     .filter((fact) => fact !== null)
     .map(({ above, figure, unit, below }) =>
       [above, figure, unit, below].filter(Boolean).join(" "),

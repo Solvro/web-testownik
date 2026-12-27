@@ -111,7 +111,12 @@ export function Story({ data }: { data: WrappedStoryData }) {
     setChoice("page");
   };
   const closeStory = () => {
-    router.push("/quizzes");
+    // Whoever came from the numbers goes back to them.
+    if (choice === "film") {
+      openNumbers();
+    } else {
+      router.push("/quizzes");
+    }
   };
 
   return (
@@ -123,7 +128,6 @@ export function Story({ data }: { data: WrappedStoryData }) {
               {...loading}
               semester={semester}
               shareText={text}
-              hideNames={false}
               photo={photo === "" ? null : samePhoto(photo)}
               onNumbers={openNumbers}
               onClose={closeStory}

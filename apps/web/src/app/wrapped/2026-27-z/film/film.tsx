@@ -151,7 +151,6 @@ function write(element: Element | null | undefined, text: string): void {
 export function Film({
   semester,
   shareText,
-  hideNames,
   photo = null,
   onNumbers,
   onClose,
@@ -406,8 +405,7 @@ export function Film({
           const block = blocks.get(id);
           show(block, shown);
           if (shown > 0 && block != null) {
-            // Only the number is written here, no name.
-            const fact = factOf(id, semester, counts, true);
+            const fact = factOf(id, semester, counts);
             if (fact !== null) {
               if (id === "semester") {
                 write(block.querySelector("[data-above]"), fact.above ?? "");
@@ -1482,7 +1480,7 @@ export function Film({
         className="pointer-events-none absolute inset-0 size-full opacity-0"
         aria-hidden="true"
       />
-      <p className="sr-only">{describe(semester, hideNames)}</p>
+      <p className="sr-only">{describe(semester)}</p>
 
       <div
         ref={hoursRef}
@@ -1521,7 +1519,7 @@ export function Film({
         )}
       >
         {FACTS.filter((id) => parts.includes(id)).map((id) => {
-          const fact = factOf(id, semester, whole, hideNames);
+          const fact = factOf(id, semester, whole);
           return fact === null ? null : (
             // Upright, the lane passes on the right of these words.
             <p
@@ -1578,15 +1576,10 @@ export function Film({
         })}
         {semester.hardest === null ? null : (
           <div data-words="question" className={cn(block, "w-full gap-3")}>
-            {hideNames ? (
-              <p className={small}>Najtrudniejsze pytanie</p>
-            ) : (
-              <HardestQuestion
-                hardest={semester.hardest}
-                hideNames={false}
-                className="line-clamp-6 text-xl leading-snug font-medium text-balance landscape:line-clamp-4 landscape:max-w-[24rem] landscape:text-2xl [&_figcaption]:hidden [&_img]:mx-auto [&_img]:max-h-[14dvh] [@media(max-height:480px)]:line-clamp-2 [@media(max-height:480px)]:text-xl"
-              />
-            )}
+            <HardestQuestion
+              hardest={semester.hardest}
+              className="line-clamp-6 text-xl leading-snug font-medium text-balance landscape:line-clamp-4 landscape:max-w-[24rem] landscape:text-2xl [&_figcaption]:hidden [&_img]:mx-auto [&_img]:max-h-[14dvh] [@media(max-height:480px)]:line-clamp-2 [@media(max-height:480px)]:text-xl"
+            />
             <p className="flex flex-wrap justify-center gap-x-6 text-2xl font-semibold tabular-nums landscape:text-3xl [@media(max-height:480px)]:text-xl">
               {/* Each has the room of its last number from the beginning, so that nothing moves while they count. */}
               <span className="grid transition-[translate] duration-500 ease-out motion-reduce:transition-none">
@@ -1600,7 +1593,11 @@ export function Film({
                   <span className="invisible [grid-area:1/1]">
                     {times(semester.hardest.correct, "dobrze")}
                   </span>
-                  <span data-words="asked-right" className="[grid-area:1/1]" />
+                  {/* The other one makes room for it first. */}
+                  <span
+                    data-words="asked-right"
+                    className="transition-opacity delay-200 duration-200 [grid-area:1/1]"
+                  />
                 </span>
               )}
             </p>

@@ -54,19 +54,12 @@ export function QuizList({ quizzes }: { quizzes: Semester["quizzes"] }) {
 
 export function HardestQuestion({
   hardest,
-  hideNames,
   className,
 }: {
   hardest: NonNullable<Semester["hardest"]>;
-  hideNames: boolean;
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
-  if (hideNames) {
-    return (
-      <p className={cn("text-lg", className)}>Treść i nazwa quizu są ukryte.</p>
-    );
-  }
   // Without its picture the question would make no sense.
   if (hardest.image !== null && failed) {
     return (

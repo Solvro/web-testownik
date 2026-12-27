@@ -113,7 +113,8 @@ function Opening({
           </button>
         </div>
       </OpeningStill>
-      <div className="absolute inset-x-0 top-[max(.6rem,env(safe-area-inset-top))] flex justify-end px-3">
+      {/* Under the bars of the film, which are not here yet: the button stays where it is. */}
+      <div className="absolute inset-x-0 top-[max(.6rem,env(safe-area-inset-top))] flex justify-end px-3 pt-[3px]">
         <button
           type="button"
           className={ROUND_CLASS}

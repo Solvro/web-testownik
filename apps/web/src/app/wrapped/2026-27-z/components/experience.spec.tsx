@@ -310,6 +310,13 @@ describe("the film", () => {
     ).toHaveFocus();
     fireEvent.click(screen.getByRole("button", { name: "Obejrzyj" }));
     expect(screen.getByText("film")).toBeInTheDocument();
+    // From there the way out leads back to the numbers, too.
+    act(() => {
+      film.props?.onClose();
+    });
+    expect(
+      screen.getByRole("heading", { name: "Semestr zimowy 2026/27" }),
+    ).toHaveFocus();
   });
 
   it("keeps the page behind it still", async () => {

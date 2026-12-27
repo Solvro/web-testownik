@@ -48,13 +48,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function show(person: keyof typeof people, hideNames = false) {
+function show(person: keyof typeof people) {
   const props = { onNumbers: vi.fn(), onClose: vi.fn(), onFail: vi.fn() };
   const view = render(
     <Film
       semester={createSemester(people[person])}
       shareText="Mój semestr"
-      hideNames={hideNames}
       {...props}
     />,
   );
@@ -115,15 +114,6 @@ describe("the film", () => {
     expect(
       screen.getByText(/^Ślady.* 47\sgodzin nauki/, { selector: ".sr-only" }),
     ).toBeInTheDocument();
-  });
-
-  it("names no quiz when asked", async () => {
-    const [{ name }] = createSemester(people.typical).quizzes;
-    const { container, unmount } = await open("typical");
-    expect(container).toHaveTextContent(name);
-    unmount();
-    const hidden = await open("typical", true);
-    expect(hidden.container).not.toHaveTextContent(name);
   });
 
   it.each([
