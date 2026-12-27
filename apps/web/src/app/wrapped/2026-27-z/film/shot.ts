@@ -6,7 +6,7 @@ import { figuresOf } from "./figures";
 import type { Acting } from "./golem";
 import { planGolem } from "./golem";
 import type { Light } from "./light";
-import { between, lightAt, moonlight, scaled } from "./light";
+import { lightAt, moonrise, moonriseIn, scaled } from "./light";
 import { clamp, ease, mix, smooth } from "./math";
 import { RISES, planned } from "./plan";
 import type { Part, Pose } from "./pose";
@@ -676,8 +676,25 @@ export function createShot(
   const shineLit = (time: number) =>
     answered === undefined
       ? 0
-      : smooth(answered.from + 0.8, answered.from + 1.7, time) *
+      : smooth(answered.from + 0.3, answered.from + 1.3, time) *
         (1 - smooth(answered.to - 0.2, answered.to + 0.9, time));
+  /** How far the moon has come up: as long as the light goes from print to print. */
+  const risenAt = (time: number) => {
+    const rises =
+      weekLit(time) > 0 && record !== null
+        ? ([record[0] + 0.2, record[1] + 0.2] as const)
+        : quizLit(time) > 0 && spending !== null
+          ? ([spending[0] - 0.4, spending[1]] as const)
+          : shining === null
+            ? null
+            : ([shining[0] - 0.3, shining[1]] as const);
+    if (rises === null) {
+      return 1;
+    }
+    const passed = clamp((time - rises[0]) / (rises[1] - rises[0]));
+    // Quickly at first, then slower and slower.
+    return 1 - (1 - passed) ** 1.5;
+  };
   /** How far the moon shines on some prints alone. */
   const chosenAt = (time: number) =>
     Math.max(weekLit(time), quizLit(time), shineLit(time));
@@ -854,10 +871,13 @@ export function createShot(
       lapse !== null && time > lapse.from && time < lapse.to
         ? lapse.lightAt(time, hourAt(lapse.from), plain)
         : plain;
-    // For the prints that count it gets night; the moon stands where the sun was, so that no shadow moves.
+    // For the prints that count it gets night, and the moon rises.
     const falls = Math.max(weekLit(time), quizLit(time));
+    const shines = shineLit(time);
     if (falls > 0) {
-      light = between(light, moonlight(light.light), falls);
+      light = moonrise(light, falls, risenAt(time));
+    } else if (shines > 0) {
+      light = moonriseIn(light, shines, risenAt(time));
     }
     // Clouds leave the moon only a gap, see `lights`.
     const chosen = chosenAt(time);
@@ -925,6 +945,7 @@ export function createShot(
       others: joined(time),
       week: mix(walk.kind[index * 4 + 2], walk.weeks, now >= prints ? 1 : 0),
       chosen: chosenAt(time),
+      risen: risenAt(time),
       lights: lightsAt(time),
       flakes: flakesAt(time),
       clouds: passes

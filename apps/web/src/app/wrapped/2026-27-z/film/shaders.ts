@@ -140,7 +140,7 @@ uniform mat3 uGround; uniform vec3 uCam, uRight, uUp, uForward; uniform vec2 uTa
 uniform float uOver, uTime, uExposure, uRelief, uSteps, uNightly, uRefTall, uHasPrints;
 uniform vec3 uLight, uHorizon, uSource, uSky;         // direction, sun or moon, sky
 uniform vec4 uBoxA, uBoxB; uniform float uShare;      // two maps of what is large, one a moment older: centre, half size
-uniform float uGrain, uHaze, uMasked, uLit; uniform sampler2D uLights, uCoverA, uCoverB;
+uniform float uGrain, uHaze, uMasked, uLit, uRisen; uniform sampler2D uLights, uCoverA, uCoverB;
 uniform vec4 uCoverBoxA, uCoverBoxB;
 
 ${NOISE}
@@ -277,9 +277,15 @@ void main(){
   float faces=smoothstep(.02,.16,dot(N.xy,to)), away=smoothstep(.018,.045,px);
   float dense=max(smoothstep(.045,.09,px),uNightly*.8);   // small or by night, a number needs its darkness more
   vis=min(vis,1.-mix(.84,.97,dense)*sub*smoothstep(.8,.3,rise)*(1.-mix(.9,.35,dense)*faces));
-  // The moon through a gap in the clouds: on chosen prints and a hand's breadth of snow around, and into the hollows as well.
+  // The moon through a gap in the clouds: on chosen prints and a hand's breadth of snow around, and, when it stands high enough, into the hollows as well.
   float beam=1.;
-  if(uLit>0.){ vec2 lamp=texture(uLights,uv).rg; float inside=clamp(lamp.r,0.,1.); beam=mix(1.,mix(.55,7.,clamp(max(inside,smoothstep(.0,.6,lamp.g)*.8),0.,1.)),uLit); vis=mix(vis,1.,inside*uLit*mix(.45,.85,smoothstep(.01,.05,px))); }
+  if(uLit>0.){
+    // The light of a rising moon reaches what is far from it first; its edge comes over the snow towards it.
+    float edge=mix(-1.7,1.9,uRisen), there=1.-smoothstep(edge-.55,edge+.35,dot(vN,vec2(.92,.4))+(texture(uMacro,p/31.).r-.5)*.5);
+    vec2 lamp=texture(uLights,uv).rg; float inside=clamp(lamp.r,0.,1.), chosen=max(inside,smoothstep(.0,.6,lamp.g)*.8);
+    beam=mix(1.,mix(.12,mix(1.15,7.,chosen),there),uLit);
+    vis=mix(vis,1.,inside*uLit*mix(.45,.85,smoothstep(.01,.05,px))*smoothstep(.25,.8,uRisen));
+  }
   // 6. what stands between the snow and the light: drifts, trees, the house, people
   // Their shadows are kept as they fall on flat ground: from a bank, look where this ray of light would end.
   vec2 lands=p-to*(z/max(rise,.02)); float falls=abs(z)>.004?largeAt(lands).r:large.r;

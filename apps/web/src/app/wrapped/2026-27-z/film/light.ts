@@ -211,12 +211,63 @@ export const scaled = (colour: Vec3, by: number): Vec3 => [
   colour[2] * by,
 ];
 
-/** Night, with the moon in this place. */
-export function moonlight(light: Vec3): Light {
-  const night = lightAt(20);
+/** Where the moon comes up, and how high it stands then and later: degrees. */
+const MOON = { from: 27, low: 4, high: 14 } as const;
+/** Low over the snow it is still a little yellow. */
+const YELLOW: Vec3 = [2.1, 1.3, 0.6];
+
+/** The same light from another height, just as bright on flat snow. */
+function lifted(light: Light, z: number): Light {
+  const [x, y] = light.light;
+  const flat = Math.sqrt(1 - z * z) / Math.hypot(x, y);
   return {
-    ...night,
-    light,
-    source: scaled(night.source, night.light[2] / light[2]),
+    ...light,
+    light: [x * flat, y * flat, z],
+    source: scaled(light.source, light.light[2] / z),
   };
+}
+
+/** What a moon that has risen so far, 0 to 1, gives of its light. */
+function rising(light: Light, risen: number): Light {
+  const strong = smooth(0, 0.35, risen);
+  const pale = smooth(0.25, 0.95, risen);
+  return {
+    ...light,
+    source: light.source.map(
+      (value, k) => value * strong * mix(YELLOW[k], 1, pale),
+    ) as Vec3,
+  };
+}
+
+const heightOf = (degrees: number) => Math.sin((degrees * Math.PI) / 180);
+
+/**
+ * Between day and a night of its own, `dark` from 0 to 1: first the sun goes,
+ * then the moon comes up on the other side. Where the light changes its place, there is none.
+ */
+export function moonrise(day: Light, dark: number, risen: number): Light {
+  const angle = (MOON.from * Math.PI) / 180;
+  const night = lightAt(20);
+  const moon = rising(
+    lifted(
+      { ...night, light: [Math.cos(angle), Math.sin(angle), night.light[2]] },
+      heightOf(mix(MOON.low, MOON.high, risen)),
+    ),
+    risen,
+  );
+  const [sun, shines] = [1 - smooth(0, 0.35, dark), smooth(0.65, 1, dark)];
+  return {
+    ...between(day, moon, dark),
+    light: between(day, moon, smooth(0.35, 0.65, dark)).light,
+    source: day.source.map(
+      (value, k) => value * sun + moon.source[k] * shines,
+    ) as Vec3,
+  };
+}
+
+/** The moon of an evening that is there already comes up once more, as far as `part` says; in the end it stands where it was. */
+export function moonriseIn(night: Light, part: number, risen: number): Light {
+  const low = Math.min(heightOf(MOON.low), night.light[2]);
+  const moon = rising(lifted(night, mix(low, night.light[2], risen)), risen);
+  return between(night, moon, part);
 }

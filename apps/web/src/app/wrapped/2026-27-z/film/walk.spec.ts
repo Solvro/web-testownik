@@ -140,9 +140,14 @@ describe("the walk", () => {
       time < (hours?.to ?? 0);
       time += PICTURE
     ) {
-      const { light } = timeline.scene(time);
+      const { light, chosen } = timeline.scene(time);
+      // Until then the moon goes and the sun comes back: where they change places it is dark.
+      if (chosen > 0) {
+        continue;
+      }
       ends.push([light[0] / light[2], light[1] / light[2]]);
     }
+    expect(ends.length).toBeGreaterThan(200);
     const speeds = ends
       .slice(1)
       .map(([x, y], index) => [

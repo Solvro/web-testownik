@@ -147,8 +147,8 @@ export function planned(walk: Walk, semester: Semester): Beats {
     const section = begin("quiz");
     section.said = at + 0.4;
     spending = [
-      at + 0.7,
-      at + 0.7 + clamp((quiz.seconds / semester.minutes / 60) * 5, 1.6, 3),
+      at + 1.3,
+      at + 1.3 + clamp((quiz.seconds / semester.minutes / 60) * 5, 2.3, 3.2),
     ];
     section.calm = spending[1] + 0.2;
     at = section.calm + PEACE;
@@ -170,7 +170,7 @@ export function planned(walk: Walk, semester: Semester): Beats {
   if (semester.accuracyPercent !== null) {
     const answers = begin("answers");
     answers.said = at + 1.5;
-    shining = [at + 1.6, at + 4.2];
+    shining = [at + 1.7, at + 4.5];
     answers.calm = shining[1] + 0.2;
     at = answers.calm + PEACE;
   }

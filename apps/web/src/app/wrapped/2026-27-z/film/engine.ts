@@ -56,6 +56,8 @@ export interface Scene {
   week: number;
   /** How far the moon shines on chosen prints alone, 0 to 1; without it, on everything. */
   chosen: number;
+  /** How far the moon has come up over them, 0 to 1. */
+  risen: number;
   /** How much of the moon each print has then, 0 to 1; null when nothing is chosen. */
   lights: Float32Array | null;
   /** How much snow falls. */
@@ -1581,6 +1583,7 @@ export async function createEngine(
       gl.uniform1i(at[name as string], unit);
     }
     gl.uniform1f(at.uLit, glows === null ? 0 : scene.chosen);
+    gl.uniform1f(at.uRisen, scene.risen);
     ground.bind(at, 7, scene.light);
     // Bind opaque foreground sheets (units 13 & 14) so GROUND skips pixels fully covered by people or houses.
     gl.activeTexture(gl.TEXTURE13);
