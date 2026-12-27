@@ -1408,6 +1408,8 @@ export async function createEngine(
       }
     }
     if (scene.drive != null) {
+      // The camera goes everywhere, so the golem is covered by depth like the rest.
+      golem.draw(scene, view, null);
       // Depth-test field trees, fences and 24 hour posts against the house, village and driving car.
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -1553,8 +1555,7 @@ export async function createEngine(
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     if (scene.drive != null && house !== null) {
-      // Trees, fences and posts were already depth-tested inside house.map while driving.
-      golem.draw(scene, view, true);
+      // Golem, trees, fences and posts were already depth-tested inside house.map while driving.
       const [left, under, across, high] = house.place;
       gl.viewport(left, under, across, high);
       gl.useProgram(lay.program);
@@ -1564,9 +1565,6 @@ export async function createEngine(
       gl.bindVertexArray(empty);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.viewport(0, 0, canvas.width, canvas.height);
-      if (golem.place() !== null) {
-        golem.draw(scene, view, false);
-      }
       gl.disable(gl.BLEND);
       person.draw(true);
       return;

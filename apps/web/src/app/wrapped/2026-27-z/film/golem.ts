@@ -12,6 +12,7 @@
  *   golem.shadow(scene, view)  in drawFall, after the people, while the mask is bound
  *   golem.draw(scene, view, true)   what is behind the house, right before it
  *   golem.draw(scene, view, false)  the rest, after house and fences
+ *   golem.draw(scene, view, null)   while driving: all of it, with its depth, between house, car and trees
  * Each is one instanced draw. All set the program, the array and the blending
  * they need; `draw` leaves the blending as drawThings has it, `shadow` leaves it off.
  */
@@ -2212,7 +2213,7 @@ const BOX_FRAGMENT = /* glsl */ `
 precision highp float; precision highp int;
 flat in vec4 vAt, vHalf, vTurn, vDye; flat in float vShare, vHome; in vec2 vN; layout(location=0) out vec4 o;
 uniform vec3 uCam, uRight, uUp, uForward, uLight, uSource, uSky, uHorizon; uniform vec2 uTan, uSize;
-uniform float uExposure, uNightly, uHaze; uniform vec4 uBlocks[${(BLOCKS * 3).toString()}]; uniform int uBlocked; uniform sampler2D uSkin;
+uniform float uExposure, uNightly, uHaze, uDeep; uniform vec4 uBlocks[${(BLOCKS * 3).toString()}]; uniform int uBlocked; uniform sampler2D uSkin;
 ${TURNED}
 ${THROUGH}
 ${FILM}
@@ -2273,17 +2274,20 @@ vec3 lit(int axis, vec3 at, vec3 d, float px){
   about+=uNightly*.22*source*uLight.z;                 // by night the snow around it gives a little more
   return c*(source*sun+about)+dark*vDye.a*uNightly*(skin==${SKIN.picture.toString()}?1.:0.)*vec3(1.75,.86,.24);
 }
+/** How deep in the picture a point so far along a ray is, as house, car and trees have it. */
+float deep(float way, vec3 dir){ return clamp(1.-2./max(way*dot(dir,uForward),2.),0.,1.); }
 void main(){
-  vec3 dir=normalize(uForward+uRight*vN.x*uTan.x+uUp*vN.y*uTan.y);
+  vec3 dir=normalize(uForward+uRight*vN.x*uTan.x+uUp*vN.y*uTan.y); gl_FragDepth=0.;
   if(vAt.w>${(SKIN.hollow - 0.5).toFixed(1)}){
     if(dir.z>-1e-4) discard;
     float hit=-uCam.z/dir.z; vec3 w=uCam+dir*hit; float px=hit*uTan.y*2./uSize.y;
+    gl_FragDepth=deep(hit+.4,dir);     // feet stand in it
     vec2 l=back(vTurn,vec3(w.xy-vAt.xy,0.)).xy, span=max(vHalf.xy,vec2(px*.85));
     vec2 q=vec2(l.x/span.x,l.y/(span.y*(.92+.16*clamp(l.x/span.x,-1.,1.))));
     float dist=length(q), soft=max(px*.85/max(span.y,1e-4),.18);
     float pit=1.-smoothstep(1.-soft,1.+soft,dist), rim=exp(-pow((dist-1.15)/.26,2.));
     float cover=clamp(vHalf.z*22.,0.,1.);
-    if(vHome>0.) for(int k=0;k<SPREAD.length();k++){ float t=through(w,-dir,k); cover*=1.-clamp(t/max(length(vec2(dFdx(t),dFdy(t))),1e-5)+.5,0.,1.); }
+    if(vHome>0.&&uDeep<.5) for(int k=0;k<SPREAD.length();k++){ float t=through(w,-dir,k); cover*=1.-clamp(t/max(length(vec2(dFdx(t),dFdy(t))),1e-5)+.5,0.,1.); }
     if(cover<.01) discard;
     vec2 toSun=normalize(uLight.xy+vec2(1e-5));
     float litRim=smoothstep(-.2,.8,dot(normalize(w.xy-vAt.xy+vec2(1e-5)),toSun));
@@ -2304,7 +2308,8 @@ void main(){
   vec3 lead=a-max(a.yzx,a.zxy), gx=dFdx(lead), gy=dFdy(lead), part=clamp(lead/max(sqrt(gx*gx+gy*gy),vec3(1e-6))+.5,0.,1.);
   float cover=vShare*clamp(gap/max(length(vec2(dFdx(gap),dFdy(gap))),1e-6)+.5,0.,1.); 
   // House, little roof and car stand before it: they are in the picture already.
-  if(vHome>0.) for(int k=0;k<SPREAD.length();k++){ float t=through(uCam+dir*(off+near),-dir,k); cover*=1.-clamp(t/max(length(vec2(dFdx(t),dFdy(t))),1e-5)+.5,0.,1.); }
+  gl_FragDepth=deep(off+near,dir);
+  if(vHome>0.&&uDeep<.5) for(int k=0;k<SPREAD.length();k++){ float t=through(uCam+dir*(off+near),-dir,k); cover*=1.-clamp(t/max(length(vec2(dFdx(t),dFdy(t))),1e-5)+.5,0.,1.); }
   if(cover<.01) discard;
   vec3 c=vec3(0.); float sum=0.;
   for(int s=0;s<3;s++) if(part[s]>.01){ c+=part[s]*lit(s,clamp(from+d*a[s],-vHalf.xyz,vHalf.xyz),d,px); sum+=part[s]; }
@@ -2412,6 +2417,7 @@ export type GolemScene = Pick<
   | "haze"
   | "chosen"
   | "edge"
+  | "drive"
 >;
 
 /** `skin` is the picture of the golem: a net for each box, see `pictured`. */
@@ -2539,7 +2545,8 @@ export function createGolemPass(
         continue;
       }
       // A lifted golem above the house roof draws in front of the house.
-      const behind = data[at + 1] > plan.behind && data[at + 2] < 2.2;
+      const behind =
+        scene.drive == null && data[at + 1] > plan.behind && data[at + 2] < 2.2;
       hidden += behind ? 1 : 0;
       const reach =
         Math.hypot(
@@ -2649,10 +2656,11 @@ export function createGolemPass(
       gl.disable(gl.BLEND);
       gl.bindVertexArray(null);
     },
-    draw: (scene: GolemScene, view: View, behind: boolean) => {
+    /** What is behind the house or the rest of it; null for all of it at once, tested by depth. */
+    draw: (scene: GolemScene, view: View, behind: boolean | null) => {
       const all = fill(scene, view);
-      const first = behind ? 0 : hidden;
-      const count = behind ? hidden : all - hidden;
+      const first = behind === false ? hidden : 0;
+      const count = (behind === true ? hidden : all) - first;
       if (count === 0) {
         return;
       }
@@ -2675,6 +2683,7 @@ export function createGolemPass(
       gl.uniform1f(at.uNightly, scene.night);
       gl.uniform1f(at.uExposure, 1);
       gl.uniform1f(at.uHaze, scene.haze);
+      gl.uniform1f(at.uDeep, behind === null ? 1 : 0);
       const { house } = scene.golem.plan;
       gl.uniform4f(at.uHouse, house[0], house[1], ALONG[0], ALONG[1]);
       let blocked = 0;
