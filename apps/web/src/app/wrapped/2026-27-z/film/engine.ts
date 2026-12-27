@@ -1,7 +1,7 @@
 import * as THREE from "three";
 
 import type { Drawing } from "./draw";
-import type { CarPose, TrackBuffer } from "./drive";
+import type { CarPose } from "./drive";
 import type { Figures } from "./figures";
 import { loadGray, loadMesh, loadPicture } from "./gl";
 import type { Acting } from "./golem";
@@ -9,12 +9,14 @@ import { landOf } from "./land";
 import type { Camera, Vec3, View } from "./math";
 import { clamp, smooth, viewOf } from "./math";
 import { loadPeople } from "./person";
+import type { Segments } from "./segments";
 import { DUNE_FRAGMENT, FULL_VERTEX, GROUND_FRAGMENT } from "./shaders";
 import { createThreeDrive } from "./three/drive";
 import { createThreeGolem } from "./three/golem";
 import { createThreeGrass } from "./three/grass";
 import { createThreeGround } from "./three/ground";
 import { createThreeHouse } from "./three/house";
+import { createLaid } from "./three/laid";
 import { createThreePeople } from "./three/person";
 import { createThreePrints } from "./three/prints";
 import type { Bounds } from "./three/shared";
@@ -35,6 +37,7 @@ import {
   syncCamera,
 } from "./three/shared";
 import { createThreeSticks } from "./three/sticks";
+import { SHADOW_SIZE, createSun, steady } from "./three/sun";
 import { createThreeVillage } from "./three/village";
 import { createThreeWeather } from "./three/weather";
 import { aroundVillage } from "./village";
@@ -84,7 +87,7 @@ export interface Scene {
   /** Moving car while driving; absent during the normal film. */
   drive?: CarPose | null;
   /** Persistent tyre tracks pressed into the snow. */
-  tracks?: TrackBuffer | null;
+  tracks?: Segments | null;
 }
 
 /**
@@ -99,24 +102,22 @@ const THREE_GROUND_FRAGMENT = GROUND_FRAGMENT.replace(
 uniform mat4 uViewProj;
 uniform highp sampler2DShadow uShadowMap;
 uniform mat4 uShadowMatrix;
-uniform vec2 uShadowTexel;
 uniform float uHasShadow, uShadowBias;
+/** A soft edge five dots wide, out of nine looks: it moves evenly, never from dot to dot. */
 float sampleThreeShadow(vec3 wp){
   if(uHasShadow<.5) return 1.;
-  vec4 sc=uShadowMatrix*vec4(wp,1.);
-  vec3 pr=sc.xyz/sc.w;
+  vec4 sc=uShadowMatrix*vec4(wp,1.); vec3 pr=sc.xyz/sc.w;
   if(pr.x<=.002||pr.x>=.998||pr.y<=.002||pr.y>=.998||pr.z<=0.||pr.z>=1.) return 1.;
-  float zRef=pr.z-uShadowBias;
+  const float SIZE=${SHADOW_SIZE.toFixed(1)}; vec2 at=pr.xy*SIZE, base=floor(at+.5), f=at+.5-base; base=(base-.5)/SIZE;
+  vec2 w[3]=vec2[3](4.-3.*f,vec2(7.),1.+3.*f), d[3]=vec2[3]((3.-2.*f)/w[0]-2.,(3.+f)/7.,f/w[2]+2.);
   float sum=0.;
-  for(int dy=-1;dy<=1;dy++) for(int dx=-1;dx<=1;dx++){
-    sum+=texture(uShadowMap,vec3(pr.xy+vec2(dx,dy)*uShadowTexel,zRef));
-  }
-  return sum/9.;
+  for(int y=0;y<3;y++) for(int x=0;x<3;x++) sum+=w[x].x*w[y].y*texture(uShadowMap,vec3(base+vec2(d[x].x,d[y].y)/SIZE,pr.z-uShadowBias));
+  return sum/144.;
 }`,
 )
   .replace(
-    "float shade=mix(1.,falls,mix(.96,mix(.32,.22,smoothstep(.06,.16,px)),uNightly))*mix(1.,lies,mix(1.,.26,uNightly));",
-    "float s3=sampleThreeShadow(vec3(p,z)); float shade=mix(1.,falls*s3,mix(.96,mix(.32,.22,smoothstep(.06,.16,px)),uNightly))*mix(1.,lies,mix(1.,.26,uNightly));",
+    "float shade=mix(1.,falls,",
+    "falls*=sampleThreeShadow(vec3(p,z)); float shade=mix(1.,falls,",
   )
   .replace(
     "o=vec4(f,1.);",
@@ -353,6 +354,7 @@ export async function createEngine(
   let shadeRT: THREE.WebGLRenderTarget | null = null;
   let shadeKey = "";
   let shadeBox: Bounds = [0, 0, 1, 1];
+  let shadeHalf: [number, number] = [0, 0];
   const ensureShadeRT = () => {
     const [w, h] = canvas.height > canvas.width ? [512, 1024] : [1024, 512];
     if (shadeRT?.width === w && shadeRT.height === h) {
@@ -377,14 +379,8 @@ export async function createEngine(
   // Main Three.js 3D scene + camera + directional light with shadow map.
   const worldScene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(45, 1, 0.2, 1500);
-  const sunLight = new THREE.DirectionalLight(0xff_ff_ff, 1);
-  sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
-  sunLight.shadow.camera.up.set(0, 0, 1);
-  sunLight.shadow.camera.near = 1;
-  sunLight.shadow.camera.far = 600;
-  sunLight.shadow.bias = -0.0004;
-  sunLight.shadow.normalBias = 0.02;
+  const sun = createSun();
+  const sunLight = sun.light;
   worldScene.add(sunLight);
   worldScene.add(sunLight.target);
 
@@ -393,13 +389,19 @@ export async function createEngine(
   paint.close();
   worldScene.add(house.mesh);
 
+  const laid = createLaid();
   const villagePass =
-    walk.village === null ? null : createThreeVillage(walk.village);
+    walk.village === null ? null : createThreeVillage(walk.village, laid);
   if (villagePass !== null) {
     worldScene.add(villagePass.group);
   }
 
-  const sticksPass = createThreeSticks(field.trees, field.fences, field.house);
+  const sticksPass = createThreeSticks(
+    field.trees,
+    field.fences,
+    field.house,
+    laid,
+  );
   worldScene.add(sticksPass.group);
 
   const grassPass = createThreeGrass(field.grass, field.lane, ground.heights);
@@ -477,13 +479,11 @@ export async function createEngine(
       uShare: { value: 1 },
       uGrain: { value: 0 },
       uHaze: { value: 0 },
-      uMasked: { value: 0 },
       uLane: { value: new THREE.Vector2(field.lane[0], field.lane[1]) },
       uHouse: { value: new THREE.Vector2(field.house[0], field.house[1]) },
       uViewProj: { value: viewProjMat },
       uShadowMap: { value: dummyShadowTex },
       uShadowMatrix: { value: shadowMatrix },
-      uShadowTexel: { value: new THREE.Vector2(1 / 2048, 1 / 2048) },
       uHasShadow: { value: 0 },
       uShadowBias: { value: 0.0005 },
     },
@@ -508,83 +508,6 @@ export async function createEngine(
   };
   worldScene.add(groundMesh);
 
-  const shadowCorner = new THREE.Vector3();
-  const fitShadowCamera = (
-    boxNow: Bounds,
-    light: readonly [number, number, number],
-  ) => {
-    const [cx, cy, hx, hy] = boxNow;
-    const [lx, ly, lz] = light;
-    const maxH = 10;
-    const safeZ = Math.max(lz, 0.08);
-    const extensionX = (lx / safeZ) * maxH;
-    const extensionY = (ly / safeZ) * maxH;
-    const minX = cx - hx + Math.min(0, extensionX) - 2;
-    const maxX = cx + hx + Math.max(0, extensionX) + 2;
-    const minY = cy - hy + Math.min(0, extensionY) - 2;
-    const maxY = cy + hy + Math.max(0, extensionY) + 2;
-    const midX = (minX + maxX) / 2;
-    const midY = (minY + maxY) / 2;
-    const diag = Math.hypot(maxX - minX, maxY - minY);
-    const distance = Math.max(140, diag * 1.15);
-
-    sunLight.target.position.set(midX, midY, 2);
-    sunLight.position.set(
-      midX + lx * distance,
-      midY + ly * distance,
-      2 + lz * distance,
-    );
-    sunLight.updateMatrixWorld();
-    sunLight.target.updateMatrixWorld();
-
-    const sCam = sunLight.shadow.camera;
-    sCam.position.copy(sunLight.position);
-    sCam.lookAt(sunLight.target.position);
-    sCam.updateMatrixWorld(true);
-
-    let sMinX = Infinity;
-    let sMaxX = -Infinity;
-    let sMinY = Infinity;
-    let sMaxY = -Infinity;
-    let sMinZ = Infinity;
-    let sMaxZ = -Infinity;
-    for (const x of [minX, maxX]) {
-      for (const y of [minY, maxY]) {
-        for (const z of [-1, maxH + 1]) {
-          shadowCorner.set(x, y, z).applyMatrix4(sCam.matrixWorldInverse);
-          sMinX = Math.min(sMinX, shadowCorner.x);
-          sMaxX = Math.max(sMaxX, shadowCorner.x);
-          sMinY = Math.min(sMinY, shadowCorner.y);
-          sMaxY = Math.max(sMaxY, shadowCorner.y);
-          sMinZ = Math.min(sMinZ, shadowCorner.z);
-          sMaxZ = Math.max(sMaxZ, shadowCorner.z);
-        }
-      }
-    }
-    const spanX = Math.max(4, sMaxX - sMinX);
-    const spanY = Math.max(4, sMaxY - sMinY);
-    const texelX = spanX / 2048;
-    const texelY = spanY / 2048;
-    sCam.left = Math.floor(sMinX / texelX) * texelX;
-    sCam.right = sCam.left + Math.ceil(spanX / texelX) * texelX;
-    sCam.bottom = Math.floor(sMinY / texelY) * texelY;
-    sCam.top = sCam.bottom + Math.ceil(spanY / texelY) * texelY;
-    sCam.near = Math.max(1, -sMaxZ - 12);
-    sCam.far = Math.max(sCam.near + 20, -sMinZ + 12);
-    sCam.updateProjectionMatrix();
-    const depthSpan = sCam.far - sCam.near;
-    groundMat.uniforms.uShadowBias.value = Math.max(
-      0.0003,
-      (0.06 + 0.04 / safeZ) / depthSpan,
-    );
-    const softRadius = 1 + 0.55 * smooth(0.15, 0.8, 1 - lz);
-    (groundMat.uniforms.uShadowTexel.value as THREE.Vector2).set(
-      softRadius / 2048,
-      softRadius / 2048,
-    );
-    return Math.max(texelX, texelY);
-  };
-
   // Pre-compile all shaders before returning so there is zero runtime shader stall,
   // temporarily showing hidden meshes (car, flakes, trail, village LODs) during compileAsync.
   const savedVisibility = new Map<THREE.Object3D, boolean>();
@@ -600,6 +523,7 @@ export async function createEngine(
       worldScene,
     ),
     renderer.compileAsync(duneScene, CLIP_CAMERA),
+    renderer.compileAsync(laid.scene, CLIP_CAMERA),
     renderer.compileAsync(golemPass.trailScene, CLIP_CAMERA),
     renderer.compileAsync(weatherPass.cloudScene, CLIP_CAMERA),
     ...printsPass.compileScenes.map(async (s) =>
@@ -747,14 +671,25 @@ export async function createEngine(
     // 3. Terrain drift, yard & cloud shade map.
     const sRT = ensureShadeRT();
     const boxNow = groundOf(scene.camera, view, 1.05);
+    // Its dots stay where they are in the field too: it moves by many of them at once, or not at all.
+    shadeHalf = [
+      steady(boxNow[2] * (1 + 16 / sRT.width), shadeHalf[0]),
+      steady(boxNow[3] * (1 + 16 / sRT.height), shadeHalf[1]),
+    ];
+    const [strideX, strideY] = [
+      (shadeHalf[0] * 32) / sRT.width,
+      (shadeHalf[1] * 32) / sRT.height,
+    ];
+    const largeBox: Bounds = [
+      Math.round(boxNow[0] / strideX) * strideX,
+      Math.round(boxNow[1] / strideY) * strideY,
+      ...shadeHalf,
+    ];
     const keyNow = [
       scene.light[0].toFixed(3),
       scene.light[1].toFixed(3),
       scene.light[2].toFixed(3),
-      Math.round(boxNow[0]),
-      Math.round(boxNow[1]),
-      Math.round(boxNow[2]),
-      Math.round(boxNow[3]),
+      ...largeBox,
       scene.windows.toFixed(2),
       scene.clouds > 0
         ? `${scene.clouds.toFixed(2)}@${scene.time.toFixed(2)}`
@@ -762,7 +697,7 @@ export async function createEngine(
     ].join(" ");
     if (keyNow !== shadeKey) {
       shadeKey = keyNow;
-      shadeBox = boxNow;
+      shadeBox = largeBox;
       (duneMat.uniforms.uShadeBox.value as THREE.Vector4).set(...shadeBox);
       setVec3(duneMat.uniforms.uLight.value as THREE.Vector3, scene.light);
       duneMat.uniforms.uWindows.value = scene.windows;
@@ -773,15 +708,22 @@ export async function createEngine(
     }
 
     // 4. Fit Three.js DirectionalLight shadow frustum & update 3D scene objects.
-    const shadowTexelWorld = fitShadowCamera(boxNow, scene.light);
+    groundMat.uniforms.uShadowBias.value = sun.fit(boxNow, scene.light);
     house.setCarHidden(scene.drive != null, drivePass.houseOnlyCorners);
     house.update(scene, width, tall);
     drivePass.update(scene, width, tall);
-    villagePass?.update(scene, view, width, tall, shadowTexelWorld);
-    sticksPass.update(scene, view, width, tall, shadowTexelWorld);
+    villagePass?.update(scene, view, width, tall);
+    sticksPass.update(scene, view, width, tall);
     grassPass.update(scene, view, width, tall);
     peoplePass.update(scene, view, width, tall);
     weatherPass.updateFlakes(scene, view);
+    const mask = laid.draw(
+      renderer,
+      scene,
+      view,
+      Math.round(refWide / 4) * 4,
+      Math.round(refTall / 4) * 4,
+    );
 
     // 5. Render main Three.js scene to screen.
     renderer.setRenderTarget(null);
@@ -790,6 +732,7 @@ export async function createEngine(
 
     const u = groundMat.uniforms;
     u.uH.value = heightRT.texture;
+    u.uMask.value = mask;
     u.uShadeA.value = sRT.texture;
     u.uShadeB.value = sRT.texture;
     u.uLights.value = glows ?? microTex;
@@ -856,6 +799,7 @@ export async function createEngine(
       house.dispose();
       villagePass?.dispose();
       sticksPass.dispose();
+      laid.dispose();
       grassPass.dispose();
       peoplePass.dispose();
       golemPass.dispose();

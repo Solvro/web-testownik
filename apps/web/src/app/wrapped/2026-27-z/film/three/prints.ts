@@ -1,13 +1,15 @@
 import * as THREE from "three";
 
 import { asideOf } from "../aside";
-import type { Drawing, TrackSegments } from "../draw";
+import type { Drawing } from "../draw";
 import { GROOVE_FRAGMENT, NEAR_FRAGMENT, NEAR_VERTEX } from "../draw";
 import type { Scene } from "../engine";
 import { trailsOf } from "../land";
 import type { Camera, View } from "../math";
 import { clamp, smooth } from "../math";
 import type { Prints } from "../press";
+import type { Segments } from "../segments";
+import { PIECE } from "../segments";
 import {
   FULL_VERTEX,
   LIGHTS_FRAGMENT,
@@ -29,7 +31,8 @@ import {
   setVec3,
 } from "./shared";
 
-const PIECE = 8;
+/** So many pieces of strokes and tracks lie in one buffer: only those in sight are drawn. */
+const BLOCK = 1024;
 
 interface UploadedPrints {
   count: number;
@@ -51,6 +54,111 @@ function buildChunks({ count, place, kind }: Prints): UploadedPrints {
     chunks.push(bounds);
   }
   return { count, place, kind, chunks };
+}
+
+interface Block {
+  mesh: THREE.Mesh;
+  geometry: THREE.InstancedBufferGeometry;
+  buffer: THREE.InstancedInterleavedBuffer;
+  bounds: Bounds;
+}
+
+/** Shows pieces, however many there are; what is there already stays on the graphics card. */
+function createPieces(scene: THREE.Scene, material: THREE.Material) {
+  const blocks: Block[] = [];
+  let epoch = -1;
+  let version = -1;
+  let shown = 0;
+  /** Bounds only ever grow by settled pieces: a pencilled one may go again, but is never far from them. */
+  let done = 0;
+  const add = () => {
+    const buffer = new THREE.InstancedInterleavedBuffer(
+      new Float32Array(BLOCK * PIECE),
+      PIECE,
+      1,
+    );
+    buffer.setUsage(THREE.DynamicDrawUsage);
+    const geometry = createQuadInstancedGeometry();
+    geometry.setAttribute(
+      "aEnds",
+      new THREE.InterleavedBufferAttribute(buffer, 4, 0),
+    );
+    geometry.setAttribute(
+      "aKind",
+      new THREE.InterleavedBufferAttribute(buffer, 4, 4),
+    );
+    geometry.instanceCount = 0;
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    const block: Block = {
+      mesh,
+      geometry,
+      buffer,
+      bounds: [Infinity, Infinity, -Infinity, -Infinity],
+    };
+    blocks.push(block);
+    return block;
+  };
+  // One from the beginning, so that its program is made while everything loads.
+  add();
+  return {
+    update: (pieces: Segments | null, view: View) => {
+      if (pieces === null) {
+        shown = 0;
+        version = -1;
+        done = 0;
+      } else if (pieces.version !== version || pieces.epoch !== epoch) {
+        if (pieces.epoch !== epoch) {
+          epoch = pieces.epoch;
+          done = 0;
+        }
+        version = pieces.version;
+        shown = pieces.count;
+        const { data } = pieces;
+        for (let first = done; first < shown; ) {
+          const at = Math.floor(first / BLOCK);
+          const from = first - at * BLOCK;
+          const many = Math.min(shown - first, BLOCK - from);
+          const { buffer, bounds } = blocks.at(at) ?? add();
+          if (from === 0) {
+            bounds[0] = bounds[1] = Infinity;
+            bounds[2] = bounds[3] = -Infinity;
+          }
+          for (let k = first; k < first + many; k++) {
+            const reach = data[k * PIECE + 4] * 3;
+            for (const end of [0, 2]) {
+              const x = data[k * PIECE + end];
+              const y = data[k * PIECE + end + 1];
+              bounds[0] = Math.min(bounds[0], x - reach);
+              bounds[1] = Math.min(bounds[1], y - reach);
+              bounds[2] = Math.max(bounds[2], x + reach);
+              bounds[3] = Math.max(bounds[3], y + reach);
+            }
+          }
+          buffer.array.set(
+            data.subarray(first * PIECE, (first + many) * PIECE),
+            from * PIECE,
+          );
+          buffer.addUpdateRange(from * PIECE, many * PIECE);
+          buffer.needsUpdate = true;
+          first += many;
+        }
+        done = pieces.settled;
+      }
+      for (const [index, { mesh, geometry, bounds }] of blocks.entries()) {
+        const many = clamp(shown - index * BLOCK, 0, BLOCK);
+        geometry.instanceCount = many;
+        mesh.visible = many > 0 && inSight(view, bounds);
+      }
+      return shown;
+    },
+    dispose: () => {
+      for (const { geometry } of blocks) {
+        geometry.dispose();
+      }
+    },
+  };
 }
 
 export function createThreePrints(
@@ -169,25 +277,6 @@ export function createThreePrints(
 
   // Drawing + car tracks pass (NEAR -> GROOVE).
   const fullGeo = createFullscreenGeometry();
-  const nearGeo = createQuadInstancedGeometry();
-  let nearCap = 256;
-  let nearData = new Float32Array(nearCap * PIECE);
-  let nearInterleaved = new THREE.InstancedInterleavedBuffer(
-    nearData,
-    PIECE,
-    1,
-  );
-  nearInterleaved.setUsage(THREE.DynamicDrawUsage);
-  nearGeo.setAttribute(
-    "aEnds",
-    new THREE.InterleavedBufferAttribute(nearInterleaved, 4, 0),
-  );
-  nearGeo.setAttribute(
-    "aKind",
-    new THREE.InterleavedBufferAttribute(nearInterleaved, 4, 4),
-  );
-  nearGeo.instanceCount = 0;
-
   const nearMat = new THREE.RawShaderMaterial({
     glslVersion: THREE.GLSL3,
     vertexShader: NEAR_VERTEX,
@@ -205,9 +294,8 @@ export function createThreePrints(
     blendDst: THREE.OneFactor,
   });
   const nearScene = new THREE.Scene();
-  const nearMesh = new THREE.Mesh(nearGeo, nearMat);
-  nearMesh.frustumCulled = false;
-  nearScene.add(nearMesh);
+  const strokes = createPieces(nearScene, nearMat);
+  const wheels = createPieces(nearScene, nearMat);
 
   const grooveMat = new THREE.RawShaderMaterial({
     glslVersion: THREE.GLSL3,
@@ -302,61 +390,6 @@ export function createThreePrints(
     return nearRT;
   };
 
-  let lastDrawVersion = -1;
-  let lastTrackVersion = -1;
-  let cachedNearCount = 0;
-
-  const updateNearBuffer = (drawing: Drawing, tracks: TrackSegments | null) => {
-    const tCount = tracks === null ? 0 : tracks.count;
-    const tVersion = tracks === null ? -1 : tracks.version;
-    if (drawing.version === lastDrawVersion && tVersion === lastTrackVersion) {
-      return cachedNearCount;
-    }
-    lastDrawVersion = drawing.version;
-    lastTrackVersion = tVersion;
-    const drawCount = drawing.strokes.reduce(
-      (sum, s) => sum + s.pieces.length / PIECE,
-      0,
-    );
-    const total = drawCount + tCount;
-    cachedNearCount = total;
-    if (total === 0) {
-      nearGeo.instanceCount = 0;
-      return 0;
-    }
-    if (total > nearCap) {
-      nearCap = Math.max(total, nearCap * 2);
-      nearData = new Float32Array(nearCap * PIECE);
-      nearInterleaved = new THREE.InstancedInterleavedBuffer(
-        nearData,
-        PIECE,
-        1,
-      );
-      nearInterleaved.setUsage(THREE.DynamicDrawUsage);
-      nearGeo.setAttribute(
-        "aEnds",
-        new THREE.InterleavedBufferAttribute(nearInterleaved, 4, 0),
-      );
-      nearGeo.setAttribute(
-        "aKind",
-        new THREE.InterleavedBufferAttribute(nearInterleaved, 4, 4),
-      );
-    }
-    let at = 0;
-    for (const stroke of drawing.strokes) {
-      nearData.set(stroke.pieces, at);
-      at += stroke.pieces.length;
-    }
-    if (tracks !== null && tCount > 0) {
-      nearData.set(tracks.data.subarray(0, tCount * PIECE), at);
-    }
-    nearInterleaved.clearUpdateRanges();
-    nearInterleaved.addUpdateRange(0, total * PIECE);
-    nearInterleaved.needsUpdate = true;
-    nearGeo.instanceCount = total;
-    return total;
-  };
-
   const drawGroup = (
     renderer: THREE.WebGLRenderer,
     group: UploadedPrints,
@@ -443,14 +476,15 @@ export function createThreePrints(
     renderDrawing: (
       renderer: THREE.WebGLRenderer,
       drawing: Drawing,
-      tracks: TrackSegments | null,
+      tracks: Segments | null,
       into: THREE.WebGLRenderTarget,
       camera: Camera,
       view: View,
       pixel: number,
       deep: number,
     ) => {
-      const count = updateNearBuffer(drawing, tracks);
+      const count =
+        strokes.update(drawing.pieces, view) + wheels.update(tracks, view);
       if (count === 0) {
         return;
       }
@@ -508,7 +542,8 @@ export function createThreePrints(
       lightGeo.dispose();
       lightMat.dispose();
       fullGeo.dispose();
-      nearGeo.dispose();
+      strokes.dispose();
+      wheels.dispose();
       nearMat.dispose();
       grooveMat.dispose();
       paws.dispose();

@@ -542,6 +542,9 @@ export function createThreePeople(
       bucket.furGeometry.setAttribute("aOwn", bucket.ownAttribute);
       bucket.furGeometry.setAttribute("aSeen", bucket.seenAttribute);
     }
+    // Otherwise three.js goes on drawing no more than there was room for at first.
+    bucket.bodyGeometry.dispose();
+    bucket.furGeometry?.dispose();
   };
 
   const syncMaterial = (

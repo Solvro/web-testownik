@@ -143,7 +143,7 @@ uniform mat3 uGround; uniform vec3 uCam, uRight, uUp, uForward; uniform vec2 uTa
 uniform float uOver, uTime, uExposure, uRelief, uSteps, uNightly, uRefTall, uHasPrints;
 uniform vec3 uLight, uHorizon, uSource, uSky;         // direction, sun or moon, sky
 uniform vec4 uBoxA, uBoxB; uniform float uShare;      // two maps of what is large, one a moment older: centre, half size
-uniform float uGrain, uHaze, uMasked; uniform sampler2D uLights, uCoverA, uCoverB;
+uniform float uGrain, uHaze; uniform sampler2D uLights, uCoverA, uCoverB;
 uniform vec4 uCoverBoxA, uCoverBoxB;
 ${MOONLIT}
 
@@ -291,8 +291,8 @@ void main(){
   // 6. what stands between the snow and the light: drifts, trees, the house, people
   // Their shadows are kept as they fall on flat ground: from a bank, look where this ray of light would end.
   vec2 lands=p-to*(z/max(rise,.02)); float falls=abs(z)>.004?largeAt(lands).r:large.r;
+  { vec3 r=vec3(lands-uCam.xy,-uCam.z); vec2 at=vec2(dot(r,uRight)/uTan.x,dot(r,uUp)/uTan.y)/dot(r,uForward); falls*=texture(uMask,at*.5+.5).r; }
   float shade=mix(1.,falls,mix(.96,mix(.32,.22,smoothstep(.06,.16,px)),uNightly))*mix(1.,lies,mix(1.,.26,uNightly)); open*=large.g;
-  if(uMasked>0.){ vec3 r=vec3(lands-uCam.xy,-uCam.z); vec2 at=vec2(dot(r,uRight)/uTan.x,dot(r,uUp)/uTan.y)/dot(r,uForward); shade*=1.-texture(uMask,at*.5+.5).r*mix(1.,.4,uNightly); }
   open*=1.-mix(.5,.7,smoothstep(.05,.1,px))*cover*smoothstep(.018,.055,px)*(1.-.7*faces);
   // 7. light. Snow scatters nearly everything, a little less red than blue.
   vec3 albedo=vec3(.905,.935,.962)*mix(vec3(1.),mix(vec3(.80,.87,.94),vec3(.66,.72,.80),smoothstep(.03,.12,px)),glaze);
