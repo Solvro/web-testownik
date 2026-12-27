@@ -21,11 +21,10 @@ import seedrandom from "seedrandom";
 import type { Scene } from "./engine";
 import type { Field } from "./field";
 import { ALONG, inYard } from "./field";
-import { createProgram } from "./gl";
 import type { Point } from "./lines";
-import type { Vec3, View } from "./math";
+import type { Vec3 } from "./math";
 import { clamp, ease, mix, smooth } from "./math";
-import { MOONLIT, NOISE } from "./shaders";
+import { NOISE } from "./shaders";
 
 /**
  * Numbers of one box: middle x, y, z, skin; half its length (forward), width
@@ -52,6 +51,8 @@ export const SKIN = {
    * each of the nine blocks round it, row by row, where there is one too.
    */
   layer: 7,
+  /** Round: a snowball. */
+  ball: 8,
 } as const;
 
 /**
@@ -1792,7 +1793,7 @@ function addPuff(
         crumbs[at] * 5 + since * 4,
         since * 6,
       );
-      part(boxes, SKIN.snow, WHITE, 0, 0, 0, half, half, half, 0, 0, 0, k);
+      part(boxes, SKIN.ball, WHITE, 0, 0, 0, half, half, half, 0, 0, 0, k);
     }
   }
 }
@@ -2009,7 +2010,7 @@ export function golemBoxes(
         share * 5,
         share * 7,
       );
-      part(into, SKIN.snow, WHITE, 0, 0, 0, 0.16, 0.16, 0.16, 0, 0, 0, 11);
+      part(into, SKIN.ball, WHITE, 0, 0, 0, 0.19, 0.19, 0.19, 0, 0, 0, 11);
     }
     addPuff(
       plan,
@@ -2137,11 +2138,6 @@ export function planGolem(
   };
 }
 
-/** Blocks that throw a shadow on the figures themselves: three of the golem, two of the skeleton. */
-const BLOCKS = 5;
-/** Edge of the picture in texels. */
-const PICTURE = 64;
-
 /** The same as in shaders.ts, see golem.spec.ts. */
 export const FILM = /* glsl */ `
 vec3 film(vec3 c){
@@ -2154,210 +2150,7 @@ vec3 film(vec3 c){
 export const EDGES = /* glsl */ `
 vec3 edges(vec3 f, vec2 n, float night){ float v=length(n*vec2(.75,.85)); return f*(1.-mix(vec3(.13),vec3(.62,.54,.40),night)*v*v*mix(v,1.,night*.3)); }`;
 
-const BOX_IN = /* glsl */ `
-layout(location=0) in vec4 aAt; layout(location=1) in vec4 aHalf; layout(location=2) in vec4 aTurn; layout(location=3) in vec4 aDye;
-flat out vec4 vAt, vHalf, vTurn, vDye; flat out float vShare, vHome; uniform vec4 uHouse;
-/** Whether it stands so near to the house that something there may cover it. */
-float home(vec2 p){ p-=uHouse.xy; return step(abs(p.x*uHouse.w-p.y*uHouse.z+1.),7.5)*step(abs(dot(p,uHouse.zw)),14.); }`;
-const TURNED = /* glsl */ `
-vec3 turned(vec4 q, vec3 v){ return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v); }
-vec3 back(vec4 q, vec3 v){ return turned(vec4(-q.xyz,q.w),v); }
-/** Never quite along a face. */
-vec3 askew(vec3 d){ return mix(d,vec3(1e-5),lessThan(abs(d),vec3(1e-5))); }
-/** How large a box looks from there. */
-float looks(vec3 d, vec3 h){ d=abs(d); return d.x*h.y*h.z+d.y*h.x*h.z+d.z*h.x*h.y; }`;
-
-const list = (type: string, rows: readonly (readonly number[])[]) =>
-  `${type}[${rows.length.toString()}](${rows.map((row) => `${type}(${row.map((value) => value.toFixed(4)).join(",")})`).join(",")})`;
-/** How many metres of a ray go through one of the solids; less than 0 if none. */
-const THROUGH = /* glsl */ `
-uniform vec4 uHouse;
-const vec4 SPREAD[${SOLIDS.length.toString()}]=${list(
-  "vec4",
-  SOLIDS.map((solid) => solid.slice(0, 4)),
-)}, RISE[${SOLIDS.length.toString()}]=${list(
-  "vec4",
-  SOLIDS.map((solid) => solid.slice(4)),
-)};
-float through(vec3 p, vec3 d, int k){
-  mat2 yard=mat2(uHouse.w,uHouse.z,-uHouse.z,uHouse.w); vec4 a=SPREAD[k], b=RISE[k]; vec2 c=vec2(cos(b.w),sin(b.w)); mat2 own=mat2(c.x,-c.y,c.y,c.x);
-  p.xy=own*(yard*(p.xy-uHouse.xy)-a.xy); d.xy=own*(yard*d.xy); d=askew(d);
-  vec2 m=-p.xy/d.xy, r=abs(a.zw/d.xy); float from=max(0.,max(m.x-r.x,m.y-r.y)), to=min(m.x+r.x,m.y+r.y), low=(b.x-p.z)/d.z;
-  if(d.z>0.) from=max(from,low); else to=min(to,low);
-  for(float s=-1.;s<2.;s+=2.){ float up=d.z+s*b.z*d.x, t=(b.y-p.z-s*b.z*p.x)/up; if(up>0.) to=min(to,t); else from=max(from,t); }
-  return to-from;
-}`;
-
-const HASH = /* glsl */ `
-float hash(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }`;
-
-const BOX_VERTEX = /* glsl */ `
-precision highp float;
-${BOX_IN}
-uniform vec3 uCam, uRight, uUp, uForward; uniform vec2 uTan, uSize; out vec2 vN;
-${TURNED}
-void main(){
-  if(aAt.w>${(SKIN.layer - 0.5).toFixed(1)}){ gl_Position=vec4(2.,2.,2.,1.); return; }
-  bool hollow=aAt.w>${(SKIN.hollow - 0.5).toFixed(1)};
-  vec3 center=hollow?vec3(aAt.xy,0.):aAt.xyz;
-  vAt=aAt; vTurn=aTurn; vDye=aDye; vHome=home(aAt.xy); vec3 r=center-uCam; float px=dot(r,uForward)*uTan.y*2./uSize.y;
-  // Nothing gets thinner than a pixel: it fades instead.
-  vec3 d=back(aTurn,normalize(r)), h=hollow?vec3(max(aHalf.xy,vec2(px*.85))*1.55,0.):max(aHalf.xyz,vec3(px*.5));
-  vHalf=hollow?aHalf:vec4(h,aHalf.w); vShare=hollow?1.:min(1.,looks(d,aHalf.xyz)/looks(d,h));
-  vec2 lo=vec2(9.), hi=vec2(-9.);
-  for(int k=0;k<8;k++){ vec3 v=r+turned(aTurn,(vec3(k&1,(k>>1)&1,k>>2)*2.-1.)*h); vec2 n=vec2(dot(v,uRight),dot(v,uUp))/(uTan*max(dot(v,uForward),.1)); lo=min(lo,n); hi=max(hi,n); }
-  vN=mix(lo-2./uSize,hi+2./uSize,vec2(gl_VertexID&1,gl_VertexID>>1)); gl_Position=vec4(vN,0.,1.);
-}`;
-
-const BOX_FRAGMENT = /* glsl */ `
-precision highp float; precision highp int;
-flat in vec4 vAt, vHalf, vTurn, vDye; flat in float vShare, vHome; in vec2 vN; layout(location=0) out vec4 o;
-uniform vec3 uCam, uRight, uUp, uForward, uLight, uSource, uSky, uHorizon; uniform vec2 uTan, uSize;
-uniform float uExposure, uNightly, uHaze, uDeep; uniform vec4 uBlocks[${(BLOCKS * 3).toString()}]; uniform int uBlocked; uniform sampler2D uSkin;
-${TURNED}
-${THROUGH}
-${FILM}
-${EDGES}
-${MOONLIT}
-${HASH}
-const float ALL=${PICTURE.toFixed(1)};
-/**
- * A side of a box in the picture: the net has the top and the bottom above,
- * then right side, front, left side and back. Hard pixels with an edge as wide
- * as one pixel of the film; from afar the smaller pictures of it.
- */
-vec3 pictured(vec2 net, float n, int side, vec3 p, vec2 wide){
-  vec2 from, span, uv;
-  // An arm is drawn lying across, its length to the right.
-  if(n<1.){ from=side<2?vec2(0.,2.):side<4?vec2(2.,2.):vec2(2.,0.); span=side<2?vec2(2.):vec2(12.,2.); uv=side<2?vec2(p.y,1.-p.z):vec2(p.x,side<4?1.-p.z:p.y); }
-  else { from=n*(side==0?vec2(1.,1.):side==1?vec2(3.,1.):side==2?vec2(2.,1.):side==3?vec2(0.,1.):side==4?vec2(1.,0.):vec2(2.,0.)); span=vec2(n);
-    uv=side==0?vec2(p.y,1.-p.z):side==1?vec2(1.-p.y,1.-p.z):side==2?vec2(1.-p.x,1.-p.z):side==3?vec2(p.x,1.-p.z):vec2(p.y,p.x); }
-  float k=float(textureSize(uSkin,0).x)/ALL; vec2 w=wide*span*k; float lod=clamp(log2(max(w.x,w.y)),0.,2.), e=exp2(lod);
-  vec2 at=uv*span*k/e-.5, c=floor(at), f=clamp((at-c-.5)/max(w/e,vec2(1e-3))+.5,0.,1.);
-  return textureLod(uSkin,(clamp(c+.5+f,vec2(.5),span*k/e-.5)*e/k+from+net)/ALL,lod).rgb;
-}
-// Drawn by hand: rows from the top, one bit for each pixel.
-const int SKULL[8]=int[8](0,0,0,0,102,24,126,0), RIBS[12]=int[12](0,102,0,102,0,102,0,231,231,231,0,129);
-/** Brightness of one pixel, and how dark a hollow it is. */
-vec2 pixel(vec2 c, vec2 n, int side, int skin){
-  c=clamp(c,vec2(0.),n-1.); float r=floor(hash(c+vec2(vHalf.w*7.+float(side)*13.,float(skin)*31.))*4.)/3.; int row=int(n.y)-1-int(c.y), at=int(c.x);
-  if(skin==${SKIN.snow.toString()}) return vec2(.94+.08*r,0.);
-  if(skin==${SKIN.skull.toString()}) return vec2(.80+.24*r,side==0?float((SKULL[row]>>at)&1)*(row==5?.55:1.):0.);
-  if(skin==${SKIN.ribs.toString()}) return vec2(.78+.24*r,side>3?0.:.85*float((RIBS[row]>>(side>1?2:at))&1));
-  return vec2(.70+.38*r,0.);
-}
-/** The same with an edge as wide as one pixel of the film; from afar only the mean. */
-vec2 painted(vec2 uv, vec2 n, vec2 wide, int side, int skin){
-  vec2 at=uv*n-.5, c=floor(at), f=clamp((at-c-.5)/max(wide*n,vec2(1e-3))+.5,0.,1.);
-  return mix(mix(pixel(c,n,side,skin),pixel(c+vec2(1.,0.),n,side,skin),f.x),mix(pixel(c+vec2(0.,1.),n,side,skin),pixel(c+1.,n,side,skin),f.x),f.y);
-}
-/** Light that one side of the box sends to the lens. */
-vec3 lit(int axis, vec3 at, vec3 d, float px){
-  vec3 source=uSource*litAt(vAt.xyz);
-  vec3 m=vec3(0.), h=vHalf.xyz; float s=-sign(d[axis]); m[axis]=s; vec3 n=turned(vTurn,m), p=at/h*.5+.5;
-  int skin=int(vAt.w+.5), side=axis*2+(s>0.?0:1);
-  vec2 uv=axis==0?p.yz:axis==1?p.xz:p.xy, span=2.*(axis==0?h.yz:axis==1?h.xz:h.xy), wide=vec2(px/max(abs(d[axis]),.3))/span;
-  vec3 c; float dark=0.;
-  if(skin==${SKIN.picture.toString()}){ c=pictured(vDye.xy,vDye.z,side,p,wide)*vec3(${WHITE.join(",")}); if(vDye.z==8.&&side==0) dark=1.-smoothstep(.02,.05,c.r); }
-  else { vec2 paint=painted(uv,max(vec2(1.),floor(span/${TEXEL.toString()}+.5)),wide,side,skin); dark=paint.y; c=vDye.rgb*paint.x*mix(1.,.10,dark); }
-  // The blocks of a figure stand in each other's light.
-  vec3 w=vAt.xyz+turned(vTurn,at); float sun=max(dot(n,uLight),0.);
-  if(sun>0.) for(int k=0;k<uBlocked;k++){
-    vec4 q=uBlocks[k*3+2]; vec3 e=askew(back(q,uLight)), i=1./e, a=-back(q,w+n*.012-uBlocks[k*3].xyz)*i, r=abs(i)*uBlocks[k*3+1].xyz;
-    float near=max(max(a.x-r.x,a.y-r.y),a.z-r.z), far=min(min(a.x+r.x,a.y+r.y),a.z+r.z); sun*=1.-smoothstep(0.,.03,far-max(near,.01));
-  }
-  // The shadow of the house, at night as faint as on the snow.
-  if(sun>0.) sun*=1.-smoothstep(0.,.4,through(w,uLight,0))*mix(1.,.4,uNightly);
-  if(skin<2) sun=sun/(1.+2.5*max(sun-uLight.z,0.));     // snow passes part of a strong light on
-  // From below comes what the field throws back, a little less close to the ground.
-  vec3 about=uSky*(.60+.40*n.z)+source*uLight.z*.4*max(-n.z+.5,0.); about*=mix(.80,1.,smoothstep(0.,.4,w.z));
-  about+=uNightly*.22*source*uLight.z;                 // by night the snow around it gives a little more
-  return c*(source*sun+about)+dark*vDye.a*uNightly*(skin==${SKIN.picture.toString()}?1.:0.)*vec3(1.75,.86,.24);
-}
-/** How deep in the picture a point so far along a ray is, as house, car and trees have it. */
-float deep(float way, vec3 dir){ return clamp(1.-2./max(way*dot(dir,uForward),2.),0.,1.); }
-void main(){
-  vec3 dir=normalize(uForward+uRight*vN.x*uTan.x+uUp*vN.y*uTan.y); gl_FragDepth=0.;
-  if(vAt.w>${(SKIN.hollow - 0.5).toFixed(1)}){
-    if(dir.z>-1e-4) discard;
-    float hit=-uCam.z/dir.z; vec3 w=uCam+dir*hit; float px=hit*uTan.y*2./uSize.y;
-    gl_FragDepth=deep(hit+.4,dir);     // feet stand in it
-    vec2 l=back(vTurn,vec3(w.xy-vAt.xy,0.)).xy, span=max(vHalf.xy,vec2(px*.85));
-    vec2 q=vec2(l.x/span.x,l.y/(span.y*(.92+.16*clamp(l.x/span.x,-1.,1.))));
-    float dist=length(q), soft=max(px*.85/max(span.y,1e-4),.18);
-    float pit=1.-smoothstep(1.-soft,1.+soft,dist), rim=exp(-pow((dist-1.15)/.26,2.));
-    float cover=clamp(vHalf.z*22.,0.,1.);
-    if(vHome>0.&&uDeep<.5) for(int k=0;k<SPREAD.length();k++){ float t=through(w,-dir,k); cover*=1.-clamp(t/max(length(vec2(dFdx(t),dFdy(t))),1e-5)+.5,0.,1.); }
-    if(cover<.01) discard;
-    vec2 toSun=normalize(uLight.xy+vec2(1e-5));
-    float litRim=smoothstep(-.2,.8,dot(normalize(w.xy-vAt.xy+vec2(1e-5)),toSun));
-    vec3 snow=vec3(${WHITE.join(",")}), source=uSource*litAt(vec3(w.xy,0.));
-    vec3 hollowCol=snow*(uSky*mix(.40,.28,uNightly)+source*uLight.z*mix(.12,.05,uNightly));
-    vec3 rimCol=snow*(uSky*.85+source*(.35+.55*litRim)*uLight.z);
-    float pitA=pit*mix(.72,.88,uNightly), rimA=rim*(1.-pit)*.24*(.4+.6*litRim);
-    float a=clamp((pitA+rimA)*cover,0.,.92);
-    if(a<.01) discard;
-    vec3 col=mix(mix(rimCol,hollowCol,pitA/max(pitA+rimA,1e-4)),uHorizon,1.-exp(-hit*uHaze));
-    o=vec4(edges(film(col),vN,uNightly),1.)*a;
-    return;
-  }
-  vec3 r=uCam-vAt.xyz; float off=-dot(r,dir); r+=dir*off;
-  vec3 from=back(vTurn,r), d=askew(back(vTurn,dir)), i=1./d, m=-from*i, k=abs(i)*vHalf.xyz, a=m-k, b=m+k;
-  float near=max(a.x,max(a.y,a.z)), gap=min(b.x,min(b.y,b.z))-near; float px=off*uTan.y*2./uSize.y;
-  // How far each side lies before the other two: where that changes, they meet in this pixel.
-  vec3 lead=a-max(a.yzx,a.zxy), gx=dFdx(lead), gy=dFdy(lead), part=clamp(lead/max(sqrt(gx*gx+gy*gy),vec3(1e-6))+.5,0.,1.);
-  float cover=vShare*clamp(gap/max(length(vec2(dFdx(gap),dFdy(gap))),1e-6)+.5,0.,1.); 
-  // House, little roof and car stand before it: they are in the picture already.
-  gl_FragDepth=deep(off+near,dir);
-  if(vHome>0.&&uDeep<.5) for(int k=0;k<SPREAD.length();k++){ float t=through(uCam+dir*(off+near),-dir,k); cover*=1.-clamp(t/max(length(vec2(dFdx(t),dFdy(t))),1e-5)+.5,0.,1.); }
-  if(cover<.01) discard;
-  vec3 c=vec3(0.); float sum=0.;
-  for(int s=0;s<3;s++) if(part[s]>.01){ c+=part[s]*lit(s,clamp(from+d*a[s],-vHalf.xyz,vHalf.xyz),d,px); sum+=part[s]; }
-  c=mix(c/max(sum,.01),uHorizon,1.-exp(-off*uHaze));
-  o=vec4(edges(film(c),vN,uNightly),1.)*cover;
-}`;
-
-const SHADOW_VERTEX = /* glsl */ `
-precision highp float;
-${BOX_IN}
-uniform mat3 uGround; uniform vec3 uLight; uniform float uPixel; out vec2 vP;
-${TURNED}
-void main(){
-  if(aAt.w>${(SKIN.layer - 0.5).toFixed(1)}){ gl_Position=vec4(2.,2.,2.,1.); return; }
-  vAt=aAt; vTurn=aTurn; vDye=aDye; vHome=home(aAt.xy); bool hollow=aAt.w>${(SKIN.hollow - 0.5).toFixed(1)};
-  float low=length(uLight.xy)/uLight.z, soft=uPixel*.9+max(aAt.z,0.)*low*.0055+.004; vec2 to=-normalize(uLight.xy), side=vec2(-to.y,to.x), lo=vec2(1e9), hi=-lo;
-  vec3 d=back(aTurn,uLight), h=max(aHalf.xyz,vec3(soft)); vShare=min(1.,looks(d,aHalf.xyz)/looks(d,h)); if(hollow) h=aHalf.xyz; vHalf=vec4(h,aHalf.w);
-  for(int k=0;k<8;k++){ vec3 v=aAt.xyz+turned(aTurn,(vec3(k&1,(k>>1)&1,k>>2)*2.-1.)*h); vec2 p=v.xy+(hollow?vec2(0.):to*max(v.z,0.)*low), l=vec2(dot(p,to),dot(p,side)); lo=min(lo,l); hi=max(hi,l); }
-  vec2 l=mix(lo-soft*vec2(6.,1.5),hi+soft*vec2(6.,1.5),vec2(gl_VertexID&1,gl_VertexID>>1)); vP=to*l.x+side*l.y; vec3 q=uGround*vec3(vP,1.); gl_Position=vec4(q.xy,0.,q.z);
-}`;
-
-/** Softer the further away it falls, just as the shadows of the people. */
-const SHADOW_FRAGMENT = /* glsl */ `
-precision highp float;
-flat in vec4 vAt, vHalf, vTurn, vDye; flat in float vShare, vHome; in vec2 vP; uniform vec3 uLight; uniform float uPixel; layout(location=0) out vec4 o;
-${TURNED}
-${THROUGH}
-${HASH}
-/** How far inside of a hollow or a block, with an edge so soft. */
-float inside(vec2 l, float soft){ vec2 e=smoothstep(vec2(-1.),vec2(1.),(vHalf.xy-abs(l))/soft); return e.x*e.y; }
-void main(){
-  if(vAt.w>${(SKIN.hollow - 0.5).toFixed(1)}){
-    vec2 l=back(vTurn,vec3(vP-vAt.xy,0.)).xy, sun=askew(back(vTurn,vec3(uLight.xy/uLight.z*vHalf.z*2.,0.))).xy;
-    // The edge towards the sun lays its shadow on the floor of the hollow.
-    float soft=uPixel*.6+min(.032,vHalf.y*.35);
-    o=vec4(inside(l,soft)*(min(.62,vHalf.z*20.)+.34*(1.-inside(l+sun,soft)))); return;
-  }
-  vec3 d=askew(back(vTurn,uLight)), i=1./d, m=-back(vTurn,vec3(vP,0.)-vAt.xyz)*i, k=abs(i)*vHalf.xyz;
-  vec3 a=m-k, b=m+k; float near=max(a.x,max(a.y,a.z)), far=min(b.x,min(b.y,b.z)), gap=far-near;
-  // From the way through the box to metres beside its edge, across the light.
-  vec3 goes=vec3(a.x==near,a.y==near,a.z==near)*i, gone=vec3(b.x==far,b.y==far,b.z==far)*i;
-  vec2 g=turned(vTurn,goes-gone).xy; float steep=max(length(g),1e-6), along=dot(g/steep,uLight.xy);
-  float s=uPixel*.9+max(near,0.)*length(uLight.xy)*.0055+.004;
-  // In the shadow of the house there is no second one.
-  o=vec4(far<0.?0.:(vHome>0.?1.-smoothstep(0.,.4,through(vec3(vP,0.),uLight,0)):1.)*vShare*smoothstep(-s,s,gap/steep*sqrt(max(1.-along*along,.01))));
-}`;
-
-const TRAIL_VERTEX = /* glsl */ `
+export const TRAIL_VERTEX = /* glsl */ `
 precision highp float;
 layout(location=0) in vec4 aBlock; uniform mat3 uGround; uniform float uOver; out vec2 vL; flat out vec4 vBlock;
 void main(){
@@ -2366,7 +2159,7 @@ void main(){
 }`;
 
 /** Blocks pressed into the snow: a flat floor, steep walls, and beside them what was pushed out. */
-const TRAIL_FRAGMENT = /* glsl */ `
+export const TRAIL_FRAGMENT = /* glsl */ `
 precision highp float; precision highp int;
 in vec2 vL; flat in vec4 vBlock; layout(location=0) out vec4 o; uniform float uPixel;
 ${NOISE}
@@ -2419,295 +2212,3 @@ export type GolemScene = Pick<
   | "edge"
   | "drive"
 >;
-
-/** `skin` is the picture of the golem: a net for each box, see `pictured`. */
-export function createGolemPass(
-  gl: WebGL2RenderingContext,
-  skin: ImageBitmap | HTMLImageElement,
-) {
-  const box = createProgram(gl, BOX_VERTEX, BOX_FRAGMENT);
-  const fall = createProgram(gl, SHADOW_VERTEX, SHADOW_FRAGMENT);
-  const array = gl.createVertexArray();
-  const buffer = gl.createBuffer();
-  gl.bindVertexArray(array);
-  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-  /** The boxes are read from this one on. */
-  const point = (first: number) => {
-    for (let slot = 0; slot < 4; slot++) {
-      gl.vertexAttribPointer(
-        slot,
-        4,
-        gl.FLOAT,
-        false,
-        BOX * 4,
-        first * BOX * 4 + slot * 16,
-      );
-    }
-  };
-  for (let slot = 0; slot < 4; slot++) {
-    gl.enableVertexAttribArray(slot);
-    gl.vertexAttribDivisor(slot, 1);
-  }
-  point(0);
-  gl.bindVertexArray(null);
-  const trail = createProgram(gl, TRAIL_VERTEX, TRAIL_FRAGMENT);
-  const pressed = gl.createVertexArray();
-  const pressing = gl.createBuffer();
-  gl.bindVertexArray(pressed);
-  gl.bindBuffer(gl.ARRAY_BUFFER, pressing);
-  gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
-  gl.vertexAttribDivisor(0, 1);
-  gl.bindVertexArray(null);
-  const trodden = new Float32Array(GRID_W * GRID_H * 4);
-  let troddenCount = 0;
-  const picture = gl.createTexture();
-  gl.activeTexture(gl.TEXTURE0);
-  gl.bindTexture(gl.TEXTURE_2D, picture);
-  gl.texImage2D(
-    gl.TEXTURE_2D,
-    0,
-    gl.SRGB8_ALPHA8,
-    gl.RGBA,
-    gl.UNSIGNED_BYTE,
-    skin,
-  );
-  gl.generateMipmap(gl.TEXTURE_2D);
-  gl.texParameteri(
-    gl.TEXTURE_2D,
-    gl.TEXTURE_MIN_FILTER,
-    gl.LINEAR_MIPMAP_LINEAR,
-  );
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-
-  const boxes = emptyBoxes();
-  const sorted = new Float32Array(MOST * BOX);
-  const far = new Float64Array(MOST);
-  const order = new Uint16Array(MOST);
-  const blocks = new Float32Array(BLOCKS * 12);
-  /** Every picture has a view of its own. */
-  let filled: View | null = null;
-  let shown = 0;
-  /** So many of them are behind the house. */
-  let hidden = 0;
-
-  /** Whether any of it is in the picture, or its shadow. */
-  const inSight = ({ light }: GolemScene, { ground: g }: View) => {
-    for (let index = 0; index < boxes.count; index++) {
-      const at = index * BOX;
-      if (boxes.data[at + 3] === SKIN.layer) {
-        continue;
-      }
-      for (const reach of [0, 1, 2]) {
-        // The place itself, the end of its shadow, and what hides behind its height.
-        const high = boxes.data[at + 2];
-        const x =
-          boxes.data[at] - (reach === 1 ? (light[0] / light[2]) * high : 0);
-        const y =
-          boxes.data[at + 1] +
-          (reach === 1 ? (-light[1] / light[2]) * high : reach * high);
-        const w = g[2] * x + g[5] * y + g[8];
-        if (
-          w > 0 &&
-          Math.abs(g[0] * x + g[3] * y + g[6]) < w * 1.05 &&
-          Math.abs(g[1] * x + g[4] * y + g[7]) < w * 1.05
-        ) {
-          return true;
-        }
-      }
-    }
-    return false;
-  };
-
-  /** Puts the boxes on the graphics card, the furthest first: there is no depth. */
-  const fill = (scene: GolemScene, view: View) => {
-    if (view === filled) {
-      // `shadow` has just done it for the same picture.
-      gl.bindVertexArray(array);
-      return shown;
-    }
-    filled = view;
-    shown = 0;
-    hidden = 0;
-    const { plan, time, earlier, carry } = scene.golem;
-    golemBoxes(plan, time, boxes, earlier, carry);
-    if (!inSight(scene, view)) {
-      return 0;
-    }
-    const { count, data } = boxes;
-    const { at: eye } = scene.camera;
-    for (let index = 0; index < count; index++) {
-      const at = index * BOX;
-      const kind = data[at + 3];
-      if (kind === SKIN.layer) {
-        // The trail lies in the snow itself, see `press`.
-        continue;
-      }
-      // A lifted golem above the house roof draws in front of the house.
-      const behind =
-        scene.drive == null && data[at + 1] > plan.behind && data[at + 2] < 2.2;
-      hidden += behind ? 1 : 0;
-      const reach =
-        Math.hypot(
-          data[at] - eye[0],
-          data[at + 1] - eye[1],
-          data[at + 2] - eye[2],
-        ) +
-        (behind ? 2e4 : 0) +
-        (kind === SKIN.hollow ? 5e3 : 0);
-      let slot = shown++;
-      while (slot > 0 && far[order[slot - 1]] < reach) {
-        order[slot] = order[slot - 1];
-        slot--;
-      }
-      far[index] = reach;
-      order[slot] = index;
-    }
-    for (let slot = 0; slot < shown; slot++) {
-      const from = order[slot] * BOX;
-      for (let k = 0; k < BOX; k++) {
-        sorted[slot * BOX + k] = data[from + k];
-      }
-    }
-    gl.bindVertexArray(array);
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    // As a whole: writing into what is still being drawn from would wait for it.
-    gl.bufferData(gl.ARRAY_BUFFER, sorted, gl.DYNAMIC_DRAW, 0, shown * BOX);
-    return shown;
-  };
-
-  const pixelOf = ({ camera }: GolemScene, { tanY }: View) =>
-    ((camera.at[2] / Math.max(0.2, Math.sin(-camera.pitch))) * tanY * 2) /
-    gl.canvas.height;
-
-  return {
-    /** Where it stands, once `shadow` or `draw` had this moment; null when it is out of sight. */
-    place: (): Point | null => {
-      for (let at = 0; at < shown * BOX; at += BOX) {
-        if (boxes.data[at + 3] === SKIN.picture) {
-          return [boxes.data[at], boxes.data[at + 1]];
-        }
-      }
-      return null;
-    },
-    /** Another text whenever its trail is another one; none without a trail. */
-    trail: (scene: GolemScene, view: View): string => {
-      fill(scene, view);
-      gl.bindVertexArray(null);
-      let count = 0;
-      let sum = 0;
-      for (let at = 0; at < boxes.count * BOX; at += BOX) {
-        if (boxes.data[at + 3] === SKIN.layer) {
-          for (const [k, value] of [
-            boxes.data[at],
-            boxes.data[at + 1],
-            boxes.data[at + 2] * 2,
-            boxes.data[at + 7],
-          ].entries()) {
-            trodden[count * 4 + k] = value;
-            sum += value * (k + 1);
-          }
-          count++;
-        }
-      }
-      troddenCount = count;
-      return count === 0 ? "" : `${count.toString()} ${sum.toFixed(4)}`;
-    },
-    /** That trail, into the picture of heights that is bound. */
-    press: (view: View, over: number, pixel: number) => {
-      if (troddenCount === 0) {
-        return;
-      }
-      gl.bindVertexArray(pressed);
-      gl.bindBuffer(gl.ARRAY_BUFFER, pressing);
-      gl.bufferData(
-        gl.ARRAY_BUFFER,
-        trodden,
-        gl.DYNAMIC_DRAW,
-        0,
-        troddenCount * 4,
-      );
-      gl.useProgram(trail.program);
-      gl.uniformMatrix3fv(trail.at.uGround, false, view.ground);
-      gl.uniform1f(trail.at.uOver, over);
-      gl.uniform1f(trail.at.uPixel, pixel);
-      gl.enable(gl.BLEND);
-      gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, troddenCount);
-      gl.disable(gl.BLEND);
-      gl.bindVertexArray(null);
-    },
-    shadow: (scene: GolemScene, view: View) => {
-      const count = fill(scene, view);
-      if (count === 0) {
-        return;
-      }
-      gl.useProgram(fall.program);
-      gl.uniformMatrix3fv(fall.at.uGround, false, view.ground);
-      gl.uniform3fv(fall.at.uLight, scene.light);
-      gl.uniform1f(fall.at.uPixel, pixelOf(scene, view));
-      const { house } = scene.golem.plan;
-      gl.uniform4f(fall.at.uHouse, house[0], house[1], ALONG[0], ALONG[1]);
-      gl.enable(gl.BLEND);
-      gl.blendEquation(gl.MAX);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
-      gl.blendEquation(gl.FUNC_ADD);
-      gl.disable(gl.BLEND);
-      gl.bindVertexArray(null);
-    },
-    /** What is behind the house or the rest of it; null for all of it at once, tested by depth. */
-    draw: (scene: GolemScene, view: View, behind: boolean | null) => {
-      const all = fill(scene, view);
-      const first = behind === false ? hidden : 0;
-      const count = (behind === true ? hidden : all) - first;
-      if (count === 0) {
-        return;
-      }
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      point(first);
-      const { at, program } = box;
-      gl.useProgram(program);
-      gl.uniform3fv(at.uCam, scene.camera.at);
-      gl.uniform3fv(at.uRight, view.right);
-      gl.uniform3fv(at.uUp, view.up);
-      gl.uniform3fv(at.uForward, view.forward);
-      gl.uniform2f(at.uTan, view.tanX, view.tanY);
-      gl.uniform2f(at.uSize, gl.canvas.width, gl.canvas.height);
-      gl.uniform3fv(at.uLight, scene.light);
-      gl.uniform3fv(at.uSource, scene.source);
-      gl.uniform1f(at.uLit, scene.chosen);
-      gl.uniform4fv(at.uEdge, scene.edge);
-      gl.uniform3fv(at.uSky, scene.sky);
-      gl.uniform3fv(at.uHorizon, scene.horizon);
-      gl.uniform1f(at.uNightly, scene.night);
-      gl.uniform1f(at.uExposure, 1);
-      gl.uniform1f(at.uHaze, scene.haze);
-      gl.uniform1f(at.uDeep, behind === null ? 1 : 0);
-      const { house } = scene.golem.plan;
-      gl.uniform4f(at.uHouse, house[0], house[1], ALONG[0], ALONG[1]);
-      let blocked = 0;
-      for (let index = 0; index < boxes.count && blocked < BLOCKS; index++) {
-        const from = index * BOX;
-        const kind = boxes.data[from + 3];
-        const block = kind === SKIN.picture && boxes.data[from + 14] > 0;
-        if (block || kind === SKIN.skull || kind === SKIN.ribs) {
-          for (let k = 0; k < 12; k++) {
-            blocks[blocked * 12 + k] = boxes.data[from + k];
-          }
-          blocked++;
-        }
-      }
-      gl.uniform4fv(at.uBlocks, blocks);
-      gl.uniform1i(at.uBlocked, blocked);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, picture);
-      gl.uniform1i(at.uSkin, 0);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
-      point(0);
-      gl.bindVertexArray(null);
-    },
-  };
-}

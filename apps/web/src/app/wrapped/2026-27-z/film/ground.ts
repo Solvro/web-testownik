@@ -1,30 +1,6 @@
-/**
- * The shape of the snow, made once on the graphics card when the film opens:
- * the lane with its banks from relief.ts gets its lumps, the marks of tyres and
- * what fell and froze since; the field comes from land.ts. Nothing is loaded.
- * What the pictures then need is ready: heights to walk down a view ray, the
- * slope of each spot, how much sky it sees, and for sixteen places of the sun
- * how high it has to stand to reach it. So a moving sun costs nothing.
- */
-import type { Field } from "./field";
-import { ALONG } from "./field";
-import { createProgram } from "./gl";
-import type { Bounds, Land } from "./land";
-import { layLand } from "./land";
-import type { Vec3 } from "./math";
-import { clamp } from "./math";
-import { HIGHEST, LUMP, SPOT, STEEP, WHEEL } from "./relief";
-import { FULL_VERTEX, NOISE } from "./shaders";
+import { HIGHEST, SPOT, STEEP, WHEEL } from "./relief";
+import { NOISE } from "./shaders";
 
-/** Dots of the lane, across and along, and of the maps for the sun. */
-const DOTS = [512, 4096] as const;
-const SUNNY = [256, 2048] as const;
-/** The sun and the moon stand between these directions, degrees, see light.ts. */
-const TURNS = [12, 128] as const;
-const PLACES = 16;
-/** Dots of the field round the number, and of all that lies round the village. */
-const FIELD = [1024, 1024] as const;
-const AROUND = [896, 1536] as const;
 const f = (value: number) => value.toFixed(4);
 
 /** Uneven at three sizes; it needs NOISE. */
@@ -32,7 +8,7 @@ const FINE = /* glsl */ `
 float fine(vec2 p){ return puff(p)*.5+puff(p*2.03+7.1)*.3+puff(p*4.1+3.7)*.2; }`;
 
 /** The coarse shape, made smooth, with what is uneven at the size of a hand. */
-const BASE_FRAGMENT = /* glsl */ `
+export const BASE_FRAGMENT = /* glsl */ `
 precision highp float;
 in vec2 vN; layout(location=0) out vec4 o; uniform sampler2D uBase;
 ${NOISE}
@@ -50,7 +26,7 @@ void main(){
 }`;
 
 /** One lump: the top of a stone with many faces. The highest one wins. */
-const LUMP_VERTEX = /* glsl */ `
+export const LUMP_VERTEX = /* glsl */ `
 precision highp float;
 layout(location=0) in vec4 aAt; layout(location=1) in vec4 aKind;
 uniform sampler2D uBase; out vec2 vQ; flat out vec4 vOwn; flat out vec4 vLies;
@@ -62,7 +38,7 @@ void main(){
   vec2 l=aAt.xy+vec2(vQ.x*k-vQ.y*s,vQ.x*s+vQ.y*k)*aAt.z*vec2(1.); gl_Position=vec4(mapOf(l)*2.-1.,0.,1.);
   vLies=vec4(textureLod(uBase,mapOf(aAt.xy),0.).r,aAt.z,aKind.xy); vOwn=vec4(aKind.zw,hash(aAt.xy),0.);
 }`;
-const LUMP_FRAGMENT = /* glsl */ `
+export const LUMP_FRAGMENT = /* glsl */ `
 precision highp float;
 in vec2 vQ; flat in vec4 vOwn, vLies; layout(location=0) out vec4 o;
 ${NOISE}
@@ -77,7 +53,7 @@ void main(){
   o=vec4(vLies.x+vLies.y*(h*vLies.z*.95-vLies.w),vOwn.x*smoothstep(0.,.3,h),0.,1.);
 }`;
 
-const BLUR_FRAGMENT = /* glsl */ `
+export const BLUR_FRAGMENT = /* glsl */ `
 precision highp float;
 in vec2 vN; layout(location=0) out vec4 o; uniform sampler2D uFrom; uniform vec2 uStep;
 void main(){ vec2 uv=vN*.5+.5; float s=0., w=0.; for(float i=-6.;i<=6.;i++){ float k=exp(-i*i/12.); s+=k*texture(uFrom,uv+uStep*i).r; w+=k; } o=vec4(s/w,0.,0.,1.); }`;
@@ -88,7 +64,7 @@ const RUTS = /* glsl */ `
 vec3 wheel(vec2 l, float beside, float wide){ float d=l.x-wander(l.y)-beside; float s=sign(d); return vec3((abs(d)-${f(WHEEL)})/wide*s,0.,s); }
 /** The marks of a tractor's tyre: bars that meet in the middle, one side half a bar later. */
 float lugs(vec2 q, float v){ float side=step(0.,q.x), at=v/.21+side*.5-abs(q.x)*.62+(puff(vec2(v*3.,q.x*2.))-.5)*.35; float bar=abs(fract(at)-.5)*2.; return smoothstep(.25,.75,bar)*smoothstep(.06,.16,abs(q.x))*smoothstep(1.02,.9,abs(q.x)); }`;
-const FINAL_FRAGMENT = /* glsl */ `
+export const FINAL_FRAGMENT = /* glsl */ `
 precision highp float;
 in vec2 vN; layout(location=0) out vec4 o; uniform sampler2D uPile, uSoft;
 ${NOISE}
@@ -117,7 +93,7 @@ void main(){
 }`;
 
 /** From the heights: slopes, how rough it is; sky, dirt, edges that let light through. */
-const LOOK_FRAGMENT = /* glsl */ `
+export const LOOK_FRAGMENT = /* glsl */ `
 precision highp float;
 in vec2 vN; layout(location=0) out vec4 oSlope; layout(location=1) out vec4 oLook; uniform sampler2D uZ, uPile;
 ${NOISE}
@@ -140,7 +116,7 @@ void main(){
 }`;
 
 /** For four directions: how high the sun has to stand to be seen over what lies there. */
-const HORIZON_FRAGMENT = /* glsl */ `
+export const HORIZON_FRAGMENT = /* glsl */ `
 precision highp float;
 in vec2 vN; layout(location=0) out vec4 o; uniform sampler2D uZ; uniform vec2 uTo[4];
 ${SPOT}
@@ -149,251 +125,3 @@ void main(){
   for(int k=0;k<4;k++){ float t=.045; for(int i=0;i<21;i++){ float up=textureLod(uZ,uv+uTo[k]*t/SPAN,clamp(log2(t*.16/.028),0.,3.5)).r-z-.006; most[k]=max(most[k],up/t); t*=1.265; } }
   o=sqrt(clamp(most/${f(HIGHEST)},0.,1.));
 }`;
-
-export interface GroundParts {
-  /** Heights of the wide swells of the land, 128 m, repeating. */
-  swells: WebGLTexture;
-  /** What lies on the open field. */
-  shapes: Land;
-  /** The part of it round the number, and that round the village: middle, half its size. */
-  box: Bounds;
-  wide: Bounds | null;
-}
-
-/** Which two of the sixteen maps a sun belongs to, and how much of the second. */
-const sunOf = ([x, y]: Vec3) => {
-  const turn = (Math.atan2(y, x) * 180) / Math.PI;
-  const at = clamp((turn - TURNS[0]) / (TURNS[1] - TURNS[0])) * (PLACES - 1);
-  const first = Math.min(PLACES - 2, Math.floor(at));
-  return [first, at - first] as const;
-};
-
-export function createGround(
-  gl: WebGL2RenderingContext,
-  field: Field,
-  { swells, shapes, box, wide: around }: GroundParts,
-) {
-  const { relief } = field;
-  const aniso = gl.getExtension("EXT_texture_filter_anisotropic");
-  // Small cards get half of it.
-  const large = (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) >= DOTS[1];
-  const [wide, long] = DOTS.map((size) => (large ? size : size / 2));
-  const empty = gl.createVertexArray();
-  const map = (
-    format: number,
-    width: number,
-    tall: number,
-    levels = 1,
-    target: number = gl.TEXTURE_2D,
-  ) => {
-    const made = gl.createTexture();
-    gl.bindTexture(target, made);
-    gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.REPEAT);
-    gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(
-      target,
-      gl.TEXTURE_MIN_FILTER,
-      levels > 1 ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR,
-    );
-    if (levels > 1 && aniso !== null) {
-      gl.texParameterf(target, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
-    }
-    if (target === gl.TEXTURE_2D) {
-      gl.texStorage2D(target, levels, format, width, tall);
-    } else {
-      gl.texStorage3D(target, levels, format, width, tall, PLACES / 4);
-    }
-    return made;
-  };
-  const spare: WebGLTexture[] = [];
-  const passing = (format: number) => {
-    const made = map(format, wide, long);
-    spare.push(made);
-    return made;
-  };
-  const into = (
-    width: number,
-    tall: number,
-    ...targets: (WebGLTexture | readonly [WebGLTexture, number])[]
-  ) => {
-    const made = gl.createFramebuffer();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, made);
-    for (const [k, target] of targets.entries()) {
-      if (Array.isArray(target)) {
-        gl.framebufferTextureLayer(
-          gl.FRAMEBUFFER,
-          gl.COLOR_ATTACHMENT0 + k,
-          target[0] as WebGLTexture,
-          0,
-          target[1] as number,
-        );
-      } else {
-        gl.framebufferTexture2D(
-          gl.FRAMEBUFFER,
-          gl.COLOR_ATTACHMENT0 + k,
-          gl.TEXTURE_2D,
-          target,
-          0,
-        );
-      }
-    }
-    gl.drawBuffers(targets.map((_, k) => gl.COLOR_ATTACHMENT0 + k));
-    gl.viewport(0, 0, width, tall);
-    return made;
-  };
-  const used: (WebGLFramebuffer | null)[] = [];
-  const run = (
-    fragment: string,
-    targets: (WebGLTexture | readonly [WebGLTexture, number])[],
-    size: readonly number[],
-    maps: Record<string, WebGLTexture>,
-    set?: (at: Record<string, WebGLUniformLocation | null>) => void,
-  ) => {
-    const { program, at } = createProgram(gl, FULL_VERTEX, fragment);
-    used.push(into(size[0], size[1], ...targets));
-    gl.useProgram(program);
-    for (const [unit, [name, value]] of Object.entries(maps).entries()) {
-      gl.activeTexture(gl.TEXTURE0 + unit);
-      gl.bindTexture(gl.TEXTURE_2D, value);
-      gl.uniform1i(at[name], unit);
-    }
-    set?.(at);
-    gl.bindVertexArray(empty);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.deleteProgram(program);
-  };
-
-  // The lane, one step after the other.
-  const base = map(gl.R16F, relief.wide, relief.long);
-  spare.push(base);
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  gl.texSubImage2D(
-    gl.TEXTURE_2D,
-    0,
-    0,
-    0,
-    relief.wide,
-    relief.long,
-    gl.RED,
-    gl.FLOAT,
-    relief.heights,
-  );
-  const pile = passing(gl.RG16F);
-  run(BASE_FRAGMENT, [pile], [wide, long], { uBase: base });
-  {
-    const { program, at } = createProgram(gl, LUMP_VERTEX, LUMP_FRAGMENT);
-    const buffer = gl.createBuffer();
-    const array = gl.createVertexArray();
-    gl.bindVertexArray(array);
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, relief.lumps, gl.STATIC_DRAW);
-    for (const slot of [0, 1]) {
-      gl.enableVertexAttribArray(slot);
-      gl.vertexAttribPointer(slot, 4, gl.FLOAT, false, LUMP * 4, slot * 16);
-      gl.vertexAttribDivisor(slot, 1);
-    }
-    gl.useProgram(program);
-    gl.bindTexture(gl.TEXTURE_2D, base);
-    gl.uniform1i(at.uBase, 0);
-    gl.enable(gl.BLEND);
-    gl.blendEquation(gl.MAX);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, relief.lumps.length / LUMP);
-    gl.blendEquation(gl.FUNC_ADD);
-    gl.disable(gl.BLEND);
-    gl.bindVertexArray(null);
-    gl.deleteBuffer(buffer);
-    gl.deleteVertexArray(array);
-    gl.deleteProgram(program);
-  }
-  const [half, soft] = [passing(gl.R16F), passing(gl.R16F)];
-  run(BLUR_FRAGMENT, [half], [wide, long], { uFrom: pile }, (at) => {
-    gl.uniform2f(at.uStep, 1 / wide, 0);
-  });
-  run(BLUR_FRAGMENT, [soft], [wide, long], { uFrom: half }, (at) => {
-    gl.uniform2f(at.uStep, 0, 1 / long);
-  });
-  const levels = 8;
-  const heights = map(gl.R16F, wide, long, levels);
-  run(FINAL_FRAGMENT, [heights], [wide, long], { uPile: pile, uSoft: soft });
-  gl.bindTexture(gl.TEXTURE_2D, heights);
-  gl.generateMipmap(gl.TEXTURE_2D);
-  const slopes = map(gl.RGB10_A2, wide, long, levels);
-  const looks = map(gl.RGBA8, wide, long, levels);
-  run(LOOK_FRAGMENT, [slopes, looks], [wide, long], {
-    uZ: heights,
-    uPile: pile,
-  });
-  for (const made of [slopes, looks]) {
-    gl.bindTexture(gl.TEXTURE_2D, made);
-    gl.generateMipmap(gl.TEXTURE_2D);
-  }
-  const sunny = map(gl.RGBA8, SUNNY[0], SUNNY[1], 6, gl.TEXTURE_2D_ARRAY);
-  for (let layer = 0; layer < PLACES / 4; layer++) {
-    run(HORIZON_FRAGMENT, [[sunny, layer]], SUNNY, { uZ: heights }, (at) => {
-      const to = [0, 1, 2, 3].flatMap((k) => {
-        const turn =
-          ((TURNS[0] +
-            ((layer * 4 + k) / (PLACES - 1)) * (TURNS[1] - TURNS[0])) *
-            Math.PI) /
-          180;
-        const [x, y] = [Math.cos(turn), Math.sin(turn)];
-        return [x * ALONG[1] - y * ALONG[0], x * ALONG[0] + y * ALONG[1]];
-      });
-      gl.uniform2fv(at.uTo, to);
-    });
-  }
-  gl.bindTexture(gl.TEXTURE_2D_ARRAY, sunny);
-  gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
-
-  // The field.
-  const near = layLand(gl, shapes, box, FIELD, field.lane, swells);
-  const far =
-    around === null
-      ? near
-      : layLand(gl, shapes, around, AROUND, field.lane, swells, true);
-
-  for (const made of spare) {
-    gl.deleteTexture(made);
-  }
-  for (const made of used) {
-    gl.deleteFramebuffer(made);
-  }
-  gl.deleteVertexArray(empty);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-
-  return {
-    /** The shape of the land with its drifts, for large shadows: round the number, and round the village. */
-    near,
-    far,
-    /** Heights of the lane, for whatever has to be hidden behind its banks. */
-    heights,
-    /** Binds everything for the picture of the ground, from this unit on. */
-    bind: (
-      at: Record<string, WebGLUniformLocation | null>,
-      unit: number,
-      light: Vec3,
-    ) => {
-      for (const [k, [name, value, target]] of (
-        [
-          ["uZ", heights, gl.TEXTURE_2D],
-          ["uSlopes", slopes, gl.TEXTURE_2D],
-          ["uLooks", looks, gl.TEXTURE_2D],
-          ["uDrifts", near.slopes, gl.TEXTURE_2D],
-          ["uSunny", sunny, gl.TEXTURE_2D_ARRAY],
-          ["uAround", far.slopes, gl.TEXTURE_2D],
-        ] as const
-      ).entries()) {
-        gl.activeTexture(gl.TEXTURE0 + unit + k);
-        gl.bindTexture(target, value);
-        gl.uniform1i(at[name], unit + k);
-      }
-      gl.uniform4f(at.uFieldBox, ...near.box);
-      gl.uniform4f(at.uAroundBox, ...far.box);
-      const [first, share] = sunOf(light);
-      gl.uniform2f(at.uSunAt, first, share);
-      gl.activeTexture(gl.TEXTURE0);
-    },
-  };
-}

@@ -1,10 +1,7 @@
-import type { Scene } from "./engine";
-import { createProgram } from "./gl";
-import type { View } from "./math";
-import { FILM, FULL_VERTEX, NOISE } from "./shaders";
+import { FILM, NOISE } from "./shaders";
 
 /** What a cloud leaves of the sun, for the picture of the large shadows. */
-const CLOUD_FRAGMENT = /* glsl */ `
+export const CLOUD_FRAGMENT = /* glsl */ `
 precision highp float;
 in vec2 vN; layout(location=0) out vec4 o;
 uniform vec4 uShadeBox; uniform vec2 uCloud; // how many pass, seconds
@@ -17,7 +14,7 @@ void main(){
 }`;
 
 /** Snow that falls. */
-const FLAKES_FRAGMENT = /* glsl */ `
+export const FLAKES_FRAGMENT = /* glsl */ `
 precision highp float;
 in vec2 vN; layout(location=0) out vec4 o;
 uniform vec3 uSource, uSky, uLight; uniform vec2 uTan; uniform float uTime, uFlakes, uExposure;
@@ -36,46 +33,3 @@ void main(){
   if(a<.004) discard;
   o=vec4(film(uSky*1.15+uSource*uLight.z*.8),1.)*a;
 }`;
-
-/** Clouds over the field and snow in the air. */
-export function createWeather(gl: WebGL2RenderingContext) {
-  const cloud = createProgram(gl, FULL_VERTEX, CLOUD_FRAGMENT);
-  const fall = createProgram(gl, FULL_VERTEX, FLAKES_FRAGMENT);
-  const empty = gl.createVertexArray();
-  return {
-    /** Into the picture of the large shadows, on top of what is there. */
-    shade: (scene: Scene, box: readonly number[]) => {
-      if (scene.clouds <= 0) {
-        return;
-      }
-      gl.useProgram(cloud.program);
-      gl.uniform4fv(cloud.at.uShadeBox, box);
-      gl.uniform2f(cloud.at.uCloud, scene.clouds, scene.time);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.DST_COLOR, gl.ZERO);
-      gl.bindVertexArray(empty);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      gl.disable(gl.BLEND);
-    },
-    /** Over the finished picture. */
-    draw: (scene: Scene, view: View) => {
-      if (scene.flakes <= 0) {
-        return;
-      }
-      const { at, program } = fall;
-      gl.useProgram(program);
-      gl.uniform2f(at.uTan, view.tanX, view.tanY);
-      gl.uniform3fv(at.uLight, scene.light);
-      gl.uniform3fv(at.uSource, scene.source);
-      gl.uniform3fv(at.uSky, scene.sky);
-      gl.uniform1f(at.uExposure, 1);
-      gl.uniform1f(at.uTime, scene.time);
-      gl.uniform1f(at.uFlakes, scene.flakes);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      gl.bindVertexArray(empty);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      gl.disable(gl.BLEND);
-    },
-  };
-}

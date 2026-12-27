@@ -8,20 +8,13 @@ import seedrandom from "seedrandom";
 
 import type { Field } from "./field";
 import { ALONG, besideLane, inYard, onLane } from "./field";
-import { createProgram } from "./gl";
 import type { Point } from "./lines";
 import { mix, smooth } from "./math";
-import { FULL_VERTEX, NOISE } from "./shaders";
+import { NOISE } from "./shaders";
 import type { Box } from "./walk";
 
 /** Middle and half the size, metres. */
 export type Bounds = readonly [number, number, number, number];
-
-/** One drift: x, y, direction of its crest, half its length; metres before and behind the crest, height, a number of its own. */
-const DRIFT = 8;
-/** A piece of a street: both ends, and 1 for a wide one that nobody ploughed. A house: x, y, direction, half its length and depth. */
-const PIECE = 5;
-const SPOT = 5;
 /** So many calm places at most. */
 const CALM = 4;
 /** Half a street of the village, and how far its snow reaches. */
@@ -173,7 +166,7 @@ const f = (value: number) => value.toFixed(4);
 const ACROSS = /* glsl */ `
 uniform vec4 uBox; const vec2 AHEAD=vec2(${f(ALONG[0])},${f(ALONG[1])}), RIGHT=vec2(${f(ALONG[1])},${f(-ALONG[0])});`;
 
-const DRIFT_VERTEX = /* glsl */ `
+export const DRIFT_VERTEX = /* glsl */ `
 precision highp float;
 layout(location=0) in vec4 aAt; layout(location=1) in vec4 aKind; ${ACROSS}
 out vec2 vP; flat out vec4 vOwn; flat out float vLong;
@@ -182,7 +175,7 @@ void main(){
   vP=vec2(c.x*(aAt.w+.5),c.y<0.?-aKind.x-aAt.w*.45-1.5:aKind.y+aAt.w*.45+1.5); gl_Position=vec4((aAt.xy+way*vP.x+lee*vP.y-uBox.xy)/uBox.zw,0.,1.);
 }`;
 /** The wind climbs its back slowly, and lets the snow fall behind the crest. */
-const DRIFT_FRAGMENT = /* glsl */ `
+export const DRIFT_FRAGMENT = /* glsl */ `
 precision highp float;
 in vec2 vP; flat in vec4 vOwn; flat in float vLong; layout(location=0) out vec4 o;
 ${NOISE}
@@ -199,33 +192,33 @@ void main(){
 }`;
 
 /** How near the middle of a street is, 1 there and 0 where its snow ends. */
-const STREET_VERTEX = /* glsl */ `
+export const STREET_VERTEX = /* glsl */ `
 precision highp float;
 layout(location=0) in vec4 aEnds; layout(location=1) in float aWide; ${ACROSS} out vec2 vP; flat out vec4 vEnds; flat out float vWide;
 void main(){
   vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1., d=aEnds.zw-aEnds.xy; d/=max(length(d),1e-4);
   vP=(c.x<0.?aEnds.xy:aEnds.zw)+(d*c.x+vec2(-d.y,d.x)*c.y)*${f(BESIDE)}; vEnds=aEnds; vWide=aWide; gl_Position=vec4((vP-uBox.xy)/uBox.zw,0.,1.);
 }`;
-const STREET_FRAGMENT = /* glsl */ `
+export const STREET_FRAGMENT = /* glsl */ `
 precision highp float;
 in vec2 vP; flat in vec4 vEnds; flat in float vWide; layout(location=0) out vec4 o;
 void main(){ vec2 a=vP-vEnds.xy, b=vEnds.zw-vEnds.xy; float d=length(a-b*clamp(dot(a,b)/dot(b,b),0.,1.)); if(d>=${f(BESIDE)}) discard; float near=1.-d/${f(BESIDE)}; o=vWide>.5?vec4(0.,0.,near,1.):vec4(near,0.,0.,1.); }`;
 
 /** How near the wall of a house is, 1 there and 0 some metres away. */
-const HOME_VERTEX = /* glsl */ `
+export const HOME_VERTEX = /* glsl */ `
 precision highp float;
 layout(location=0) in vec4 aAt; layout(location=1) in float aDeep; ${ACROSS} out vec2 vP; flat out vec2 vHalf;
 void main(){
   vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.; vHalf=vec2(aAt.w,aDeep); vP=c*(vHalf+4.); float s=sin(aAt.z), k=cos(aAt.z);
   gl_Position=vec4((aAt.xy+vec2(vP.x*k-vP.y*s,vP.x*s+vP.y*k)-uBox.xy)/uBox.zw,0.,1.);
 }`;
-const HOME_FRAGMENT = /* glsl */ `
+export const HOME_FRAGMENT = /* glsl */ `
 precision highp float;
 in vec2 vP; flat in vec2 vHalf; layout(location=0) out vec4 o;
 void main(){ float d=length(max(abs(vP)-vHalf,0.)); o=vec4(0.,max(0.,1.-d/4.),0.,1.); }`;
 
 /** Heights: with the swells of the land, for large shadows, and without them. */
-const LAND_FRAGMENT = /* glsl */ `
+export const LAND_FRAGMENT = /* glsl */ `
 precision highp float;
 in vec2 vN; layout(location=0) out vec4 o; uniform sampler2D uSwells, uDrifts, uNear; uniform vec2 uLane; uniform float uWhole; uniform vec4 uCalm[${CALM.toString()}]; ${ACROSS}
 ${NOISE}
@@ -249,7 +242,7 @@ void main(){
 }`;
 
 /** Slopes, how much sky a place sees, and how worn it is. */
-const SLOPE_FRAGMENT = /* glsl */ `
+export const SLOPE_FRAGMENT = /* glsl */ `
 precision highp float;
 in vec2 vN; layout(location=0) out vec4 o; uniform sampler2D uLand, uNear; ${ACROSS}
 ${NOISE}
@@ -265,133 +258,6 @@ void main(){
   worn+=.75*smoothstep(0.,.45,near.g)*(1.-smoothstep(.35,.7,texture(uNear,uv).b));
   o=vec4(s,1./(1.+shut*.22)*(1.-.45*pow(near.g,3.)),min(worn,1.));
 }`;
-
-/** Draws the map of a part of the field. */
-export function layLand(
-  gl: WebGL2RenderingContext,
-  { drifts, calm, streets, homes }: Land,
-  box: Bounds,
-  [width, tall]: readonly [number, number],
-  lane: Point,
-  swells: WebGLTexture,
-  /** Whether nothing else lies beyond this part. */
-  ends = false,
-) {
-  const aniso = gl.getExtension("EXT_texture_filter_anisotropic");
-  const empty = gl.createVertexArray();
-  const map = (format: number, levels = 1) => {
-    const made = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, made);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(
-      gl.TEXTURE_2D,
-      gl.TEXTURE_MIN_FILTER,
-      levels > 1 ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR,
-    );
-    if (levels > 1 && aniso !== null) {
-      gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
-    }
-    gl.texStorage2D(gl.TEXTURE_2D, levels, format, width, tall);
-    return made;
-  };
-  const target = gl.createFramebuffer();
-  gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-  gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
-  const into = (made: WebGLTexture) => {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-    gl.framebufferTexture2D(
-      gl.FRAMEBUFFER,
-      gl.COLOR_ATTACHMENT0,
-      gl.TEXTURE_2D,
-      made,
-      0,
-    );
-    gl.viewport(0, 0, width, tall);
-  };
-  /** Many of one thing; of two that lie on each other the higher one counts. */
-  const many = (
-    vertex: string,
-    fragment: string,
-    numbers: Float32Array,
-    parts: readonly number[],
-  ) => {
-    const each = parts.reduce((sum, value) => sum + value, 0);
-    if (numbers.length < each) {
-      return;
-    }
-    const { program, at } = createProgram(gl, vertex, fragment);
-    const buffer = gl.createBuffer();
-    const array = gl.createVertexArray();
-    gl.bindVertexArray(array);
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, numbers, gl.STATIC_DRAW);
-    let first = 0;
-    for (const [slot, size] of parts.entries()) {
-      gl.enableVertexAttribArray(slot);
-      gl.vertexAttribPointer(slot, size, gl.FLOAT, false, each * 4, first * 4);
-      gl.vertexAttribDivisor(slot, 1);
-      first += size;
-    }
-    gl.useProgram(program);
-    gl.uniform4f(at.uBox, ...box);
-    gl.enable(gl.BLEND);
-    gl.blendEquation(gl.MAX);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, numbers.length / each);
-    gl.blendEquation(gl.FUNC_ADD);
-    gl.disable(gl.BLEND);
-    gl.bindVertexArray(null);
-    gl.deleteBuffer(buffer);
-    gl.deleteVertexArray(array);
-    gl.deleteProgram(program);
-  };
-  const whole = (fragment: string, maps: Record<string, WebGLTexture>) => {
-    const { program, at } = createProgram(gl, FULL_VERTEX, fragment);
-    gl.useProgram(program);
-    for (const [unit, [name, value]] of Object.entries(maps).entries()) {
-      gl.activeTexture(gl.TEXTURE0 + unit);
-      gl.bindTexture(gl.TEXTURE_2D, value);
-      gl.uniform1i(at[name], unit);
-    }
-    gl.uniform4f(at.uBox, ...box);
-    gl.uniform2f(at.uLane, lane[0], lane[1]);
-    gl.uniform1f(at.uWhole, ends ? 0 : 1);
-    gl.uniform4fv(
-      at.uCalm,
-      Array.from(
-        { length: CALM },
-        (_, k) => calm[Math.min(k, calm.length - 1)],
-      ).flat(),
-    );
-    gl.bindVertexArray(empty);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.deleteProgram(program);
-  };
-  const [heaps, near, land] = [map(gl.R16F), map(gl.RGBA16F), map(gl.RG16F)];
-  const slopes = map(gl.RGBA16F, 6);
-  gl.clearColor(0, 0, 0, 0);
-  into(heaps);
-  gl.clear(gl.COLOR_BUFFER_BIT);
-  many(DRIFT_VERTEX, DRIFT_FRAGMENT, drifts, [4, DRIFT - 4]);
-  into(near);
-  gl.clear(gl.COLOR_BUFFER_BIT);
-  many(STREET_VERTEX, STREET_FRAGMENT, streets, [4, PIECE - 4]);
-  many(HOME_VERTEX, HOME_FRAGMENT, homes, [4, SPOT - 4]);
-  into(land);
-  whole(LAND_FRAGMENT, { uSwells: swells, uDrifts: heaps, uNear: near });
-  into(slopes);
-  whole(SLOPE_FRAGMENT, { uLand: land, uNear: near });
-  gl.bindTexture(gl.TEXTURE_2D, slopes);
-  gl.generateMipmap(gl.TEXTURE_2D);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  gl.deleteFramebuffer(target);
-  gl.deleteTexture(heaps);
-  gl.deleteTexture(near);
-  gl.deleteVertexArray(empty);
-  return { land, slopes, box };
-}
 
 /** A smooth way from b to c that comes from a and goes on to d. */
 export const between = (
@@ -501,80 +367,17 @@ export function trailsOf(field: Field, all: Box): Float32Array {
   return Float32Array.from(paws);
 }
 
-const PAW_VERTEX = /* glsl */ `
+export const PAW_VERTEX = /* glsl */ `
 precision highp float;
 layout(location=0) in vec4 aPaw; uniform mat3 uGround; uniform float uOver, uPixel; out vec2 vP; flat out float vOwn;
 void main(){
   vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1., l=c*(vec2(.17,.105)*aPaw.w+uPixel); vP=l/(vec2(.085,.05)*aPaw.w); vOwn=fract(aPaw.x*7.31+aPaw.y*3.17);
   float s=sin(aPaw.z), k=cos(aPaw.z); vec3 q=uGround*vec3(aPaw.xy+vec2(l.x*k-l.y*s,l.x*s+l.y*k),1.); gl_Position=vec4(q.xy/uOver,0.,q.z);
 }`;
-const PAW_FRAGMENT = /* glsl */ `
+export const PAW_FRAGMENT = /* glsl */ `
 precision highp float;
 in vec2 vP; flat in float vOwn; uniform float uPixel; layout(location=0) out vec4 o;
 void main(){
   float fade=1.-smoothstep(.10,.16,uPixel), d=length(vP), w=clamp(uPixel/.05,.12,1.2), a=(1.-smoothstep(1.-w*.5,1.+w*.5,d))*fade, h=(-.030*(1.-.4*d*d)*a+.006*exp(-pow((d-1.35)/.3,2.))*fade);
   o=vec4(h,a*.9,a*.35,a*.6);
 }`;
-
-/** Presses them into the picture of heights, like the boots. */
-export function createPaws(gl: WebGL2RenderingContext, paws: Float32Array) {
-  const { program, at } = createProgram(gl, PAW_VERTEX, PAW_FRAGMENT);
-  const array = gl.createVertexArray();
-  gl.bindVertexArray(array);
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-  gl.bufferData(gl.ARRAY_BUFFER, paws, gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
-  gl.vertexAttribDivisor(0, 1);
-  gl.bindVertexArray(null);
-  let box: [number, number, number, number] = [1e9, 1e9, -1e9, -1e9];
-  for (let index = 0; index < paws.length; index += 4) {
-    box = [
-      Math.min(box[0], paws[index] - 0.5),
-      Math.min(box[1], paws[index + 1] - 0.5),
-      Math.max(box[2], paws[index] + 0.5),
-      Math.max(box[3], paws[index + 1] + 0.5),
-    ];
-  }
-  return (ground: readonly number[], over: number, pixel: number): boolean => {
-    // From very high up nobody sees them.
-    if (pixel >= 0.16) {
-      return false;
-    }
-    let [left, right, under, above, behind] = [0, 0, 0, 0, 0];
-    for (const [x, y] of [
-      [box[0], box[1]],
-      [box[2], box[1]],
-      [box[0], box[3]],
-      [box[2], box[3]],
-    ]) {
-      const w = ground[2] * x + ground[5] * y + ground[8];
-      const cx = ground[0] * x + ground[3] * y + ground[6];
-      const cy = ground[1] * x + ground[4] * y + ground[7];
-      left += cx < -w * over ? 1 : 0;
-      right += cx > w * over ? 1 : 0;
-      under += cy < -w * over ? 1 : 0;
-      above += cy > w * over ? 1 : 0;
-      behind += w <= 0 ? 1 : 0;
-    }
-    if (
-      left === 4 ||
-      right === 4 ||
-      under === 4 ||
-      above === 4 ||
-      behind === 4
-    ) {
-      return false;
-    }
-    gl.useProgram(program);
-    gl.uniformMatrix3fv(at.uGround, false, ground);
-    gl.uniform1f(at.uOver, over);
-    gl.uniform1f(at.uPixel, pixel);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.bindVertexArray(array);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, paws.length / 4);
-    gl.disable(gl.BLEND);
-    return true;
-  };
-}

@@ -391,6 +391,45 @@ describe("drive easter egg", () => {
     );
   });
 
+  it("slides through a bend on the hand brake, keeps most of its speed and catches itself again", () => {
+    const aspect = 1280 / 720;
+    const timeline = createTimeline(
+      walk,
+      { ...semester, activeDays: 61, rankBand: 10 },
+      aspect,
+    );
+    const driver = createDriver(
+      walk,
+      createDriveWorld(walk),
+      createTrackBuffer(),
+      aspect,
+      timeline.scene(timeline.duration).camera,
+      true,
+    );
+    /** Degrees between where its nose points and where it goes, and its speed. */
+    const drive = (keys: Partial<typeof NO_KEYS>, frames: number) => {
+      driver.setKeys({ ...NO_KEYS, ...keys });
+      let angle = 0;
+      let speed = 0;
+      for (let frame = 0; frame < frames; frame++) {
+        const { x, y } = driver.car();
+        driver.step(1 / 60, aspect, null);
+        const car = driver.car();
+        const way = Math.atan2(car.y - y, car.x - x) - car.heading;
+        angle =
+          (Math.abs(Math.atan2(Math.sin(way), Math.cos(way))) * 180) / Math.PI;
+        speed = Math.hypot(car.x - x, car.y - y) * 60;
+      }
+      return { angle, speed };
+    };
+    expect(drive({ up: true }, 100).angle).toBeLessThan(2);
+    const sliding = drive({ up: true, left: true, brake: true }, 40);
+    expect(sliding.angle).toBeGreaterThan(25);
+    expect(sliding.angle).toBeLessThan(60);
+    expect(sliding.speed).toBeGreaterThan(8);
+    expect(drive({ up: true }, 24).angle).toBeLessThan(sliding.angle / 2);
+  });
+
   it("bumps the golem aside and handles entry/exit flights and reduced motion", () => {
     const aspect = 1280 / 720;
     const timeline = createTimeline(

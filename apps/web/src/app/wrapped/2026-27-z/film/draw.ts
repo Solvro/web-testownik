@@ -15,11 +15,10 @@
  */
 import type { Field } from "./field";
 import { heightAt } from "./field";
-import { createProgram } from "./gl";
 import type { Point } from "./lines";
-import type { Camera, View } from "./math";
+import type { Camera } from "./math";
 import { clamp, viewOf } from "./math";
-import { FULL_VERTEX, NOISE } from "./shaders";
+import { NOISE } from "./shaders";
 
 /** Both ends of a piece of a stroke, half its width, and three that are not used. */
 const PIECE = 8;
@@ -167,7 +166,7 @@ export function groundUnder(
   return at(0);
 }
 
-const NEAR_VERTEX = /* glsl */ `
+export const NEAR_VERTEX = /* glsl */ `
 precision highp float;
 layout(location=0) in vec4 aEnds; layout(location=1) in vec4 aKind;
 uniform mat3 uGround; uniform float uOver; out vec2 vP; flat out vec4 vEnds; flat out float vHalf;
@@ -178,7 +177,7 @@ void main(){
 }`;
 
 /** How far the stroke is, in halves of its width; the nearest one wins. And that half, in metres. */
-const NEAR_FRAGMENT = /* glsl */ `
+export const NEAR_FRAGMENT = /* glsl */ `
 precision highp float;
 in vec2 vP; flat in vec4 vEnds; flat in float vHalf; layout(location=0) out vec4 o;
 ${NOISE}
@@ -189,7 +188,7 @@ void main(){
   o=vec4(length(a-b*t)/vHalf,-vHalf,0.,1.);
 }`;
 
-const GROOVE_FRAGMENT = /* glsl */ `
+export const GROOVE_FRAGMENT = /* glsl */ `
 precision highp float;
 in vec2 vN; layout(location=0) out vec4 o; uniform sampler2D uNear; uniform float uOver, uPixel, uDeep;
 uniform vec3 uCam, uRight, uUp, uForward; uniform vec2 uTan;
@@ -208,193 +207,8 @@ void main(){
   o=vec4(h,a*.92,(.35+.4*a)*press,press);
 }`;
 
-interface Target {
-  map: WebGLTexture;
-  target: WebGLFramebuffer;
-  width: number;
-  height: number;
-}
-
 export interface TrackSegments {
   readonly data: Float32Array;
   readonly count: number;
   readonly version: number;
-}
-
-/** The part of the engine that puts a drawing into the picture of heights. */
-export function createDrawingPass(gl: WebGL2RenderingContext) {
-  let made: {
-    near: ReturnType<typeof createProgram>;
-    groove: ReturnType<typeof createProgram>;
-    array: WebGLVertexArrayObject;
-    empty: WebGLVertexArrayObject;
-    buffer: WebGLBuffer;
-  } | null = null;
-  let trackVao: {
-    array: WebGLVertexArrayObject;
-    buffer: WebGLBuffer;
-    bytes: number;
-  } | null = null;
-  let far: Target | null = null;
-  let shown = -1;
-  let from: Drawing | null = null;
-  let count = 0;
-  let shownTracks = -1;
-  let fromTracks: TrackSegments | null = null;
-  let trackCount = 0;
-
-  const make = () => {
-    const [array, empty, buffer] = [
-      gl.createVertexArray(),
-      gl.createVertexArray(),
-      gl.createBuffer(),
-    ];
-    gl.bindVertexArray(array);
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    for (const slot of [0, 1]) {
-      gl.enableVertexAttribArray(slot);
-      gl.vertexAttribPointer(slot, 4, gl.FLOAT, false, PIECE * 4, slot * 16);
-      gl.vertexAttribDivisor(slot, 1);
-    }
-    gl.bindVertexArray(null);
-    return {
-      near: createProgram(gl, NEAR_VERTEX, NEAR_FRAGMENT),
-      groove: createProgram(gl, FULL_VERTEX, GROOVE_FRAGMENT),
-      array,
-      empty,
-      buffer,
-    };
-  };
-  const room = (width: number, height: number): Target => {
-    if (far?.width === width && far.height === height) {
-      return far;
-    }
-    if (far !== null) {
-      gl.deleteTexture(far.map);
-      gl.deleteFramebuffer(far.target);
-    }
-    const map = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, map);
-    for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) {
-      gl.texParameteri(gl.TEXTURE_2D, side, gl.CLAMP_TO_EDGE);
-    }
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RG16F, width, height);
-    const target = gl.createFramebuffer();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-    gl.framebufferTexture2D(
-      gl.FRAMEBUFFER,
-      gl.COLOR_ATTACHMENT0,
-      gl.TEXTURE_2D,
-      map,
-      0,
-    );
-    far = { map, target, width, height };
-    return far;
-  };
-
-  /** After the footprints, into the same picture. `pixel` is metres, `deep` as for the prints. */
-  return (
-    drawing: Drawing,
-    into: Target,
-    { at: eye }: Camera,
-    view: View,
-    { over, pixel, deep }: { over: number; pixel: number; deep: number },
-    tracks: TrackSegments | null = null,
-  ) => {
-    const hasTracks = tracks !== null && tracks.count > 0;
-    if (drawing.empty && !hasTracks) {
-      return;
-    }
-    made ??= make();
-    const { near, groove, array, empty, buffer } = made;
-    if (drawing.empty) {
-      count = 0;
-      shown = drawing.version;
-      from = drawing;
-    } else if (shown !== drawing.version || from !== drawing) {
-      const pieces = Float32Array.from(
-        drawing.strokes.flatMap((stroke) => stroke.pieces),
-      );
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, pieces, gl.DYNAMIC_DRAW);
-      count = pieces.length / PIECE;
-      shown = drawing.version;
-      from = drawing;
-    }
-    if (!hasTracks) {
-      trackCount = 0;
-    } else if (shownTracks !== tracks.version || fromTracks !== tracks) {
-      if (trackVao === null) {
-        const tArray = gl.createVertexArray();
-        const tBuffer = gl.createBuffer();
-        gl.bindVertexArray(tArray);
-        gl.bindBuffer(gl.ARRAY_BUFFER, tBuffer);
-        for (const slot of [0, 1]) {
-          gl.enableVertexAttribArray(slot);
-          gl.vertexAttribPointer(
-            slot,
-            4,
-            gl.FLOAT,
-            false,
-            PIECE * 4,
-            slot * 16,
-          );
-          gl.vertexAttribDivisor(slot, 1);
-        }
-        gl.bindVertexArray(null);
-        trackVao = { array: tArray, buffer: tBuffer, bytes: 0 };
-      }
-      gl.bindBuffer(gl.ARRAY_BUFFER, trackVao.buffer);
-      if (trackVao.bytes < tracks.data.byteLength) {
-        gl.bufferData(gl.ARRAY_BUFFER, tracks.data.byteLength, gl.DYNAMIC_DRAW);
-        trackVao.bytes = tracks.data.byteLength;
-      }
-      gl.bufferSubData(
-        gl.ARRAY_BUFFER,
-        0,
-        tracks.data.subarray(0, tracks.count * PIECE),
-      );
-      trackCount = tracks.count;
-      shownTracks = tracks.version;
-      fromTracks = tracks;
-    }
-    const { map, target } = room(into.width, into.height);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-    gl.viewport(0, 0, into.width, into.height);
-    gl.clearColor(9, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.useProgram(near.program);
-    gl.uniformMatrix3fv(near.at.uGround, false, view.ground);
-    gl.uniform1f(near.at.uOver, over);
-    gl.enable(gl.BLEND);
-    gl.blendEquation(gl.MIN);
-    if (count > 0) {
-      gl.bindVertexArray(array);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
-    }
-    if (trackCount > 0 && trackVao !== null) {
-      gl.bindVertexArray(trackVao.array);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, trackCount);
-    }
-    gl.blendEquation(gl.FUNC_ADD);
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, into.target);
-    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE);
-    gl.useProgram(groove.program);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, map);
-    gl.uniform1i(groove.at.uNear, 0);
-    gl.uniform1f(groove.at.uOver, over);
-    gl.uniform1f(groove.at.uPixel, pixel);
-    gl.uniform1f(groove.at.uDeep, deep);
-    gl.uniform3fv(groove.at.uCam, eye);
-    gl.uniform3fv(groove.at.uRight, view.right);
-    gl.uniform3fv(groove.at.uUp, view.up);
-    gl.uniform3fv(groove.at.uForward, view.forward);
-    gl.uniform2f(groove.at.uTan, view.tanX, view.tanY);
-    gl.bindVertexArray(empty);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.disable(gl.BLEND);
-  };
 }

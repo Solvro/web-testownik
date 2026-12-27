@@ -333,8 +333,6 @@ export function Film({
       const { sections, duration } = timeline;
       let dirty = true;
       let ink = "";
-      /** The next picture does not follow the last one. */
-      let jumped = true;
       // Shrinks when a phone cannot keep up.
       const sharpness = createSharpness();
       let still = false;
@@ -549,28 +547,7 @@ export function Film({
               };
         lastScene = scene;
         lens = scene.camera;
-        const waits = time === 0;
-        const acts = after > 0 && after < timeline.after;
-        engine.render(
-          scene,
-          driver === null &&
-            (running || waits || acts) &&
-            !jumped &&
-            run === null
-            ? (seconds) => {
-                const nextRaw = timeline.scene(
-                  waits || acts ? time : time + seconds,
-                  waits ? idle + seconds : idle,
-                  acts ? after + seconds : after,
-                );
-                return {
-                  ...nextRaw,
-                  golem: carrier.apply(nextRaw.golem, nowSec + seconds, true),
-                  ...(tracks === null ? {} : { tracks }),
-                };
-              }
-            : null,
-        );
+        engine.render(scene);
         // Seen from its first picture on: before that it is black. At once and not softly: it lies
         // under the still picture, and with both half there one would see the background through them.
         canvas.style.opacity = "1";
@@ -578,7 +555,6 @@ export function Film({
           reportedReady = true;
           reportProgress(1);
         }
-        jumped = false;
         place(scene);
         if (driver !== null) {
           show(wordsRef.current, driver.uiOpacity());
@@ -619,7 +595,6 @@ export function Film({
               driver = null;
               setDriving(false);
               show(wordsRef.current, 1);
-              jumped = true;
               prepare();
             }
             dirty = true;
@@ -702,7 +677,6 @@ export function Film({
         run = null;
         idle = waited;
         after = stayed;
-        jumped = true;
         dirty = true;
         if (time > 0) {
           setBegun(true);
@@ -1090,7 +1064,6 @@ export function Film({
             driver = null;
             setDriving(false);
             show(wordsRef.current, 1);
-            jumped = true;
             prepare();
           }
           before = performance.now();

@@ -2,7 +2,6 @@
  * Hidden night drive easter egg: click our parked car on the last picture to
  * fly behind it and drive around the snowy yard, lane, field and village.
  */
-import type { Scene } from "./engine";
 import {
   ALONG,
   GARDEN,
@@ -10,14 +9,11 @@ import {
   onLane,
   inYard as placeInYard,
 } from "./field";
-import type { Uniforms } from "./gl";
-import { createProgram } from "./gl";
 import { SOLIDS, YARD_FENCE } from "./golem";
 import { CAR, HALVES, HEDGE, SHED, SPRUCE } from "./homes";
 import type { Point } from "./lines";
-import type { Camera, Vec3, View } from "./math";
+import type { Camera, Vec3 } from "./math";
 import { clamp, ease, mix, smooth } from "./math";
-import { EDGES, FILM, MOONLIT } from "./shaders";
 import type { Walk } from "./walk";
 
 /** Parked car centre in yard metres, heading in yard radians, and base elevation. */
@@ -38,7 +34,16 @@ const ACCEL = 7.4;
 const FAST_ACCEL = 13;
 const REVERSE_ACCEL = 4.6;
 const BRAKE_DECEL = 13.5;
+/** Sliding: slower than this it does not begin, metres a second; what the brake still takes. */
+const SLIDES = 5;
+const SLIDE_DECEL = 2.4;
+/** How fast the car turns then, radians a second, and how far its nose goes beyond the way it slides. */
+const SLIDE_TURN = 2.3;
+const SLIDE_ANGLE = 0.95;
+const SLIDE_GRIP = 1.9;
 const TRACK_HALF = 0.112;
+/** A wheel that slides sideways. */
+const SLID_HALF = 0.24;
 const TRACK_STEP = 0.26;
 /** Ring buffer capacity (segments of all four wheels together: about 200 m of driving). */
 export const MAX_TRACK_SEGMENTS = 3200;
@@ -51,9 +56,6 @@ const WHEEL_HUBS: readonly (readonly [number, number, number])[] = [
   [-1.22, 0.75, 0.31], // RL
   [-1.22, -0.75, 0.31], // RR
 ];
-
-/** Where the sun stood when the house was baked: degrees, matching engine.ts. */
-const SUNS = [24, 31, 39, 48, 58, 67, 77, 88, 98, 108, 116, 123];
 
 export interface CarPose {
   x: number;
@@ -734,6 +736,9 @@ export function createDriver(
   let vy = 0;
   let omega = 0;
   let steer = 0;
+  /** 0 when the wheels hold, 1 when the car slides; and where it goes, seen from its nose, radians to the left. */
+  let slide = 0;
+  let drift = 0;
   let wheelSpin = 0;
   let roll = 0;
   let pitch = 0;
@@ -769,7 +774,8 @@ export function createDriver(
     z,
     heading,
     camHeading,
-    steer,
+    // While it slides, its front wheels point where it goes.
+    steer: mix(steer, clamp(drift, -0.6, 0.6), slide),
     wheelSpin,
     roll,
     pitch,
@@ -810,6 +816,25 @@ export function createDriver(
       Math.min(1, MAX_FORWARD / Math.max(Math.abs(vFore), 1)) ** 1.5;
     const targetSteer = clamp(steerInput, -1, 1) * maxSteer;
     steer = mix(steer, targetSteer, 1 - Math.exp(-dt * 11));
+
+    // The hand brake in a bend lets the tail go; on a phone that is the stick pulled back to one side.
+    const isSwift = vFore > (slide > 0.3 ? SLIDES * 0.6 : SLIDES);
+    const pulls = touchActive && throttle < -0.3 && Math.abs(steerInput) > 0.4;
+    const breaksAway =
+      isSwift && (handbrake || pulls) && Math.abs(steerInput) > 0.15;
+    if (breaksAway) {
+      handbrake = false;
+      throttle = Math.max(0, throttle);
+      slide = mix(slide, 1, 1 - Math.exp(-dt * 9));
+    } else {
+      // With the engine pulling through the bend it goes on for a while.
+      const isHeld =
+        isSwift &&
+        throttle > 0.3 &&
+        Math.abs(steerInput) > 0.3 &&
+        Math.abs(drift) > 0.2;
+      slide *= Math.exp(-dt * (isHeld ? 0.7 : 3.2));
+    }
 
     // Longitudinal acceleration, braking, reverse, snow drag.
     let longAccel = 0;
@@ -854,6 +879,10 @@ export function createDriver(
         longAccel = -REVERSE_ACCEL * mag * (0.35 + 0.65 * headroom);
         vFore = Math.max(-MAX_REVERSE, vFore + longAccel * dt);
       }
+    } else if (breaksAway) {
+      braking = true;
+      longAccel = -SLIDE_DECEL;
+      vFore = Math.max(0, vFore + longAccel * dt);
     } else {
       // Natural rolling resistance on snow.
       const drag = Math.exp(-dt * (phase === "leaving" ? 3.5 : 1.15));
@@ -864,15 +893,36 @@ export function createDriver(
 
     // Bicycle steering with subtle snow slide.
     const steerScale = clamp(Math.abs(vFore) / 1.1, 0, 1);
-    const targetOmega = (vFore / WHEELBASE) * Math.tan(steer) * steerScale;
-    omega = mix(omega, targetOmega, 1 - Math.exp(-dt * 12));
+    const rolls = (vFore / WHEELBASE) * Math.tan(steer) * steerScale;
+    // The nose turns on until it points far enough into the bend, and never spins round.
+    const beyond = clamp((-drift * Math.sign(steerInput)) / SLIDE_ANGLE);
+    const slides = SLIDE_TURN * steerInput * (1 - beyond ** 3);
+    const targetOmega = mix(rolls, slides, slide);
+    omega = mix(omega, targetOmega, 1 - Math.exp(-dt * mix(12, 7, slide)));
     heading = wrapAngle(heading + omega * dt);
+    // Wheels that hold take the speed along into the bend, a sliding car goes on where it went.
+    const behind = omega * dt * slide;
+    [vFore, vSide] = [
+      vFore * Math.cos(behind) + vSide * Math.sin(behind),
+      vSide * Math.cos(behind) - vFore * Math.sin(behind),
+    ];
 
     // Lateral grip on snow: carves a gentle drift when cornering briskly.
     const grip = handbrake
       ? 1.8
       : mix(5.4, 3.1, speedRatio * Math.abs(steerInput));
-    vSide *= Math.exp(-dt * grip);
+    const before = vSide;
+    vSide *= Math.exp(-dt * mix(grip, SLIDE_GRIP, slide));
+    // In a slide, most of what the edges of the wheels take goes forward.
+    vFore +=
+      slide *
+      Math.sign(vFore) *
+      (Math.hypot(vFore, 0.75 * Math.sqrt(before ** 2 - vSide ** 2)) -
+        Math.abs(vFore));
+    drift =
+      Math.abs(vFore) + Math.abs(vSide) < 1
+        ? 0
+        : Math.atan2(vSide, Math.abs(vFore));
 
     // Reconstruct world velocity after heading rotation (carries small drift inertia).
     const nc = Math.cos(heading);
@@ -1019,7 +1069,13 @@ export function createDriver(
       const step = Math.hypot(to[0] - from[0], to[1] - from[1]);
       if (step >= TRACK_STEP) {
         if (step < 1.6) {
-          tracks.push(from[0], from[1], to[0], to[1], TRACK_HALF);
+          tracks.push(
+            from[0],
+            from[1],
+            to[0],
+            to[1],
+            mix(TRACK_HALF, SLID_HALF, Math.abs(Math.sin(drift))),
+          );
         }
         pressedAt[wheel] = to;
       }
@@ -1037,7 +1093,8 @@ export function createDriver(
 
     // Chase camera heading spring: follows behind gently, stays calm in reverse.
     const followRate = nowFore >= -0.4 ? 3.8 + speedRatio * 2.4 : 0.7;
-    const dh = wrapAngle(heading - camHeading);
+    // In a slide it looks between the nose and the way.
+    const dh = wrapAngle(heading + drift * 0.55 * slide - camHeading);
     camHeading = wrapAngle(camHeading + dh * (1 - Math.exp(-dt * followRate)));
   };
 
@@ -1191,87 +1248,7 @@ export function createDriver(
   };
 }
 
-// --- WebGL2 rendering pass (created lazily on the first drive click) ---
-
-const CAR_VERTEX = /* glsl */ `
-precision highp float;
-layout(location=0) in vec4 aLocal; // local x, y, z, part (0=body, 1..4=wheels)
-layout(location=1) in vec2 aUv;
-layout(location=2) in float aLamp; // 0=body, 1=headlight, 2=taillight
-uniform vec3 uCarPos, uCam, uRight, uUp, uForward;
-uniform vec2 uTan, uCarLean; // pitch, roll
-uniform float uCarHeading, uWheelSpin, uSteer;
-out vec2 vOn; out float vLamp, vFar; out vec3 vW;
-const vec3 HUBS[4]=vec3[4](vec3(1.2,.75,.31),vec3(1.2,-.75,.31),vec3(-1.22,.75,.31),vec3(-1.22,-.75,.31));
-void main(){
-  vec3 p=aLocal.xyz;
-  int part=int(aLocal.w+.5);
-  if(part>=1&&part<=4){
-    vec3 hub=HUBS[part-1];
-    vec3 d=p-hub;
-    float cs=cos(uWheelSpin), ss=sin(uWheelSpin);
-    vec3 r=vec3(d.x*cs+d.z*ss, d.y, -d.x*ss+d.z*cs);
-    if(part<=2){
-      float ct=cos(uSteer), st=sin(uSteer);
-      r=vec3(r.x*ct-r.y*st, r.x*st+r.y*ct, r.z);
-    }
-    p=hub+r;
-  } else {
-    // Subtle chassis pitch & roll around the suspension pivot.
-    vec3 d=p-vec3(0.,0.,.35);
-    float cr=cos(uCarLean.y), sr=sin(uCarLean.y);
-    d=vec3(d.x, d.y*cr-d.z*sr, d.y*sr+d.z*cr);
-    float cp=cos(uCarLean.x), sp=sin(uCarLean.x);
-    d=vec3(d.x*cp+d.z*sp, d.y, -d.x*sp+d.z*cp);
-    p=d+vec3(0.,0.,.35);
-  }
-  float ch=cos(uCarHeading), sh=sin(uCarHeading);
-  vec3 world=uCarPos+vec3(p.x*ch-p.y*sh, p.x*sh+p.y*ch, p.z);
-  vec3 v=world-uCam; float z=dot(v,uForward);
-  gl_Position=vec4(dot(v,uRight)/uTan.x, dot(v,uUp)/uTan.y, z-4., z);
-  vOn=aUv; vLamp=aLamp; vFar=length(v); vW=world;
-}`;
-
-const CAR_FRAGMENT = /* glsl */ `
-precision highp float; precision highp sampler2DArray;
-in vec2 vOn; in float vLamp, vFar; in vec3 vW; layout(location=0) out vec4 o;
-uniform sampler2D uPaint; uniform sampler2DArray uBaked;
-uniform vec2 uTurn, uSize, uCorner;
-uniform vec3 uLight, uSource, uSky, uHorizon;
-uniform float uExposure, uNightly, uHaze, uHeadlight, uBrake, uAlpha;
-${FILM}
-${EDGES}
-${MOONLIT}
-float baked(float k){ float v=texture(uBaked,vec3(vOn,k)).r; return v*v*1.4; }
-void main(){
-  vec3 paint=texture(uPaint,vOn).rgb; paint*=paint;
-  float sun=mix(baked(uTurn.x),baked(uTurn.x+1.),uTurn.y);
-  sun=mix(sun,sun*.45+uLight.z*.55,uNightly);
-  vec3 c=paint*(uSource*litAt(vW)*sun+uSky*baked(0.));
-  if(vLamp>.5&&vLamp<1.5) c+=uHeadlight*vec3(4.2,3.5,2.2);
-  else if(vLamp>1.5) c+=uHeadlight*(vec3(1.5,.13,.06)+uBrake*vec3(2.8,.22,.08));
-  c=mix(c,uHorizon,1.-exp(-vFar*uHaze));
-  vec3 outC=edges(film(c),(gl_FragCoord.xy+uCorner)/uSize*2.-1.,uNightly);
-  o=vec4(outC*uAlpha,uAlpha);
-}`;
-
-const BEAM_VERTEX = /* glsl */ `
-precision highp float;
-uniform vec3 uCarPos, uCam, uRight, uUp, uForward;
-uniform vec2 uTan;
-uniform float uCarHeading, uBeamReach;
-out vec2 vL;
-void main(){
-  vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1);
-  vec2 local=vec2(mix(-4.5, uBeamReach+2.0, c.x), mix(-9.0, 9.0, c.y));
-  vL=local;
-  float ch=cos(uCarHeading), sh=sin(uCarHeading);
-  vec3 world=vec3(uCarPos.x+local.x*ch-local.y*sh, uCarPos.y+local.x*sh+local.y*ch, max(0.,uCarPos.z-.01));
-  vec3 v=world-uCam; float z=dot(v,uForward);
-  gl_Position=vec4(dot(v,uRight)/uTan.x, dot(v,uUp)/uTan.y, 0., max(z,.1));
-}`;
-
-const BEAM_FRAGMENT = /* glsl */ `
+export const BEAM_FRAGMENT = /* glsl */ `
 precision highp float;
 in vec2 vL; layout(location=0) out vec4 o;
 uniform float uHeadlight, uBrake, uBeamReach, uNightly;
@@ -1305,43 +1282,6 @@ void main(){
   o=vec4(col*(.35+.65*uNightly),0.);
 }`;
 
-const CAR_SHADOW_VERTEX = /* glsl */ `
-precision highp float;
-uniform mat3 uGround;
-uniform vec3 uCarPos, uLight;
-uniform float uCarHeading;
-out vec2 vLocal;
-flat out vec2 vShift;
-void main(){
-  vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
-  float ch=cos(uCarHeading), sh=sin(uCarHeading);
-  // Clamped moon shadow offset in local car space so the shadow stays attached to the car.
-  vec2 worldLay=-uLight.xy/max(uLight.z,.25)*.65;
-  float layLen=length(worldLay);
-  if(layLen>1.4) worldLay*=1.4/layLen;
-  vShift=vec2(worldLay.x*ch+worldLay.y*sh, -worldLay.x*sh+worldLay.y*ch);
-  vec2 local=c*vec2(3.6, 2.6);
-  vLocal=local;
-  vec2 p=uCarPos.xy+vec2(local.x*ch-local.y*sh, local.x*sh+local.y*ch);
-  vec3 q=uGround*vec3(p,1.);
-  gl_Position=vec4(q.xy,0.,q.z);
-}`;
-
-const CAR_SHADOW_FRAGMENT = /* glsl */ `
-precision highp float;
-in vec2 vLocal; flat in vec2 vShift; layout(location=0) out vec4 o;
-uniform float uAlpha;
-float boxSoft(vec2 p, vec2 h, float soft){
-  vec2 q=max(abs(p)-h,0.);
-  return 1.-smoothstep(0.,soft,length(q));
-}
-void main(){
-  // Tight contact shadow directly under the tyres & chassis, plus a softer moon shadow.
-  float under=boxSoft(vLocal, vec2(1.75, .74), .48)*.92;
-  float castS=boxSoft(vLocal-vShift, vec2(1.65, .68), .85)*.48;
-  o=vec4(max(under, castS)*uAlpha);
-}`;
-
 interface HouseMesh {
   points: Uint8Array;
   solids: Int16Array;
@@ -1349,7 +1289,7 @@ interface HouseMesh {
 }
 
 /** Splits house.bin lazily into house-only geometry and our animated car mesh. */
-function splitCarMesh(mesh: HouseMesh) {
+export function splitCarMesh(mesh: HouseMesh) {
   const ptsView = new Int16Array(
     mesh.points.buffer,
     mesh.points.byteOffset,
@@ -1523,212 +1463,5 @@ function splitCarMesh(mesh: HouseMesh) {
     houseSolids: Int16Array.from(houseSolids),
     carVerts,
     carVertexCount: carTris.length * 3,
-  };
-}
-
-/** Lazy WebGL2 pass for our driving car, its shadow, headlight beams, and car-less house. */
-export function createDrivePass(
-  gl: WebGL2RenderingContext,
-  mesh: HouseMesh,
-  paintMap: WebGLTexture,
-  bakedMap: WebGLTexture,
-  housePointsBuffer: WebGLBuffer,
-) {
-  const split = splitCarMesh(mesh);
-  const carProg = createProgram(gl, CAR_VERTEX, CAR_FRAGMENT);
-  const beamProg = createProgram(gl, BEAM_VERTEX, BEAM_FRAGMENT);
-  const shadowProg = createProgram(gl, CAR_SHADOW_VERTEX, CAR_SHADOW_FRAGMENT);
-
-  // House-only VAO (reusing existing housePointsBuffer, new index buffer without parked car).
-  const houseOnlyArray = gl.createVertexArray();
-  gl.bindVertexArray(houseOnlyArray);
-  gl.bindBuffer(gl.ARRAY_BUFFER, housePointsBuffer);
-  gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(0, 4, gl.SHORT, false, 12, 0);
-  gl.enableVertexAttribArray(1);
-  gl.vertexAttribPointer(1, 2, gl.UNSIGNED_SHORT, true, 12, 8);
-  const houseOnlyIndices = gl.createBuffer();
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, houseOnlyIndices);
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, split.houseCorners, gl.STATIC_DRAW);
-
-  // House-only shadow solids VAO.
-  const solidOnlyArray = gl.createVertexArray();
-  gl.bindVertexArray(solidOnlyArray);
-  const solidOnlyBuf = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, solidOnlyBuf);
-  gl.bufferData(gl.ARRAY_BUFFER, split.houseSolids, gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(0, 4, gl.SHORT, false, 8, 0);
-
-  // Driving car VAO.
-  const carArray = gl.createVertexArray();
-  gl.bindVertexArray(carArray);
-  const carBuf = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, carBuf);
-  gl.bufferData(gl.ARRAY_BUFFER, split.carVerts, gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 28, 0);
-  gl.enableVertexAttribArray(1);
-  gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 28, 16);
-  gl.enableVertexAttribArray(2);
-  gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 28, 24);
-
-  const empty = gl.createVertexArray();
-  gl.bindVertexArray(null);
-
-  const parkedWorldHeading = CAR_YARD_TURN - WAY_UP;
-
-  return {
-    houseOnlyArray,
-    houseOnlyCount: split.houseCorners.length,
-    solidOnlyArray,
-    solidOnlyCount: split.houseSolids.length / 4,
-    /** Screen pixel bounding box [left, bottom, width, height] for the driving car, or null if behind camera. */
-    carBounds: (
-      view: View,
-      eye: Vec3,
-      car: CarPose,
-      width: number,
-      tall: number,
-    ): [number, number, number, number] | null => {
-      const ch = Math.cos(car.heading);
-      const sh = Math.sin(car.heading);
-      let x0 = Infinity;
-      let y0 = Infinity;
-      let x1 = -Infinity;
-      let y1 = -Infinity;
-      let anyFront = false;
-      for (const lx of [-2.15, 2.15]) {
-        for (const ly of [-1.05, 1.05]) {
-          for (const lz of [0, 1.75]) {
-            const wx = car.x + lx * ch - ly * sh - eye[0];
-            const wy = car.y + lx * sh + ly * ch - eye[1];
-            const wz = car.z + lz - eye[2];
-            const depth =
-              wx * view.forward[0] +
-              wy * view.forward[1] +
-              wz * view.forward[2];
-            if (depth > 0.5) {
-              anyFront = true;
-            }
-            const z = Math.max(0.5, depth);
-            const sx =
-              ((wx * view.right[0] + wy * view.right[1] + wz * view.right[2]) /
-                z /
-                view.tanX /
-                2 +
-                0.5) *
-              width;
-            const sy =
-              ((wx * view.up[0] + wy * view.up[1] + wz * view.up[2]) /
-                z /
-                view.tanY /
-                2 +
-                0.5) *
-              tall;
-            x0 = Math.min(x0, sx);
-            y0 = Math.min(y0, sy);
-            x1 = Math.max(x1, sx);
-            y1 = Math.max(y1, sy);
-          }
-        }
-      }
-      if (!anyFront) {
-        return null;
-      }
-      const left = Math.max(0, Math.floor(x0) - 4);
-      const under = Math.max(0, Math.floor(y0) - 4);
-      const right = Math.min(width, Math.ceil(x1) + 4);
-      const above = Math.min(tall, Math.ceil(y1) + 4);
-      return right > left && above > under
-        ? [left, under, right - left, above - under]
-        : null;
-    },
-    /** Draws the driving car inside the MSAA depth-buffered homeSmooth pass. */
-    drawCar: (
-      scene: Scene,
-      car: CarPose,
-      left: number,
-      under: number,
-      lit: (at: Uniforms) => void,
-    ) => {
-      const { program, at } = carProg;
-      gl.useProgram(program);
-      lit(at);
-      // Rotate moon azimuth relative to car heading so baked highlights follow turns.
-      const baseAz =
-        (Math.atan2(scene.light[1], scene.light[0]) * 180) / Math.PI;
-      const deltaDeg = ((car.heading - parkedWorldHeading) * 180) / Math.PI;
-      const from = clamp(baseAz - deltaDeg, SUNS[0], SUNS.at(-1) ?? 123);
-      let next = 1;
-      while (next < SUNS.length - 1 && SUNS[next] < from) {
-        next++;
-      }
-      gl.uniform2f(
-        at.uTurn,
-        next,
-        clamp((from - SUNS[next - 1]) / (SUNS[next] - SUNS[next - 1])),
-      );
-      gl.uniform2f(at.uCorner, left, under);
-      gl.uniform3fv(at.uHorizon, scene.horizon);
-      gl.uniform1f(at.uHaze, scene.haze);
-      gl.uniform3f(at.uCarPos, car.x, car.y, car.z);
-      gl.uniform1f(at.uCarHeading, car.heading);
-      gl.uniform1f(at.uWheelSpin, car.wheelSpin);
-      gl.uniform1f(at.uSteer, car.steer);
-      gl.uniform2f(at.uCarLean, car.pitch, car.roll);
-      gl.uniform1f(at.uHeadlight, car.headlights);
-      gl.uniform1f(at.uBrake, car.brakeLight);
-      gl.uniform1f(at.uAlpha, car.alpha);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, paintMap);
-      gl.uniform1i(at.uPaint, 0);
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, bakedMap);
-      gl.uniform1i(at.uBaked, 1);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindVertexArray(carArray);
-      gl.drawArrays(gl.TRIANGLES, 0, split.carVertexCount);
-    },
-    /** Soft shadow of the driving car into the drawFall mask target. */
-    drawCarShadow: (scene: Scene, view: View, car: CarPose) => {
-      const { program, at } = shadowProg;
-      gl.useProgram(program);
-      gl.uniformMatrix3fv(at.uGround, false, view.ground);
-      gl.uniform3f(at.uCarPos, car.x, car.y, car.z);
-      gl.uniform3fv(at.uLight, scene.light);
-      gl.uniform1f(at.uCarHeading, car.heading);
-      gl.uniform1f(at.uAlpha, car.alpha);
-      gl.enable(gl.BLEND);
-      gl.blendEquation(gl.MAX);
-      gl.bindVertexArray(empty);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      gl.blendEquation(gl.FUNC_ADD);
-      gl.disable(gl.BLEND);
-    },
-    /** Warm headlight beams and red taillight glow on the snow. */
-    drawBeams: (scene: Scene, view: View, car: CarPose) => {
-      if (car.headlights < 0.005) {
-        return;
-      }
-      const { program, at } = beamProg;
-      gl.useProgram(program);
-      gl.uniform3fv(at.uCam, scene.camera.at);
-      gl.uniform3fv(at.uRight, view.right);
-      gl.uniform3fv(at.uUp, view.up);
-      gl.uniform3fv(at.uForward, view.forward);
-      gl.uniform2f(at.uTan, view.tanX, view.tanY);
-      gl.uniform3f(at.uCarPos, car.x, car.y, car.z);
-      gl.uniform1f(at.uCarHeading, car.heading);
-      gl.uniform1f(at.uHeadlight, car.headlights * car.alpha);
-      gl.uniform1f(at.uBrake, car.brakeLight);
-      gl.uniform1f(at.uBeamReach, car.beamReach);
-      gl.uniform1f(at.uNightly, scene.night);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE);
-      gl.bindVertexArray(empty);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      gl.disable(gl.BLEND);
-    },
   };
 }

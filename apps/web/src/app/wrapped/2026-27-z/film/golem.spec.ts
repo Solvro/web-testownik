@@ -370,7 +370,7 @@ describe("golem", () => {
     for (const ball of plan.balls) {
       for (let share = 0.01; share < 1; share += 0.02) {
         const at =
-          withSkin(mix(ball.leaves, ball.lands, share) + START, SKIN.snow).find(
+          withSkin(mix(ball.leaves, ball.lands, share) + START, SKIN.ball).find(
             (box) => box[4] > 0.15,
           ) ?? [];
         expect(at).toHaveLength(BOX);
@@ -547,7 +547,7 @@ describe("golem", () => {
     const crumbs = Array.from(
       { length: puff.count },
       (_, k) => puff.data[k * BOX + 3],
-    ).filter((skin) => skin === SKIN.snow);
+    ).filter((skin) => skin === SKIN.ball);
     expect(crumbs.length).toBeGreaterThan(4);
 
     // Afterwards it keeps moving along the grid from its landing place.
