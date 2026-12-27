@@ -582,8 +582,8 @@ export function createShot(
   key(whole?.to ?? 0, 13.2);
   key(sectionOf("quiz")?.to ?? 0, 13.6);
   if (hours !== undefined) {
-    // The sun goes down while one looks: the shadows grow out of the posts, and only then one sees which one is the longest.
-    key(hours.from + 1.9, 14);
+    // The sun goes down while the camera comes: the shadows grow out of the posts on the way, and once it is there one sees which one is the longest.
+    key(hours.from + 1.9, 14.9);
     key(hours.calm, LOW_SUN - 0.02);
     key(hours.to - 0.2, LOW_SUN + 0.07);
   }

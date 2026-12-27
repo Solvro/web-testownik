@@ -13,20 +13,26 @@ const SHORT_DAY = 2.5;
 /** The hour at which the last sun of the film goes into its night. */
 const EVENING = 15.7;
 
+/** An edge that has passed all there is, metres. */
+const EVERYWHERE = 1e4;
+
 type Span = readonly [number, number];
-/** The edge of the moonlight on its way over the prints that count. */
+/** The moon shines on the prints that count. */
 interface Passing {
   id: "week" | "quiz" | "answers";
   /** When the moon goes behind something before it; null for the first one of a night, that begins in the dark. */
   hides: Span | null;
   /** When the moon shines on everything again; null when that waits for the day. */
   frees: Span | null;
-  /** From where to where the edge goes, metres towards the moon, and when. */
-  from: number;
-  to: number;
+  /** While the moon comes up, and its edge goes along the way. */
   when: Span;
-  /** It stops at the end and does not go on over all the snow. */
-  stays: boolean;
+  /** The way of the edge of its light, metres towards the moon; null when there is none and it shines everywhere. */
+  way: {
+    from: number;
+    to: number;
+    /** It stops at the end and does not go on over all the snow. */
+    stays: boolean;
+  } | null;
 }
 interface Night {
   dusk: Span;
@@ -75,10 +81,6 @@ export function nightsOf(
   );
   const inOrder = reached.toSorted();
   const rightOnes = reached.filter((_, index) => right[index] > 0).toSorted();
-  const ofWeek =
-    week === null
-      ? new Float32Array()
-      : reached.slice(week.from, week.to).toSorted();
   /** So many prints belong to the first quiz: as many as the moon reaches. */
   const shared = clamp(
     Math.round(
@@ -96,7 +98,7 @@ export function nightsOf(
   const [quiz, answered] = [sectionOf("quiz"), sectionOf("answers")];
   const tonight = (from: number): Night | undefined =>
     nights.findLast(({ dawn }) => dawn === null || dawn[1] > from - SHORT_DAY);
-  if (record !== null && ofWeek.length > 0) {
+  if (record !== null && week !== null && week.to > week.from) {
     nights.push({
       dusk: [record[0] - DUSK * 0.75, record[0] + DUSK * 0.25],
       dawn: [record[2] - 0.2, record[2] - 0.2 + DAWN],
@@ -105,10 +107,8 @@ export function nightsOf(
           id: "week",
           hides: null,
           frees: [record[2] - 0.2, record[2] + 1],
-          from: ofWeek[0],
-          to: (ofWeek.at(-1) ?? 0) + soft,
           when: [record[0] + DUSK * 0.25 - 0.1, record[1] + 0.4],
-          stays: false,
+          way: null,
         },
       ],
     });
@@ -126,10 +126,12 @@ export function nightsOf(
               spending[0],
             ],
       frees: null,
-      from: inOrder[0],
-      to: inOrder[shared - 1] + (shared === prints ? soft : soft / 2),
       when: [spending[0] - 0.15, spending[1]],
-      stays: true,
+      way: {
+        from: inOrder[0],
+        to: inOrder[shared - 1] + (shared === prints ? soft : soft / 2),
+        stays: true,
+      },
     };
     const dawn: Span = [quiz.to - 0.5, quiz.to - 0.5 + DAWN];
     if (same === undefined) {
@@ -148,10 +150,12 @@ export function nightsOf(
           id: "answers",
           hides: null,
           frees: [answered.to - 0.2, answered.to + 1],
-          from: inOrder[0],
-          to: (inOrder.at(-1) ?? 0) + soft,
           when: [shining[0] - 0.35, shining[1]],
-          stays: false,
+          way: {
+            from: inOrder[0],
+            to: (inOrder.at(-1) ?? 0) + soft,
+            stays: false,
+          },
         },
       ],
     });
@@ -171,7 +175,7 @@ export function nightsOf(
     smooth(...dusk, time) * (dawn === null ? 1 : 1 - smooth(...dawn, time));
   /** Without an edge that brings the moonlight it is there before it gets dark, as it stays in the morning. */
   const halfOf = ({ dawn, passings }: Night, time: number): Half =>
-    passings.length === 0 || (dawn !== null && time > dawn[0])
+    (passings.at(0)?.way ?? null) === null || (dawn !== null && time > dawn[0])
       ? "morning"
       : "evening";
   const passedOf = ({ when }: Passing, time: number) =>
@@ -179,7 +183,11 @@ export function nightsOf(
   /** The edge comes in from outside of the picture: `waveOf` reaches 1.3 times its softness ahead. */
   const begins = new Map(
     nights.flatMap(({ dusk, passings }) =>
-      passings.map(({ id, from, to, when, hides }) => {
+      passings.map(({ id, way, when, hides }) => {
+        if (way === null) {
+          return [id, 0] as const;
+        }
+        const { from, to } = way;
         // From when on it could be seen: the camera moves meanwhile.
         const first = hides?.[0] ?? mix(...dusk, 0.68);
         const seen = [0, 0.25, 0.5, 0.75, 1].map((share) =>
@@ -193,12 +201,15 @@ export function nightsOf(
     ),
   );
   const edgeOf = (passing: Passing, time: number) => {
-    const { id, to, stays } = passing;
+    if (passing.way === null) {
+      return EVERYWHERE;
+    }
+    const { to, stays } = passing.way;
     const passed = passedOf(passing, time);
     const more = Math.max(0, passed - 1);
     const share = Math.min(1, passed);
     return mix(
-      begins.get(id) ?? 0,
+      begins.get(passing.id) ?? 0,
       to,
       // Quicker where nothing is counted yet. Then it goes on over all the snow, or it slows down and stops there.
       stays

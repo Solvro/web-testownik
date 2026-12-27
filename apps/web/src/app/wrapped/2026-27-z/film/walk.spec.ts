@@ -214,7 +214,20 @@ describe("the walk", () => {
       for (let time = 0; time < timeline.duration; time += PICTURE) {
         const { chosen, edge, camera } = timeline.scene(time);
         const [x, y, at, soft] = edge;
-        if (chosen > 0 && chosenBefore === 0) {
+        const { id } = timeline.sections.findLast(
+          ({ from }) => from <= time,
+        ) ?? {
+          id: "steps",
+        };
+        // In the record week the moon shines everywhere, and nothing is dark beside it.
+        const everywhere = chosen > 0 && at >= 1e4;
+        if (everywhere) {
+          expect(["question", "semester", "week", "whole"]).toContain(id);
+        }
+        if (id === "week" && chosen > 0) {
+          expect(everywhere).toBe(true);
+        }
+        if (chosen > 0 && chosenBefore === 0 && !everywhere) {
           for (const corner of [
             [-1, -1],
             [1, -1],
