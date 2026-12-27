@@ -2,6 +2,7 @@
 
 import { X } from "lucide-react";
 import {
+  useCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -57,6 +58,15 @@ function usePageBehind(): void {
       }
     };
   }, []);
+}
+
+/** Safari paints its bars with the colour of the page: it goes along with the film. */
+function tintPage(stage: HTMLElement | null, tint: string): void {
+  document.documentElement.style.backgroundColor = tint;
+  document.body.style.background = tint;
+  if (stage !== null) {
+    stage.style.backgroundColor = tint;
+  }
 }
 
 interface OpeningProps {
@@ -134,6 +144,7 @@ interface FilmStageProps {
     | ((loading: {
         autoStart: boolean;
         onProgress: (progress: number) => void;
+        onTint: (tint: string) => void;
       }) => React.ReactNode)
     | null;
   onNumbers: () => void;
@@ -150,6 +161,9 @@ export function FilmStage({ children, onNumbers, onClose }: FilmStageProps) {
   useEffect(() => {
     stageRef.current?.focus({ preventScroll: true });
   }, [ready]);
+  const onTint = useCallback((tint: string) => {
+    tintPage(stageRef.current, tint);
+  }, []);
   const close = useEffectEvent(onClose);
   useEffect(() => {
     if (ready) {
@@ -176,7 +190,7 @@ export function FilmStage({ children, onNumbers, onClose }: FilmStageProps) {
       className="fixed inset-0 z-50 overflow-hidden bg-[#e9e7e2] text-[#1d2946] outline-none"
     >
       <div inert={!ready} aria-hidden={!ready} className="absolute inset-0">
-        {children?.({ autoStart: wanted, onProgress: setProgress })}
+        {children?.({ autoStart: wanted, onProgress: setProgress, onTint })}
       </div>
       <Opening
         progress={progress}

@@ -4,8 +4,8 @@ import type { Scene } from "./engine";
 import { ALONG, LOW_SUN, TALLEST, alongLane, inYard, onLane } from "./field";
 import type { Figures } from "./figures";
 import { figuresOf } from "./figures";
-import type { Acting } from "./golem";
-import { planGolem } from "./golem";
+import type { Acting, GolemPlan } from "./golem";
+import { homeward, planGolem } from "./golem";
 import type { Light } from "./light";
 import { MOONWARDS, lightAt } from "./light";
 import { clamp, ease, mix, smooth } from "./math";
@@ -72,6 +72,8 @@ const YARD: readonly Place[] = [
 /** Seconds until it begins, and that it rests between two rounds. */
 const WAITS = 1.2;
 const RESTS = 6;
+/** A short film may be over before the golem is at home: so many seconds later at most. */
+const LATE_HOME = 10;
 
 const WIDE_PART: Part = { left: -0.88, right: 0.88, low: -0.3, high: 0.82 };
 const TALL_PART: Part = { left: -0.94, right: 0.94, low: -0.22, high: 0.74 };
@@ -772,25 +774,50 @@ export function createShot(
   // The golem to the right of the house.
   const strolls = planGolem(field, { start: 0, throws: false, glow: 1 });
   const evening = planGolem(field, { start: WAITS, glow: 1 });
-  const golemAt = (time: number, idle: number, over: number): Acting => {
-    const since = idle - WAITS;
-    if (time >= duration) {
-      return {
-        plan: evening,
-        time: over,
-        earlier: since > 0 ? [strolls.way] : [],
+  /** What it does when the film begins after so many seconds: kept, because one film asks for it all the time. */
+  let going: { idle: number; begun: number; plan: GolemPlan } | null = null;
+  const goingHome = (idle: number, begun: number) => {
+    if (going?.idle !== idle) {
+      const way = homeward(field.house, strolls.way, begun);
+      going = {
+        idle,
+        begun,
+        plan: { ...strolls, way, arrives: way.lasts, lasts: way.lasts + 1 },
       };
     }
-    const round = strolls.lasts + RESTS;
-    const rounds = Math.max(0, Math.floor(since / round));
-    const now = since - rounds * round;
-    // What it has begun it ends, also when the film goes on.
+    return going;
+  };
+  const golemAt = (time: number, idle: number, over: number): Acting => {
+    const since = idle - WAITS;
     const { lasts } = strolls;
-    return {
-      plan: strolls,
-      time: since <= 0 ? 0 : now < lasts ? Math.min(lasts, now + time) : lasts,
-      earlier: rounds > 0 ? [strolls.way] : [],
-    };
+    const rounds = Math.max(0, Math.floor(since / (lasts + RESTS)));
+    const now = Math.min(since - rounds * (lasts + RESTS), lasts);
+    const earlier: Acting["earlier"] =
+      rounds > 0 ? [[strolls.way, strolls.way.metres + 1]] : [];
+    const passed = time + over;
+    if (passed === 0) {
+      return { plan: strolls, time: Math.max(0, now), earlier };
+    }
+    if (now <= 0 || now === lasts) {
+      // It stands at home anyway.
+      return time < duration
+        ? { plan: strolls, time: Math.max(0, now), earlier, home: true }
+        : {
+            plan: evening,
+            time: over,
+            earlier: now <= 0 ? earlier : [[strolls.way, lasts]],
+          };
+    }
+    const { plan } = goingHome(idle, now);
+    // The evening waits until it is there.
+    const missing = Math.max(0, plan.arrives - now - duration);
+    return time < duration || over < missing
+      ? { plan, time: now + passed, earlier, home: true }
+      : {
+          plan: evening,
+          time: over - missing,
+          earlier: [...earlier, [plan.way, plan.way.metres + 1]],
+        };
   };
 
   /** Clear until the time-lapse, and again after it; at night the moon. */
@@ -897,7 +924,7 @@ export function createShot(
         : text === null
           ? lapse.from + 1.6
           : lapse.written + 0.6,
-    after: evening.start + evening.lasts,
+    after: evening.start + evening.lasts + LATE_HOME,
     counts,
     monthly,
     hourAt,

@@ -33,7 +33,8 @@ import { MOONLIT, NOISE } from "./shaders";
  * picture and how long its edge is there, all in texels; 0 for an arm.
  */
 export const BOX = 16;
-const MOST = 420;
+/** Every block of the yard, and what stands and flies there. */
+const MOST = 1240;
 
 /** What is painted on a box. The front of a box is its +x side. */
 export const SKIN = {
@@ -115,7 +116,7 @@ export interface GolemCarry {
   /** Grid way from `land` onward after touchdown. */
   way?: Way;
   /** Ways it was taken away from before, and how many metres it had gone on each. */
-  laid: readonly (readonly [Way, number])[];
+  laid: Trails;
 }
 export interface Boxes {
   count: number;
@@ -126,7 +127,7 @@ export interface Boxes {
   spot: Float64Array;
   /** Both feet of the skeleton, from its hips: x, y, how high; turn. */
   feet: Float64Array;
-  /** Blocks with fresh snow: across, along, how high. */
+  /** How deep the snow is pressed on each block of the grid. */
   laid: Float64Array;
 }
 
@@ -181,6 +182,9 @@ export interface Way {
   blocks: (readonly [number, number, number])[];
   pauses?: Pause[];
 }
+
+/** Ways it has gone, and how many metres on each: that much of the trail lies there. */
+export type Trails = readonly (readonly [Way, number])[];
 
 /** A smooth line: x, y and direction, again and again at the same distance. */
 interface Line {
@@ -270,8 +274,6 @@ const HALF = 0.5;
 const DEEP = 0.062;
 /** Metres beside a block where the snow lies that was pushed out. */
 const HEAP = 0.3;
-/** No more blocks than this. */
-const LAID = 260;
 
 /** Where the golem starts in the opening. */
 const HOME_CELL: readonly [number, number] = [11, -3.5];
@@ -1125,7 +1127,7 @@ export const emptyBoxes = (): Boxes => ({
   frame: new Float64Array(7),
   spot: new Float64Array(4),
   feet: new Float64Array(8),
-  laid: new Float64Array(LAID * 3),
+  laid: new Float64Array(GRID_W * GRID_H),
 });
 
 /** The next parts belong to a figure that stands here and leans forward. */
@@ -1485,6 +1487,72 @@ export function planDropWay(
   return roamWay(house, landCell, nearestHeading, seed, 305, false, 0.75);
 }
 
+/**
+ * The same way until now, then to the next block, and from there the shortest
+ * way back to where it stood in the morning. What it has done until now it has
+ * done on this way too, second by second.
+ */
+export function homeward(house: Point, way: Way, time: number): Way {
+  const now = clamp(time, 0, way.lasts);
+  const reached = legAt(way, now);
+  const legs = way.legs.slice(0, way.legs.indexOf(reached));
+  const heads = (leg: Leg) =>
+    (((Math.round(((leg.faced + ASKEW) / TURN) * 4) + leg.quarters) % 4) + 4) %
+    4;
+  const gone = travelled(reached.metres, way.speed, now - reached.leaves);
+  // As far as it needs to come to a halt.
+  const metres = Math.min(
+    reached.metres,
+    Math.ceil(gone + way.speed * STARTS + 1e-6),
+  );
+  const [fromX, fromY] = toYard(house, reached.from);
+  const [dx, dy] = DIRS[heads(reached)];
+  const from = [Math.round(fromX), Math.floor(fromY + 1e-3) + HALF] as const;
+  const halt: Point = [from[0] + dx * metres, from[1] + dy * metres];
+  const last: Leg = {
+    ...reached,
+    metres,
+    to: inYard(house, halt[0], halt[1]),
+    lands: reached.leaves + lasting(metres, way.speed),
+  };
+  legs.push(last);
+  const long = last.before + metres;
+  const blocks = way.blocks.filter((block) => block[2] < long);
+  // A look round that has begun is not cut off.
+  const pauses = (way.pauses ?? []).filter((pause) => pause.from < now);
+  const wait = Math.max(0, (pauses.at(-1)?.to ?? 0) - last.lands);
+  const back = wayOver(
+    house,
+    gridCorners(halt, HOME_CELL, heads(last)).map(([across, along]) =>
+      inYard(house, across, along),
+    ),
+    way.speed,
+    heads(last),
+    SOUTH,
+  );
+  const begins = last.lands + Math.max(STOPS, wait);
+  for (const leg of back.legs) {
+    legs.push({
+      ...leg,
+      before: long + leg.before,
+      turns: begins + leg.turns,
+      leaves: begins + leg.leaves,
+      lands: begins + leg.lands,
+    });
+  }
+  for (const [across, along, at] of back.blocks.slice(1)) {
+    blocks.push([across, along, long + at]);
+  }
+  return {
+    legs,
+    metres: long + back.metres,
+    lasts: legs.at(-1)?.lands ?? now,
+    speed: way.speed,
+    blocks,
+    pauses,
+  };
+}
+
 /** One straight leg from the hip to the foot, wherever that is. */
 function addLeg(
   boxes: Boxes,
@@ -1748,38 +1816,24 @@ function addHollow(
 function addLayers(
   plan: GolemPlan,
   time: number,
-  earlier: readonly Way[],
+  earlier: Trails,
   boxes: Boxes,
   carry?: GolemCarry,
 ) {
   const { spot, laid } = boxes;
-  let count = 0;
-  const lay = (way: Way, metres: number, limit = LAID) => {
-    let added = 0;
+  laid.fill(0);
+  const lay = (way: Way, metres: number) => {
     for (const [across, along, from] of way.blocks) {
-      if (added >= limit) {
-        break;
-      }
-      const high = DEEP * smooth(0, 0.2, metres - from);
-      let same = 0;
-      while (
-        same < count &&
-        (laid[same * 3] !== across || laid[same * 3 + 1] !== along)
-      ) {
-        same++;
-      }
-      if (same < count) {
+      const cell = cellIndex(across, along);
+      if (cell >= 0) {
         // What is pressed already stays so when the golem comes again.
-        laid[same * 3 + 2] = Math.max(laid[same * 3 + 2], high);
-      } else if (high > 0 && count < LAID) {
-        laid[count * 3] = across;
-        laid[count * 3 + 1] = along;
-        laid[count * 3 + 2] = high;
-        count++;
-        added++;
+        laid[cell] = Math.max(laid[cell], DEEP * smooth(0, 0.2, metres - from));
       }
     }
   };
+  for (const [way, metres] of earlier) {
+    lay(way, metres);
+  }
   if (carry === undefined) {
     follow(plan.way, time, spot);
     lay(plan.way, spot[2]);
@@ -1795,28 +1849,29 @@ function addLayers(
       }
     }
   }
-  for (const way of earlier) {
-    // Avoid plastering a whole long opening tour onto the ending if only a few seconds elapsed.
-    lay(
-      way,
-      way.metres + 1,
-      plan.balls.length > 0 && way.blocks.length > 32 ? 16 : LAID,
-    );
-  }
-  for (let k = 0; k < count; k++) {
-    const [across, along, high] = [
-      laid[k * 3],
-      laid[k * 3 + 1],
-      laid[k * 3 + 2],
-    ];
+  const { house } = plan;
+  for (let cell = 0; cell < laid.length; cell++) {
+    const high = laid[cell];
+    if (high === 0) {
+      continue;
+    }
+    const gx = cell % GRID_W;
+    const gy = (cell - gx) / GRID_W;
     let round = 0;
-    for (let other = 0; other < count; other++) {
-      const [dx, dy] = [laid[other * 3] - across, laid[other * 3 + 1] - along];
-      if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) {
-        round += 2 ** (dx + 1 + 3 * (dy + 1));
+    for (let k = 0; k < 9; k++) {
+      const nx = gx + (k % 3) - 1;
+      const ny = gy + Math.floor(k / 3) - 1;
+      if (
+        nx >= 0 &&
+        nx < GRID_W &&
+        ny >= 0 &&
+        ny < GRID_H &&
+        laid[ny * GRID_W + nx] > 0
+      ) {
+        round += 2 ** k;
       }
     }
-    const { house } = plan;
+    const [across, along] = [GRID_X0 + gx, GRID_Y0 + gy + HALF];
     stand(
       boxes,
       house[0] + ALONG[1] * across + ALONG[0] * along,
@@ -1882,7 +1937,7 @@ export function golemBoxes(
   plan: GolemPlan,
   filmTime: number,
   into: Boxes = emptyBoxes(),
-  earlier: readonly Way[] = [],
+  earlier: Trails = [],
   carry?: GolemCarry,
 ): Boxes {
   const time = clamp(filmTime - plan.start, 0, plan.lasts);
@@ -2337,7 +2392,9 @@ void main(){
 export interface Acting {
   plan: GolemPlan;
   time: number;
-  earlier: readonly Way[];
+  earlier: Trails;
+  /** The film goes on: it is on its way back to where it stood. */
+  home?: boolean;
   /** Present while the viewer has picked up or relocated the golem. */
   carry?: GolemCarry;
 }
@@ -2396,7 +2453,7 @@ export function createGolemPass(
   gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
   gl.vertexAttribDivisor(0, 1);
   gl.bindVertexArray(null);
-  const trodden = new Float32Array(LAID * 4);
+  const trodden = new Float32Array(GRID_W * GRID_H * 4);
   let troddenCount = 0;
   const picture = gl.createTexture();
   gl.activeTexture(gl.TEXTURE0);
@@ -2433,6 +2490,9 @@ export function createGolemPass(
   const inSight = ({ light }: GolemScene, { ground: g }: View) => {
     for (let index = 0; index < boxes.count; index++) {
       const at = index * BOX;
+      if (boxes.data[at + 3] === SKIN.layer) {
+        continue;
+      }
       for (const reach of [0, 1, 2]) {
         // The place itself, the end of its shadow, and what hides behind its height.
         const high = boxes.data[at + 2];
@@ -2474,6 +2534,10 @@ export function createGolemPass(
     for (let index = 0; index < count; index++) {
       const at = index * BOX;
       const kind = data[at + 3];
+      if (kind === SKIN.layer) {
+        // The trail lies in the snow itself, see `press`.
+        continue;
+      }
       // A lifted golem above the house roof draws in front of the house.
       const behind = data[at + 1] > plan.behind && data[at + 2] < 2.2;
       hidden += behind ? 1 : 0;
@@ -2485,7 +2549,7 @@ export function createGolemPass(
         ) +
         (behind ? 2e4 : 0) +
         (kind === SKIN.hollow ? 5e3 : 0);
-      let slot = index;
+      let slot = shown++;
       while (slot > 0 && far[order[slot - 1]] < reach) {
         order[slot] = order[slot - 1];
         slot--;
@@ -2493,7 +2557,7 @@ export function createGolemPass(
       far[index] = reach;
       order[slot] = index;
     }
-    for (let slot = 0; slot < count; slot++) {
+    for (let slot = 0; slot < shown; slot++) {
       const from = order[slot] * BOX;
       for (let k = 0; k < BOX; k++) {
         sorted[slot * BOX + k] = data[from + k];
@@ -2502,9 +2566,8 @@ export function createGolemPass(
     gl.bindVertexArray(array);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     // As a whole: writing into what is still being drawn from would wait for it.
-    gl.bufferData(gl.ARRAY_BUFFER, sorted, gl.DYNAMIC_DRAW, 0, count * BOX);
-    shown = count;
-    return count;
+    gl.bufferData(gl.ARRAY_BUFFER, sorted, gl.DYNAMIC_DRAW, 0, shown * BOX);
+    return shown;
   };
 
   const pixelOf = ({ camera }: GolemScene, { tanY }: View) =>

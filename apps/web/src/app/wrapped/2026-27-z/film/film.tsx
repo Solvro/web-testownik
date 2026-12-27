@@ -39,6 +39,7 @@ import type { FilmFailure, FilmProps } from "./props";
 import { paint, share } from "./share";
 import type { SectionId, Timeline } from "./timeline";
 import { createTimeline } from "./timeline";
+import { tintOf } from "./tint";
 import { expose } from "./tools";
 import { createWalk } from "./walk";
 import { describe, factOf, finished, summaryOf, times } from "./words";
@@ -66,9 +67,9 @@ const HOLDS = 230;
 /** The words are dark on snow in the sun and pale on snow at night. */
 const INK = [29, 41, 70];
 const PALE = [236, 240, 248];
-/** What is seen without the picture: snow by day, as in the page around, and at night. */
-const SNOW = [233, 231, 226];
-const DUSK = [66, 80, 122];
+/** The colour round the picture changes in steps of so much, and not more often than after so many milliseconds. */
+const SHADE = 3;
+const SHADES = 80;
 /** Hours that have a number beside their post. */
 const LABELLED = [0, 6, 12, 18];
 /** Pixels after which a touch draws in the snow. */
@@ -161,6 +162,7 @@ export function Film({
   onClose,
   onFail,
   onProgress,
+  onTint,
   autoStart = false,
 }: FilmProps) {
   const stageRef = useRef<HTMLDivElement>(null);
@@ -214,6 +216,9 @@ export function Film({
   const reportProgress = useEffectEvent((progress: number) => {
     onProgress?.(progress);
   });
+  const reportTint = useEffectEvent((tint: string) => {
+    onTint?.(tint);
+  });
   const wantsAutoStart = useEffectEvent(() => autoStart);
   const faceNow = useEffectEvent(() => photo);
   const walk = useMemo(() => createWalk(semester), [semester]);
@@ -241,7 +246,8 @@ export function Film({
     };
     let whereNow = () => lostAtRef.current;
     let readyAt = Infinity;
-    let night = 0;
+    let tint: readonly number[] = [];
+    let tintedAt = -Infinity;
     let lost = false;
     const lose = () => {
       if (stopped || lost) {
@@ -255,7 +261,6 @@ export function Film({
         return;
       }
       lostAtRef.current = whereNow();
-      stage.style.backgroundColor = byNight(SNOW, DUSK, night);
       setDriving(false);
       setCanvases((value) => value + 1);
     };
@@ -435,9 +440,19 @@ export function Film({
             label(scene, posts);
           }
         }
-        ({ night } = scene);
-        ink = byNight(INK, PALE, night);
+        ink = byNight(INK, PALE, scene.night);
         stage.style.setProperty("--ink", ink);
+        const next = tintOf(scene);
+        const now = performance.now();
+        if (
+          now - tintedAt > SHADES &&
+          next.some((value, k) => Math.abs(value - (tint[k] ?? -99)) >= SHADE)
+        ) {
+          tint = next;
+          tintedAt = now;
+          stage.style.backgroundColor = colour(tint);
+          reportTint(colour(tint));
+        }
       };
       const resize = () => {
         const { clientWidth: width, clientHeight: height } = stage;
@@ -538,7 +553,7 @@ export function Film({
                 );
                 return {
                   ...nextRaw,
-                  golem: carrier.apply(nextRaw.golem, nowSec + seconds),
+                  golem: carrier.apply(nextRaw.golem, nowSec + seconds, true),
                   ...(tracks === null ? {} : { tracks }),
                 };
               }

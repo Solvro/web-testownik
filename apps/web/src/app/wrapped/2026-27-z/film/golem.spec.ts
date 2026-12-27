@@ -473,7 +473,9 @@ describe("golem", () => {
       ),
     );
     expect(Math.max(...lows) - Math.min(...lows)).toBeLessThan(0.02);
-    const { count, data } = golemBoxes(short, START, undefined, [short.way]);
+    const { count, data } = golemBoxes(short, START, undefined, [
+      [short.way, short.way.metres + 1],
+    ]);
     const lying = Array.from(
       { length: count },
       (_, k) => data[k * BOX + 3],
@@ -606,6 +608,84 @@ describe("golem", () => {
     carrier.drag(placeIn(walk.field.house, 11, -4), 16.5);
     expect(layers(carrier.apply(acting, 18))).toEqual(later);
   });
+
+  it.each(["light", "typical", "heavy", "noGrid"] as const)(
+    "keeps every trail until the end, and walks home for the evening (%s)",
+    (name) => {
+      const semester = createSemester(people[name]);
+      const own = createWalk(semester);
+      for (const aspect of [390 / 844, 1440 / 900]) {
+        const timeline = createTimeline(own, semester, aspect);
+        const { duration } = timeline;
+        for (const carried of [false, true]) {
+          for (const idle of [0, 5.3, 22, 47.7, 131, 260, 700]) {
+            const carrier = createGolemCarrier(own.field.house);
+            let lying = new Map<string, number>();
+            let evening = -1;
+            let stood = golemState(timeline.scene(0, idle).golem).at;
+            const looks = (time: number, over: number) => {
+              const scene = timeline.scene(time, idle, over);
+              const now = 100 + time + over;
+              // The look ahead changes nothing.
+              carrier.apply(timeline.scene(duration, idle).golem, now, true);
+              const acting = carrier.apply(scene.golem, now);
+              const { count, data } = golemBoxes(
+                acting.plan,
+                acting.time,
+                emptyBoxes(),
+                acting.earlier,
+                acting.carry,
+              );
+              const next = new Map<string, number>();
+              for (let at = 0; at < count * BOX; at += BOX) {
+                if (data[at + 3] === SKIN.layer) {
+                  next.set(
+                    `${data[at].toFixed(2)},${data[at + 1].toFixed(2)}`,
+                    data[at + 2],
+                  );
+                }
+              }
+              for (const [place, deep] of lying) {
+                expect(next.get(place) ?? 0).toBeGreaterThan(deep - 1e-6);
+              }
+              lying = next;
+              // It never jumps, and the skeleton only comes when it is at home.
+              const { at } = golemState(acting);
+              expect(
+                Math.hypot(at[0] - stood[0], at[1] - stood[1]),
+              ).toBeLessThan(1.85 * 0.25 + 0.05);
+              stood = at;
+              if (acting.plan.balls.length > 0 && evening < 0) {
+                evening = over;
+              }
+              return acting;
+            };
+            const first = looks(0, 0);
+            if (carried) {
+              carrier.grab(first, 100);
+              carrier.drag(placeIn(own.field.house, 14, -9), 100.02);
+              carrier.release(placeIn(own.field.house, 14, -9), 100.04);
+              // Through the air it may go fast.
+              stood = golemState(carrier.apply(first, 101.2)).at;
+            }
+            for (
+              let time = carried ? 1.25 : 0.25;
+              time < duration;
+              time += 0.25
+            ) {
+              looks(time, 0);
+            }
+            for (let over = 0; over < 30; over += 0.25) {
+              looks(duration, over);
+            }
+            expect(evening).toBeGreaterThanOrEqual(0);
+            expect(evening).toBeLessThan(10);
+            expect(lying.size).toBeGreaterThan(3);
+          }
+        }
+      }
+    },
+  );
 
   it("blocks drawing when a touch starts on house, shed, car, person or golem, and clips lines at walls", () => {
     const semester = createSemester(people.typical);

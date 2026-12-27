@@ -14,6 +14,8 @@ export interface FilmProps {
   onFail: (reason: FilmFailure) => void;
   /** Loading progress from 0 to 1 (1 once the first picture has been drawn). */
   onProgress?: (progress: number) => void;
+  /** The colour of the snow at the edge of the picture, for what lies round it. */
+  onTint?: (tint: string) => void;
   /** Starts playing as soon as the film is ready. */
   autoStart?: boolean;
 }

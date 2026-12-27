@@ -7,11 +7,12 @@ import type { Scene } from "./engine";
 import { ALONG, inYard } from "./field";
 import type { Figures } from "./figures";
 import { FIGURE } from "./figures";
-import type { Acting, GolemCarry, GolemPlan } from "./golem";
+import type { Acting, GolemCarry, GolemPlan, Trails } from "./golem";
 import {
   SOLIDS,
   golemState,
   goneOn,
+  homeward,
   nearestFreeCell,
   planDropWay,
   solidTopAt,
@@ -596,6 +597,8 @@ export function pickAt(
   return "snow";
 }
 
+const isEvening = (plan: GolemPlan) => plan.balls.length > 0;
+
 /** Stateful controller for picking up, swinging, dropping and continuing the golem. */
 export function createGolemCarrier(house: Point) {
   let carry: GolemCarry | null = null;
@@ -607,26 +610,36 @@ export function createGolemCarrier(house: Point) {
   let swing: [number, number] = [0, 0];
   let grabZ = 0;
   let drops = 0;
-  let laid: GolemCarry["laid"] = [];
+  let laid: Trails = [];
+  /** What lies there in the evening if someone has put it elsewhere before: that trail, not the one of its stroll. */
+  let kept: Trails | null = null;
+  /** So many seconds of the evening were gone when it began here. */
+  let late = 0;
+  /** What was asked for last before the evening. */
+  let morning: Acting | null = null;
+  let goesHome = false;
+
+  /** All it has pressed since it was taken away the first time. */
+  const trailOf = (now: GolemCarry, nowSec: number): Trails =>
+    now.mode === "dropped" && now.way !== undefined
+      ? [...now.laid, [now.way, goneOn(now.way, nowSec - now.at - now.fall)]]
+      : now.laid;
 
   const grab = (acting: Acting, nowSec: number, under: Point | null = null) => {
     const { at, turn } = golemState(acting);
     offset = under === null ? [0, 0] : [at[0] - under[0], at[1] - under[1]];
     // Its trail stays as long as it is now: the rest of the way it will not go.
-    if (carry === null) {
-      laid = [
-        [
-          acting.plan.way,
-          goneOn(acting.plan.way, acting.time - acting.plan.start),
-        ],
-      ];
-    } else if (carry.mode === "dropped" && carry.way !== undefined) {
-      laid = [
-        ...laid,
-        [carry.way, goneOn(carry.way, nowSec - carry.at - carry.fall)],
-      ];
-    }
+    laid =
+      carry === null
+        ? [
+            [
+              acting.plan.way,
+              goneOn(acting.plan.way, acting.time - acting.plan.start),
+            ],
+          ]
+        : trailOf(carry, nowSec);
     ownerPlan = acting.plan;
+    goesHome = false;
     grabZ = at[2];
     lastGround = [at[0], at[1]];
     lastMoveAt = nowSec;
@@ -718,20 +731,17 @@ export function createGolemCarrier(house: Point) {
     pushY: number,
   ) => {
     const { at, turn } = golemState(acting);
-    if (carry === null) {
-      laid = [
-        [
-          acting.plan.way,
-          goneOn(acting.plan.way, acting.time - acting.plan.start),
-        ],
-      ];
-    } else if (carry.mode === "dropped" && carry.way !== undefined) {
-      laid = [
-        ...laid,
-        [carry.way, goneOn(carry.way, nowSec - carry.at - carry.fall)],
-      ];
-    }
+    laid =
+      carry === null
+        ? [
+            [
+              acting.plan.way,
+              goneOn(acting.plan.way, acting.time - acting.plan.start),
+            ],
+          ]
+        : trailOf(carry, nowSec);
     ownerPlan = acting.plan;
+    goesHome = false;
     const target: Point = [at[0] + pushX * 3.2, at[1] + pushY * 3.2];
     const landCell = nearestFreeCell(house, target);
     const land = inYard(house, landCell[0], landCell[1]);
@@ -756,15 +766,60 @@ export function createGolemCarrier(house: Point) {
     };
   };
 
-  const apply = (acting: Acting, nowSec: number): Acting => {
-    if (carry === null) {
+  /** Seconds until it stands where it stood in the morning, if it is on its way there. */
+  const untilHome = (now: GolemCarry, nowSec: number) =>
+    now.mode === "carried"
+      ? Infinity
+      : now.at + now.fall + (now.way?.lasts ?? 0) - nowSec;
+
+  /** `ahead`: only a look at what comes in a moment, nothing changes by it. */
+  const apply = (raw: Acting, nowSec: number, ahead = false): Acting => {
+    const evening = isEvening(raw.plan);
+    let acting = raw;
+    if (!evening && !ahead) {
+      if (carry !== null && ownerPlan !== null && isEvening(ownerPlan)) {
+        // The film begins again.
+        carry = null;
+        ownerPlan = null;
+      }
+      kept = null;
+      late = 0;
+      morning = raw;
+    }
+    if (evening && kept !== null) {
+      acting = { ...raw, time: raw.time - late, earlier: kept };
+    }
+    if (carry === null || ownerPlan === null) {
       return acting;
     }
-    // Switching between opening and ending scenes resets an old relocation.
-    if (ownerPlan !== null && acting.plan !== ownerPlan) {
-      carry = null;
-      ownerPlan = null;
-      return acting;
+    if (!isEvening(ownerPlan)) {
+      if (
+        (evening || raw.home === true) &&
+        !ahead &&
+        !goesHome &&
+        carry.mode === "dropped" &&
+        carry.way !== undefined
+      ) {
+        goesHome = true;
+        carry = {
+          ...carry,
+          way: homeward(house, carry.way, nowSec - carry.at - carry.fall),
+        };
+      }
+      if (evening && morning !== null) {
+        if (goesHome && untilHome(carry, nowSec) <= 0) {
+          const trail = [...morning.earlier, ...trailOf(carry, nowSec)];
+          if (!ahead) {
+            kept = trail;
+            late = raw.time;
+            carry = null;
+            ownerPlan = null;
+          }
+          return { ...raw, time: 0, earlier: trail };
+        }
+        // The evening waits until it is there.
+        acting = morning;
+      }
     }
     if (carry.mode === "carried") {
       const dt = Math.max(0, Math.min(0.1, nowSec - lastMoveAt));
@@ -803,6 +858,10 @@ export function createGolemCarrier(house: Point) {
       return nowSec - carry.at < total;
     },
     reset: () => {
+      late = 0;
+      morning = null;
+      goesHome = false;
+      kept = null;
       carry = null;
       ownerPlan = null;
     },

@@ -318,6 +318,36 @@ describe("drive easter egg", () => {
     }
   });
 
+  it("leaves a track with each of its four wheels", () => {
+    const aspect = 1280 / 720;
+    const timeline = createTimeline(walk, semester, aspect);
+    const endCam = timeline.scene(timeline.duration).camera;
+    const tracks = createTrackBuffer();
+    const world = createDriveWorld(walk);
+    const driver = createDriver(walk, world, tracks, aspect, endCam, true);
+    driver.setKeys({ ...NO_KEYS, up: true });
+    for (let k = 0; k < 60; k++) {
+      driver.step(1 / 60, aspect, null);
+    }
+    const { x, y, heading } = driver.car();
+    const [c, s] = [Math.cos(heading), Math.sin(heading)];
+    for (const [ahead, left] of [
+      [1.2, 0.75],
+      [1.2, -0.75],
+      [-1.22, 0.75],
+      [-1.22, -0.75],
+    ]) {
+      const wheel = [x + ahead * c - left * s, y + ahead * s + left * c];
+      const ends = Array.from({ length: tracks.count }, (_, k) =>
+        Math.hypot(
+          tracks.data[k * 8 + 2] - wheel[0],
+          tracks.data[k * 8 + 3] - wheel[1],
+        ),
+      );
+      expect(Math.min(...ends)).toBeLessThan(0.35);
+    }
+  });
+
   it("bounds tyre tracks after minutes of driving and keeps the car within world bounds", () => {
     const aspect = 390 / 844;
     const timeline = createTimeline(

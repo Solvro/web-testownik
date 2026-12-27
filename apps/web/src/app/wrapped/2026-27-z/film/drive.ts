@@ -40,8 +40,8 @@ const REVERSE_ACCEL = 4.6;
 const BRAKE_DECEL = 13.5;
 const TRACK_HALF = 0.112;
 const TRACK_STEP = 0.26;
-/** Ring buffer capacity (segments across both rear wheels: ~330 m of double tracks). */
-export const MAX_TRACK_SEGMENTS = 1600;
+/** Ring buffer capacity (segments of all four wheels together: about 200 m of driving). */
+export const MAX_TRACK_SEGMENTS = 3200;
 const PIECE = 8;
 const CELL = 16;
 
@@ -752,14 +752,13 @@ export function createDriver(
   let touchSteer = 0;
   let touchActive = false;
 
-  // Rear wheel track anchors in world space.
+  // Where each wheel has left its track so far, in world space.
   const wheelWorld = (lx: number, ly: number): Point => {
     const c = Math.cos(heading);
     const s = Math.sin(heading);
     return [x + lx * c - ly * s, y + lx * s + ly * c];
   };
-  let lastRL: Point = wheelWorld(-1.22, 0.75);
-  let lastRR: Point = wheelWorld(-1.22, -0.75);
+  const pressedAt = WHEEL_HUBS.map(([hx, hy]) => wheelWorld(hx, hy));
 
   let golemCooldown = 0;
   let accum = 0;
@@ -1013,34 +1012,17 @@ export function createDriver(
     pitch = mix(pitch, targetPitch, 1 - Math.exp(-dt * 9));
     brakeLight = mix(brakeLight, braking ? 1 : 0, 1 - Math.exp(-dt * 14));
 
-    // Press two tyre tracks behind the rear wheels into the ring buffer.
-    const leftRear = wheelWorld(-1.22, 0.75);
-    const rightRear = wheelWorld(-1.22, -0.75);
-    const leftStep = Math.hypot(
-      leftRear[0] - lastRL[0],
-      leftRear[1] - lastRL[1],
-    );
-    if (leftStep >= TRACK_STEP) {
-      if (leftStep < 1.6) {
-        tracks.push(lastRL[0], lastRL[1], leftRear[0], leftRear[1], TRACK_HALF);
+    // Each wheel presses its track: in a bend the front ones run beside the rear ones.
+    for (const [wheel, [hx, hy]] of WHEEL_HUBS.entries()) {
+      const from = pressedAt[wheel];
+      const to = wheelWorld(hx, hy);
+      const step = Math.hypot(to[0] - from[0], to[1] - from[1]);
+      if (step >= TRACK_STEP) {
+        if (step < 1.6) {
+          tracks.push(from[0], from[1], to[0], to[1], TRACK_HALF);
+        }
+        pressedAt[wheel] = to;
       }
-      lastRL = leftRear;
-    }
-    const rightStep = Math.hypot(
-      rightRear[0] - lastRR[0],
-      rightRear[1] - lastRR[1],
-    );
-    if (rightStep >= TRACK_STEP) {
-      if (rightStep < 1.6) {
-        tracks.push(
-          lastRR[0],
-          lastRR[1],
-          rightRear[0],
-          rightRear[1],
-          TRACK_HALF,
-        );
-      }
-      lastRR = rightRear;
     }
 
     // Clamp headlight beam reach at the nearest tall wall in front of the car.
