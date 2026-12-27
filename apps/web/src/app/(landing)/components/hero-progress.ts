@@ -12,6 +12,14 @@ let isHeld = false;
 /** The device stack's own displayed progress while it catches up. */
 let override: number | null = null;
 const targets = new Set<HTMLElement>();
+/** Targets in the hidden copy of the hero that the droplet refracts. */
+const copies = new Set<HTMLElement>();
+/**
+ * Every write to a copy makes the droplet capture the hero again, which costs
+ * more than the scroll itself. Behind moving glass this rate looks the same.
+ */
+const COPY_INTERVAL_MS = 50;
+let copyTimer: number | undefined;
 
 function shownProgress(): number {
   if (override !== null) {
@@ -20,10 +28,20 @@ function shownProgress(): number {
   return isHeld ? 0 : cachedHeroProgress;
 }
 
-function applyShownProgress(): void {
+function write(elements: Set<HTMLElement>): void {
   const shown = shownProgress().toString();
-  for (const element of targets) {
+  for (const element of elements) {
     element.style.setProperty(HERO_PROGRESS_PROPERTY, shown);
+  }
+}
+
+function applyShownProgress(): void {
+  write(targets);
+  if (copies.size > 0 && copyTimer === undefined) {
+    copyTimer = window.setTimeout(() => {
+      copyTimer = undefined;
+      write(copies);
+    }, COPY_INTERVAL_MS);
   }
 }
 
@@ -38,10 +56,12 @@ export function attachHeroProgress(
   if (element === null) {
     return;
   }
-  targets.add(element);
+  const group =
+    element.closest("[data-bubble-source]") === null ? targets : copies;
+  group.add(element);
   element.style.setProperty(HERO_PROGRESS_PROPERTY, shownProgress().toString());
   return () => {
-    targets.delete(element);
+    group.delete(element);
     element.style.removeProperty(HERO_PROGRESS_PROPERTY);
   };
 }
@@ -55,9 +75,7 @@ export function publishHeroProgress(progress: number): void {
 
   cachedHeroProgress = next;
   if (!isHeld && override === null) {
-    for (const element of targets) {
-      element.style.setProperty(HERO_PROGRESS_PROPERTY, next.toString());
-    }
+    applyShownProgress();
   }
   window.dispatchEvent(new Event(HERO_PROGRESS_EVENT));
 }

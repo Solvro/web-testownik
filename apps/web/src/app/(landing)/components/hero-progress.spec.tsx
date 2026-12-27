@@ -57,6 +57,26 @@ describe("hero progress lifecycle", () => {
     expect(target.style.getPropertyValue(HERO_PROGRESS_PROPERTY)).toBe("");
   });
 
+  it("updates the page at once and the droplet's copy at a lower rate", () => {
+    vi.useFakeTimers();
+    try {
+      const live = render(<Target />).getByTestId("target");
+      const copy = render(
+        <div data-bubble-source="">
+          <div data-testid="copy" ref={attachHeroProgress} />
+        </div>,
+      ).getByTestId("copy");
+      publishHeroProgress(0.2);
+      publishHeroProgress(0.4);
+      expect(live.style.getPropertyValue(HERO_PROGRESS_PROPERTY)).toBe("0.4");
+      expect(copy.style.getPropertyValue(HERO_PROGRESS_PROPERTY)).toBe("0");
+      vi.advanceTimersByTime(60);
+      expect(copy.style.getPropertyValue(HERO_PROGRESS_PROPERTY)).toBe("0.4");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("deduplicates both writes and events, including clamped endpoints", () => {
     const view = render(<Target />);
     const target = view.getByTestId("target");

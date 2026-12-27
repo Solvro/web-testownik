@@ -39,6 +39,14 @@ The Bubble and the tablet and phone Glass lenses use html-in-canvas
 (`../canvasui/`) and render plain DOM where it is unavailable or their WebGL
 context is lost.
 
+The hero is always plain DOM. The Bubble captures a second, hidden render of it,
+only when that render changes, and draws the droplet on a small canvas that
+follows the pointer without being resized. Its loop stops when the droplet
+is gone or at rest, and `runtime/adaptive-quality.ts` lowers the resolution,
+and finally drops the effect, when frames take too long. Endless animations in
+the hero need the `lp-hero-motion` class, which pauses them while the hero is
+off-screen.
+
 ## Previews and demos
 
 `../preview/` mounts real app components on fixtures (`preview-fixtures.ts`)
@@ -70,6 +78,9 @@ finished; a new reveal needs the same treatment there.
 From `apps/web`:
 
 - `pnpm exec vitest run "src/app/(landing)"` runs the landing tests.
+- `node scripts/measure-landing.mjs <url> [<url to compare>]` measures load,
+  frame times, long tasks and INP of a production build on a throttled phone
+  and laptop; options are listed at the top of the script.
 - `pnpm capture:device-stack` and `pnpm export:device-models` regenerate the
   hero stills and models; see `public/models/README.md`.
 - The development-only capture route is `/?landing=true&capture=devices`
