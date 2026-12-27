@@ -136,6 +136,14 @@ export function rankBand(topPercent: number): number | null {
   return [5, 10, 25, 50].find((band) => topPercent < band) ?? null;
 }
 
+/** Rounded, but never "100%" beside a wrong answer or "0%" beside a right one. */
+const wholePercent = ({
+  percent,
+  correct,
+  wrong,
+}: WrappedStoryData["accuracy"]) =>
+  Math.min(wrong > 0 ? 99 : 100, Math.max(correct > 0 ? 1 : 0, percent));
+
 export function createSemester(data: WrappedStoryData): Semester {
   const answers = data.volume.total_answers;
   const enough = answers >= FEW_ANSWERS;
@@ -144,7 +152,7 @@ export function createSemester(data: WrappedStoryData): Semester {
   const question = data.hardest_question ?? null;
   const impact = data.creator_impact ?? null;
   const quizzes = data.top_quizzes
-    .filter((quiz) => quiz.value > 0)
+    .filter((quiz) => quiz.value > 0 && quiz.name.trim() !== "")
     .map((quiz) => ({ name: quiz.name, seconds: quiz.value }));
   const hardest =
     question === null || question.wrong_count < 2
@@ -173,7 +181,8 @@ export function createSemester(data: WrappedStoryData): Semester {
     wrong: data.accuracy.wrong,
     sessions: data.volume.sessions,
     activeDays: data.study_time.active_days ?? null,
-    accuracyPercent: answers < MIN_FOR_PERCENT ? null : data.accuracy.percent,
+    accuracyPercent:
+      answers < MIN_FOR_PERCENT ? null : wholePercent(data.accuracy),
     firstAttemptPercent: data.accuracy.first_attempt_percent,
     grid,
     hours,

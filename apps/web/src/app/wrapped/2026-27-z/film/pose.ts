@@ -35,27 +35,6 @@ export function cameraOf({ x, y, far, pitch, yaw, wide = 1 }: Pose): Camera {
 export const lensOf = (aspect: number) =>
   viewOf(cameraOf({ x: 0, y: 0, far: 1, pitch: -1, yaw: 0 }), aspect);
 
-/** The pose that shows a place at this point of the picture, -1 to 1. */
-export function showing(
-  { tanX, tanY }: { tanX: number; tanY: number },
-  [x, y]: readonly [number, number],
-  [across, up]: readonly [number, number],
-  far: number,
-  degrees: number,
-): Pose {
-  const pitch = degrees * RADIAN;
-  const [cos, sin] = [Math.cos(pitch), Math.sin(pitch)];
-  const down = -(sin + up * tanY * cos);
-  const reach = (-far * sin) / down;
-  return {
-    x: x - across * tanX * reach,
-    y: y - reach * (cos - up * tanY * sin) + far * cos,
-    far,
-    pitch,
-    yaw: 0,
-  };
-}
-
 /** A pose for a picture of one shape as another shape cuts it that is filled with it. */
 export function cut(pose: Pose, shape: number, aspect: number): Pose {
   const [whole, usual] = [lensOf(shape), lensOf(aspect)];
@@ -313,30 +292,6 @@ export function flight(
       wide: wide(time),
     };
   };
-}
-
-/** The way that a speed makes which grows from 0 to 1. */
-const grown = (t: number) => t ** 3 - t ** 4 / 2;
-
-/** 0 to 1 at a steady speed, but with a soft start and a soft end. */
-export function glide(
-  from: number,
-  to: number,
-  soft: readonly [number, number],
-  value: number,
-): number {
-  const fits = Math.min(1, (to - from) / Math.max(1e-6, soft[0] + soft[1]));
-  const [begin, end] = [soft[0] * fits, soft[1] * fits];
-  const whole = to - from - (begin + end) / 2;
-  const t = clamp(value, from, to) - from;
-  const rest = to - from - t;
-  if (t < begin) {
-    return (grown(t / begin) * begin) / whole;
-  }
-  if (rest < end) {
-    return 1 - (grown(rest / end) * end) / whole;
-  }
-  return (t - begin / 2) / whole;
 }
 
 /**

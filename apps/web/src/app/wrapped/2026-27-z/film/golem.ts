@@ -2709,15 +2709,5 @@ export function createGolemPass(
       point(0);
       gl.bindVertexArray(null);
     },
-    dispose: () => {
-      gl.deleteProgram(box.program);
-      gl.deleteProgram(fall.program);
-      gl.deleteProgram(trail.program);
-      gl.deleteBuffer(pressing);
-      gl.deleteVertexArray(pressed);
-      gl.deleteTexture(picture);
-      gl.deleteBuffer(buffer);
-      gl.deleteVertexArray(array);
-    },
   };
 }

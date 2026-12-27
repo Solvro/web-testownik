@@ -30,6 +30,8 @@ const APART = 0.058;
 const WIDE = 0.088;
 /** The way straight out of the circle. */
 const MOST_OUT = 5;
+/** The most steps for its wrong answers, as a share of all: the others have to write the number. */
+const MOST_ROUND = 0.55;
 
 type Random = () => number;
 
@@ -191,6 +193,18 @@ const FEWEST_ROUND = 6;
 /** The part of the steps that such a bend takes them on. */
 const FORWARD = 0.8;
 
+/** Steps for the wrong answers to the hardest question: one for each, unless there are hardly any other answers. */
+const roundOf = ({
+  answers,
+  hardest,
+}: Pick<Semester, "answers" | "hardest">) =>
+  answers > 24
+    ? Math.min(
+        hardest?.wrong ?? 0,
+        Math.floor(Math.min(answers, MOST) * MOST_ROUND),
+      )
+    : 0;
+
 /** The circle of the hardest question: how large, and how many times round. */
 function circleOf(wrong: number, size: number) {
   if (wrong < FEWEST_ROUND) {
@@ -253,7 +267,7 @@ function begin(
   normal: Random,
 ): Way & { ends: Point } {
   const first = Math.min(FIRST, answers);
-  const wrong = answers > 24 ? (hardest?.wrong ?? 0) : 0;
+  const wrong = roundOf({ answers, hardest });
   const correct = wrong > 0 ? Math.min(MOST_OUT, hardest?.correct ?? 0) : 0;
   const ends: Point = [
     from[0] + first * STRIDE * 0.995,
@@ -290,8 +304,9 @@ function begin(
 }
 
 /** Metres from the middle of the lane to the number. */
-function roomBefore({ hardest }: Semester, size: number): number {
-  const wrong = hardest?.wrong ?? 0;
+function roomBefore(semester: Semester, size: number): number {
+  const { hardest } = semester;
+  const wrong = roundOf(semester);
   const steps = VERGE + FIRST * STRIDE;
   return wrong === 0
     ? steps + 1.2

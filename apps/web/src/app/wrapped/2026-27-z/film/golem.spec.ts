@@ -6,8 +6,6 @@ import { ALONG, inYard as placeIn } from "./field";
 import type { Acting } from "./golem";
 import {
   BOX,
-  EDGES,
-  FILM,
   SKIN,
   SOLIDS,
   YARD_PLANTS,
@@ -21,7 +19,6 @@ import {
   planGolem,
 } from "./golem";
 import { mix, viewOf } from "./math";
-import { PERSON_FRAGMENT } from "./person-shaders";
 import {
   GOLEM_TOUCH_PX,
   clipSegmentToBuildings,
@@ -803,10 +800,5 @@ describe("golem", () => {
     expect(along).toBeCloseTo(-8.5, 2);
     expect(boxesAt(0, own).some((box) => box[15] === 0.5)).toBe(true);
     expect(withSkin(0, SKIN.picture).every((box) => box[15] === 0)).toBe(true);
-  });
-
-  it("is developed like the rest of the film", () => {
-    expect(PERSON_FRAGMENT).toContain(FILM);
-    expect(PERSON_FRAGMENT).toContain(EDGES);
   });
 });

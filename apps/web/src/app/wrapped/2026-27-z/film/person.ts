@@ -1602,47 +1602,5 @@ export function createPersonPass(
         return mine === asked && without();
       }
     },
-    /** How many triangles the last picture had, for measurements. */
-    triangles: () =>
-      groups.reduce(
-        (sum, [outfit, distance, , count]) =>
-          sum +
-          (count *
-            (distance < 3
-              ? head.meshes[outfit].near
-              : head.meshes[outfit].far)[1]) /
-            3,
-        0,
-      ),
-    dispose: () => {
-      for (const { program } of [cloth, fall, compose, lay]) {
-        gl.deleteProgram(program);
-      }
-      for (const map of [
-        netMap,
-        faceMap,
-        photoMap,
-        rowMap,
-        ...suns,
-        ...sheets.map((sheet) => sheet.map),
-      ]) {
-        gl.deleteTexture(map);
-      }
-      for (const buffer of [points, corners, instances]) {
-        gl.deleteBuffer(buffer);
-      }
-      for (const array of [empty, ...arrays.flat().flat()]) {
-        gl.deleteVertexArray(array);
-      }
-      for (const target of [
-        sunTarget,
-        smoothed,
-        ...sheets.map((sheet) => sheet.target),
-      ]) {
-        gl.deleteFramebuffer(target);
-      }
-      gl.deleteRenderbuffer(colour);
-      gl.deleteRenderbuffer(depth);
-    },
   };
 }

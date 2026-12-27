@@ -214,7 +214,8 @@ export function describe(semester: Semester): string {
   )
     .filter(
       (id) =>
-        (id !== "quiz" || (semester.quizzes.length > 0 && minutes > 0)) &&
+        (id !== "quiz" ||
+          ((semester.quizzes.at(0)?.seconds ?? 0) >= 60 && minutes > 0)) &&
         (id !== "answers" || semester.accuracyPercent !== null),
     )
     .map((id) => factOf(id, semester, whole))

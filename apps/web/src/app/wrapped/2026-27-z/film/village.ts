@@ -1008,9 +1008,16 @@ export function createVillagePass(
     map: WebGLTexture;
     into: WebGLFramebuffer;
     smooth: WebGLFramebuffer;
+    store: WebGLRenderbuffer;
   } | null = null;
   const room = (width: number, tall: number) => {
     if (alone?.width !== width || alone.tall !== tall) {
+      if (alone !== null) {
+        gl.deleteTexture(alone.map);
+        gl.deleteFramebuffer(alone.into);
+        gl.deleteFramebuffer(alone.smooth);
+        gl.deleteRenderbuffer(alone.store);
+      }
       const [map, into, even, store] = [
         gl.createTexture(),
         gl.createFramebuffer(),
@@ -1050,7 +1057,7 @@ export function createVillagePass(
         gl.RENDERBUFFER,
         store,
       );
-      alone = { width, tall, map, into, smooth: even };
+      alone = { width, tall, map, into, smooth: even, store };
     }
     return alone;
   };

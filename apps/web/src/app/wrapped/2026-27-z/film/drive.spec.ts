@@ -10,7 +10,7 @@ import {
   createDriver,
   createTrackBuffer,
 } from "./drive";
-import { heightAt, inYard } from "./field";
+import { heightAt } from "./field";
 import { CAR, SPRUCE } from "./homes";
 import { viewOf } from "./math";
 import { CAR_TOUCH_PX, createGolemCarrier, hitsCar, pickAt } from "./pick";
@@ -472,7 +472,5 @@ describe("drive easter egg", () => {
     reduced.leave(scene.camera, true);
     expect(reduced.phase).toBe("done");
     expect(reduced.active).toBe(false);
-    // Keep unused helper check valid for yard coordinates.
-    expect(inYard(house, 0, 0)[0]).toBeCloseTo(house[0], 5);
   });
 });

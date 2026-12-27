@@ -44,6 +44,8 @@ function usePageBehind(): void {
       (element) =>
         element instanceof HTMLElement &&
         !element.inert &&
+        // What the film says through it can be heard and closed.
+        !element.matches("section[aria-live]") &&
         element.dataset.wrappedFilm === undefined,
     ) as HTMLElement[];
     for (const element of behind) {
@@ -62,11 +64,13 @@ function usePageBehind(): void {
 
 /** Safari paints its bars with the colour of the page: it goes along with the film. */
 function tintPage(stage: HTMLElement | null, tint: string): void {
+  // It has left already: the page behind has its own colour again.
+  if (stage === null) {
+    return;
+  }
   document.documentElement.style.backgroundColor = tint;
   document.body.style.background = tint;
-  if (stage !== null) {
-    stage.style.backgroundColor = tint;
-  }
+  stage.style.backgroundColor = tint;
 }
 
 interface OpeningProps {

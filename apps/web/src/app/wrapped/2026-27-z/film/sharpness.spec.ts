@@ -33,4 +33,11 @@ describe("the sharpness of the picture", () => {
     expect(changes).toBeLessThan(16);
     expect(goes(pace, 500, 60)).toBe(0);
   });
+
+  it("stays sharp where there are only 30 pictures a second anyway", () => {
+    const pace = createSharpness();
+    goes(pace, 33.4, 10);
+    expect(pace.quality).toBe(1);
+    expect(goes(pace, 33.4, 60)).toBe(0);
+  });
 });

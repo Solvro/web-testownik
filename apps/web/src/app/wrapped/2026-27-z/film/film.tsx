@@ -36,7 +36,7 @@ import {
   rayOf,
 } from "./pick";
 import type { FilmFailure, FilmProps } from "./props";
-import { paint, share } from "./share";
+import { paint, share, shareWords } from "./share";
 import { createSharpness } from "./sharpness";
 import type { SectionId, Timeline } from "./timeline";
 import { createTimeline } from "./timeline";
@@ -217,7 +217,10 @@ export function Film({
     onFail(reason);
   });
   const reportProgress = useEffectEvent((progress: number) => {
-    onProgress?.(progress);
+    // After lost graphics the film goes on where it was, without its opening.
+    if (canvases === 0) {
+      onProgress?.(progress);
+    }
   });
   const reportTint = useEffectEvent((tint: string) => {
     onTint?.(tint);
@@ -242,9 +245,11 @@ export function Film({
     stage.prepend(canvas);
     const calmly = matchMedia("(prefers-reduced-motion: reduce)");
     let stopped = false;
+    const leaving = new AbortController();
     let frame = 0;
     let release = () => {
       stopped = true;
+      leaving.abort();
       canvas.remove();
     };
     let whereNow = () => lostAtRef.current;
@@ -264,6 +269,8 @@ export function Film({
         return;
       }
       lostAtRef.current = whereNow();
+      // While driving they are hidden.
+      show(wordsRef.current, 1);
       setDriving(false);
       setCanvases((value) => value + 1);
     };
@@ -311,7 +318,7 @@ export function Film({
       }
       let engine: Engine;
       try {
-        engine = await createEngine(canvas, walk, drawing);
+        engine = await createEngine(canvas, walk, drawing, leaving.signal);
       } finally {
         resourceObserver?.disconnect();
       }
@@ -347,8 +354,22 @@ export function Film({
       let tapped = -Infinity;
       let before = 0;
       let moved = 0;
-      let picture: Blob | null = null;
+      let picture: Promise<Blob> | null = null;
       let pictureTimer = 0;
+      const makePicture = async () =>
+        paint(
+          engine,
+          (shape) => {
+            // It is drawn on the same canvas: right after it the film needs its own picture again.
+            dirty = true;
+            return createTimeline(walk, semester, shape).scene(duration);
+          },
+          aspect < 1,
+          LogoFullDark as StaticImageData,
+          [SEASON, ...summaryOf(semester)],
+          ink,
+          getComputedStyle(stage).fontFamily,
+        );
       const prepare = () => {
         picture = null;
         window.clearTimeout(pictureTimer);
@@ -356,22 +377,10 @@ export function Film({
           return;
         }
         pictureTimer = window.setTimeout(() => {
-          paint(
-            engine,
-            (shape) => createTimeline(walk, semester, shape).scene(duration),
-            aspect < 1,
-            LogoFullDark as StaticImageData,
-            [SEASON, ...summaryOf(semester)],
-            ink,
-            getComputedStyle(stage).fontFamily,
-          )
-            .then((blob) => {
-              picture = blob;
-            })
-            .catch((error: unknown) => {
-              console.error("film:", error);
-            });
-          dirty = true;
+          picture ??= makePicture();
+          picture.catch((error: unknown) => {
+            console.error("film:", error);
+          });
         }, SHARE_AFTER);
       };
 
@@ -493,7 +502,7 @@ export function Film({
           fade.width = canvas.width;
           fade.height = canvas.height;
           if (lastScene !== null) {
-            engine.render(lastScene, still);
+            engine.render(lastScene);
           }
           context.drawImage(canvas, 0, 0);
           for (const animation of fade.getAnimations()) {
@@ -542,7 +551,6 @@ export function Film({
         const acts = after > 0 && after < timeline.after;
         engine.render(
           scene,
-          still,
           driver === null &&
             (running || waits || acts) &&
             !jumped &&
@@ -706,7 +714,7 @@ export function Film({
         if (fade != null && context != null) {
           fade.width = canvas.width;
           fade.height = canvas.height;
-          engine.render(timeline.scene(time, idle, after), still);
+          engine.render(timeline.scene(time, idle, after));
           context.drawImage(canvas, 0, 0);
           for (const animation of fade.getAnimations()) {
             animation.cancel();
@@ -1018,11 +1026,18 @@ export function Film({
           prepare();
         },
         share: (text) => {
-          if (picture !== null) {
-            share(picture, text).catch((error: unknown) => {
+          // Who is faster than the timer does not have to wait for it.
+          window.clearTimeout(pictureTimer);
+          picture ??= makePicture();
+          picture
+            .then(
+              async (blob) => share(blob, text),
+              // Without a picture there are still the words.
+              async () => shareWords(text),
+            )
+            .catch((error: unknown) => {
               console.error("film:", error);
             });
-          }
         },
         face,
         enterDrive: () => {
@@ -1221,6 +1236,9 @@ export function Film({
       }
       if (key === "Escape") {
         onClose();
+      } else if (target instanceof HTMLInputElement) {
+        // The parts of the film have arrow keys of their own.
+        return;
       } else if (key === "ArrowRight" || key === "ArrowLeft") {
         player.go(key === "ArrowRight" ? 1 : -1);
       } else if (key === " " && !onControl) {
@@ -1259,6 +1277,9 @@ export function Film({
   }, [onClose]);
 
   const letGo = (event: React.PointerEvent<HTMLElement>, taps: boolean) => {
+    if (!event.isPrimary) {
+      return;
+    }
     const driveTouch = driveTouchRef.current;
     if (driveTouch !== null && driveTouch.id === event.pointerId) {
       driveTouchRef.current = null;
@@ -1332,6 +1353,8 @@ export function Film({
         const { target } = event;
         if (
           !ready ||
+          // A second finger changes nothing.
+          !event.isPrimary ||
           event.button !== 0 ||
           (target instanceof Element && target.closest("button,input") !== null)
         ) {
@@ -1502,6 +1525,7 @@ export function Film({
 
       <div
         ref={wordsRef}
+        inert={driving}
         className={cn(
           "absolute inset-x-[6%] top-[64%] bottom-[max(1rem,env(safe-area-inset-bottom))] grid content-start justify-items-center text-center landscape:top-[70%] [@media(max-height:480px)]:top-[66%]",
           driving && "pointer-events-none",
@@ -1682,6 +1706,18 @@ export function Film({
               >
                 Wszystkie liczby
               </button>
+              {playing ? null : (
+                // The car itself needs a pointer.
+                <button
+                  type="button"
+                  className={cn(quiet, "sr-only focus-visible:not-sr-only")}
+                  onClick={() => {
+                    playerRef.current?.enterDrive();
+                  }}
+                >
+                  Wsiądź do auta
+                </button>
+              )}
             </div>
           </div>
         </div>

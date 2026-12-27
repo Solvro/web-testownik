@@ -244,7 +244,7 @@ describe("the page with all numbers", () => {
     const data = structuredClone(people.typical);
     if (data.hardest_question != null) {
       data.hardest_question.text = "Co widać na rysunku?";
-      data.hardest_question.image = "https://example.com/picture.png";
+      data.hardest_question.image = "https://i.imgur.com/picture.png";
     }
     await open(report(data));
     const image = await screen.findByAltText("Ilustracja do pytania");

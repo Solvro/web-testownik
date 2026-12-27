@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useState } from "react";
 
+import { isUntrustedImageUrl } from "@/components/quiz/hooks/use-external-image-approval";
 import { cn } from "@/lib/utils";
 
 import { formatQuizTime } from "../story/captions";
@@ -61,7 +62,10 @@ export function HardestQuestion({
 }) {
   const [failed, setFailed] = useState(false);
   // Without its picture the question would make no sense.
-  if (hardest.image !== null && failed) {
+  if (
+    hardest.image !== null &&
+    (failed || isUntrustedImageUrl(hardest.image))
+  ) {
     return (
       <p className={cn("text-lg wrap-anywhere", className)}>
         Pytanie z obrazkiem z quizu „{hardest.quiz}”

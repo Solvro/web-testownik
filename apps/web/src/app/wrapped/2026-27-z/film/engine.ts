@@ -286,6 +286,8 @@ export async function createEngine(
   canvas: HTMLCanvasElement,
   walk: Walk,
   drawing: Drawing,
+  /** Whoever leaves before it is ready needs nothing of it. */
+  signal?: AbortSignal,
 ) {
   const gl = canvas.getContext("webgl2", {
     alpha: false,
@@ -318,6 +320,10 @@ export async function createEngine(
       loadMesh(`${ASSETS}house.bin`),
       loadPeople(ASSETS),
     ]);
+  if (signal?.aborted === true) {
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    signal.throwIfAborted();
+  }
 
   const texture = (target: number, wrap: number, mips: boolean) => {
     const made = gl.createTexture();
@@ -1731,7 +1737,7 @@ export async function createEngine(
    * Renders one frame at consistent look whether moving or resting.
    * `later` gives the scene some seconds from now when the film plays on.
    */
-  const render = (scene: Scene, _fine = false, later: Later | null = null) => {
+  const render = (scene: Scene, later: Later | null = null) => {
     if (scene.drive != null) {
       ensureDrivePass();
     }
@@ -1916,7 +1922,7 @@ export async function createEngine(
     const { width: oldWidth, height: oldHeight } = canvas;
     canvas.width = width;
     canvas.height = tall;
-    render(scene, true);
+    render(scene);
     take(canvas);
     canvas.width = oldWidth;
     canvas.height = oldHeight;

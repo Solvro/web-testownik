@@ -674,7 +674,18 @@ export function createShot(
     );
     return new Date(start + day * DAY_MS).getUTCMonth();
   };
-  const weekly = walk.week;
+  const best = sectionOf("week");
+  /** Its last step that is counted while one can read it. */
+  const weekly =
+    walk.week === null
+      ? null
+      : {
+          from: walk.week.from,
+          to:
+            best === undefined
+              ? walk.week.to
+              : Math.min(walk.week.to, Math.floor(count(best.calm) + 1e-6)),
+        };
   const counts = (time: number): Counts => {
     const now = Math.floor(count(time) + 1e-6);
     return {
@@ -684,8 +695,15 @@ export function createShot(
           ? 0
           : clamp((now - weekly.from) / Math.max(1, weekly.to - weekly.from)),
       asked: {
-        wrong: ring === null ? 0 : clamp(now, ring.from, ring.out) - ring.from,
-        // With many right ones not each of them is a step.
+        // With very many of them not each is a step.
+        wrong:
+          ring === null
+            ? 0
+            : Math.round(
+                ((semester.hardest?.wrong ?? 0) *
+                  (clamp(now, ring.from, ring.out) - ring.from)) /
+                  (ring.out - ring.from),
+              ),
         correct:
           ring === null || ring.to === ring.out
             ? 0

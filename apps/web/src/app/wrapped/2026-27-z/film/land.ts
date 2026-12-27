@@ -7,7 +7,7 @@
 import seedrandom from "seedrandom";
 
 import type { Field } from "./field";
-import { ALONG, alongLane, besideLane, inYard, onLane } from "./field";
+import { ALONG, besideLane, inYard, onLane } from "./field";
 import { createProgram } from "./gl";
 import type { Point } from "./lines";
 import { mix, smooth } from "./math";
@@ -392,10 +392,6 @@ export function layLand(
   gl.deleteVertexArray(empty);
   return { land, slopes, box };
 }
-
-/** Metres that a point is up the lane from the house; for whoever builds beside it. */
-export const beyondHouse = (field: Field, point: Point): number =>
-  alongLane(field, point) - alongLane(field, field.house);
 
 /** A smooth way from b to c that comes from a and goes on to d. */
 export const between = (

@@ -12,6 +12,10 @@ const OUT = 1.85;
 const COUNTED = 1.9;
 const ROUND = 2.15;
 const HASTY = 5.4;
+/** Seconds for the wrong answers to one question; with more of them the steps get faster. */
+const LONGEST = 12;
+/** Seconds in which the answers of the record week can be read in full. */
+const READ = 1.1;
 /** Seconds that somebody comes down the lane before they look up at us, and that they look. */
 const COMES = 2.8;
 const LOOKS = 1.5;
@@ -76,7 +80,7 @@ export function planned(walk: Walk, semester: Semester): Beats {
     ring === null
       ? 0
       : Math.max(
-          (ring.out - ring.from) / HASTY,
+          Math.min((ring.out - ring.from) / HASTY, LONGEST),
           Math.min((ring.out - ring.from) / ROUND, 5.2),
         );
   if (ring !== null) {
@@ -125,7 +129,8 @@ export function planned(walk: Walk, semester: Semester): Beats {
       const week = begin("week");
       week.said = lapse.record[0] + 0.3;
       at = lapse.record[2];
-      week.calm = lapse.record[1];
+      // Those of the last week of all are still on their way then: they are counted a little earlier.
+      week.calm = Math.min(lapse.record[1], at - READ);
     }
   } else if (count > first) {
     // So few steps that each of them is seen.

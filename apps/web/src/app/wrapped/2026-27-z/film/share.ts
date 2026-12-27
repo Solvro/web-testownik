@@ -81,3 +81,25 @@ export async function share(blob: Blob, text: string): Promise<void> {
   }, 10_000);
   toast.success("Obrazek pobrany.");
 }
+
+/** Only the words with their link. */
+export async function shareWords(text: string): Promise<void> {
+  // Older browsers have no share sheet, whatever the types say.
+  const { share: open } = navigator as Partial<Navigator>;
+  if (open !== undefined) {
+    try {
+      await open.call(navigator, { text });
+      return;
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") {
+        return;
+      }
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    toast.success("Skopiowano do schowka.");
+  } catch {
+    toast.error("Nie udało się skopiować.");
+  }
+}

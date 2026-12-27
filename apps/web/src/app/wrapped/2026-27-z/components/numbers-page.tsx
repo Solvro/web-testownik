@@ -2,11 +2,11 @@
 
 import { PlayIcon, Share2Icon } from "lucide-react";
 import { useId } from "react";
-import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+import { shareWords } from "../film/share";
 import {
   SEASON,
   formatAnswers,
@@ -28,27 +28,6 @@ const monthName = new Intl.DateTimeFormat("pl-PL", {
   month: "long",
   timeZone: "UTC",
 });
-
-async function share(text: string): Promise<void> {
-  // Older browsers have no share sheet, whatever the types say.
-  const { share: open } = navigator as Partial<Navigator>;
-  if (open !== undefined) {
-    try {
-      await open.call(navigator, { text });
-      return;
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
-        return;
-      }
-    }
-  }
-  try {
-    await navigator.clipboard.writeText(text);
-    toast.success("Skopiowano do schowka.");
-  } catch {
-    toast.error("Nie udało się skopiować.");
-  }
-}
 
 function focusHeading(heading: HTMLHeadingElement | null): void {
   if (heading !== null) {
@@ -267,7 +246,7 @@ export function NumbersPage({
                   : "text-(--ink) hover:bg-(--ink)/10 hover:text-(--ink) dark:hover:bg-(--ink)/10",
               )}
               onClick={() => {
-                void share(shareText);
+                void shareWords(shareText);
               }}
             >
               <Share2Icon />
