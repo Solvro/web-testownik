@@ -5,8 +5,11 @@ export interface FilmProps {
   semester: Semester;
   /** Goes along with the shared picture: a finished sentence with its link. */
   shareText: string;
-  /** Address of the person's own picture, on our origin: the face of the figure in the film. */
-  photo?: string | null;
+  /**
+   * Addresses of the person's own pictures, on our origin, the best one first. The first with a
+   * face in it is the face of the figure in the film; without any, the last one that loads.
+   */
+  photos?: readonly string[];
   /** All numbers as a plain page. */
   onNumbers: () => void;
   onClose: () => void;

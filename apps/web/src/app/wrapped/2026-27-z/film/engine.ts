@@ -1926,7 +1926,7 @@ export async function createEngine(
     gl,
     render,
     snapshot,
-    /** The address of a picture for the face of the one whose answers these are. */
+    /** The addresses of pictures for the face of the one whose answers these are. */
     photo: person.photo,
     dispose: () => {
       gl.getExtension("WEBGL_lose_context")?.loseContext();

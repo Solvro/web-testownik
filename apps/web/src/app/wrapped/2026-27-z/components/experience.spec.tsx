@@ -68,15 +68,20 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function open(answer: () => Response | Promise<Response>) {
+async function open(
+  answer: () => Response | Promise<Response>,
+  user: Parameters<typeof generateTestToken>[0] = {},
+) {
   server.use(http.get(`${API_URL}/wrapped/`, answer));
   render(
-    <Providers accessToken={await generateTestToken()}>
+    <Providers accessToken={await generateTestToken(user)}>
       <WrappedExperience />
     </Providers>,
   );
 }
 
+const profile = (default_photo: string | null) =>
+  http.get(`${API_URL}/user/`, () => HttpResponse.json({ default_photo }));
 const report = (data: WrappedData) => () => HttpResponse.json(data);
 const missing = (code: string) => () =>
   HttpResponse.json(
@@ -293,12 +298,39 @@ describe("the film", () => {
     expect(screen.queryByRole("status", { name: "Wczytywanie" })).toBeNull();
   });
 
-  it("gives the photo to the film from our own origin", async () => {
-    await open(report(people.typical));
-    await screen.findByText("film");
-    expect(film.props?.photo).toBe(
-      "/_next/image?url=https%3A%2F%2Fexample.com%2Favatar.jpg&w=384&q=75",
+  describe("photo", () => {
+    const OWN =
+      "/_next/image?url=https%3A%2F%2Fexample.com%2Favatar.jpg&w=384&q=75";
+    const USOS =
+      "/_next/image?url=https%3A%2F%2Fexample.com%2Fusos.jpg&w=384&q=75";
+
+    it("comes from USOS first, and from our own origin", async () => {
+      server.use(profile("https://example.com/usos.jpg"));
+      await open(report(people.typical), { account_type: "student" });
+      await screen.findByText("film");
+      await waitFor(() => {
+        expect(film.props?.photos).toEqual([USOS, OWN]);
+      });
+    });
+
+    it.each([null, "https://example.com/avatar.jpg"])(
+      "is the profile picture when USOS has no other one (%s)",
+      async (original) => {
+        server.use(profile(original));
+        await open(report(people.typical), { account_type: "student" });
+        await screen.findByText("film");
+        await waitFor(() => {
+          expect(film.props?.photos).toEqual([OWN]);
+        });
+      },
     );
+
+    it("is the profile picture for an account without USOS", async () => {
+      server.use(profile("https://example.com/drawing.png"));
+      await open(report(people.typical), { account_type: "email" });
+      await screen.findByText("film");
+      expect(film.props?.photos).toEqual([OWN]);
+    });
   });
 
   it("opens by itself and gives way to the page and back", async () => {

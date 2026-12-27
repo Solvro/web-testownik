@@ -107,7 +107,7 @@ interface Player {
   clear: () => void;
   share: (text: string) => void;
   /** The picture at this address is the face of the one who walks. */
-  face: (photo: string | null) => void;
+  face: (photos: readonly string[]) => void;
   enterDrive: () => void;
   exitDrive: () => void;
   isDriving: () => boolean;
@@ -115,6 +115,8 @@ interface Player {
   driveTouch: (throttle: number, steer: number) => void;
   driveTouchEnd: () => void;
 }
+
+const NO_PHOTOS: readonly string[] = [];
 
 const colour = (value: readonly number[]) => `rgb(${value.join(" ")})`;
 /** Until the sun is nearly gone, dark words are the ones to read. */
@@ -158,7 +160,7 @@ function write(element: Element | null | undefined, text: string): void {
 export function Film({
   semester,
   shareText,
-  photo = null,
+  photos = NO_PHOTOS,
   onNumbers,
   onClose,
   onFail,
@@ -221,7 +223,7 @@ export function Film({
     onTint?.(tint);
   });
   const wantsAutoStart = useEffectEvent(() => autoStart);
-  const faceNow = useEffectEvent(() => photo);
+  const faceNow = useEffectEvent(() => photos);
   const walk = useMemo(() => createWalk(semester), [semester]);
   const parts = useMemo(
     () => createTimeline(walk, semester, 1).sections.map(({ id }) => id),
@@ -786,8 +788,8 @@ export function Film({
         runTo(back === -1 ? 0 : restOf(back), false, lasts);
       };
       /** Nothing waits for it: until it is there, they have a face of their own. */
-      const face = (url: string | null) => {
-        void engine.photo(url).then((fresh) => {
+      const face = (urls: readonly string[]) => {
+        void engine.photo(urls).then((fresh) => {
           dirty ||= fresh;
         });
       };
@@ -1170,8 +1172,8 @@ export function Film({
   }, [semester, walk, parts, canvases, drawing]);
 
   useEffect(() => {
-    playerRef.current?.face(photo);
-  }, [photo]);
+    playerRef.current?.face(photos);
+  }, [photos]);
 
   useEffect(() => {
     const keyField = (code: string, key: string): keyof DriveKeys | null => {

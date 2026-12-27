@@ -168,6 +168,32 @@ const LOWER = -0.03;
 /** Fewer pixels than this would only be a blur. */
 const FEWEST = 72;
 
+/**
+ * The first picture with a face in it. When there is none, the last one that could be loaded, and
+ * when nobody could look, the first one. Null when none could be loaded.
+ */
+export async function firstWithFace<Picture extends { close: () => void }>(
+  urls: readonly string[],
+  load: (url: string) => Promise<Picture>,
+  look: (picture: Picture) => Promise<Face[] | null>,
+): Promise<{ picture: Picture; faces: Face[] | null } | null> {
+  let best: { picture: Picture; faces: Face[] | null } | null = null;
+  for (const url of urls) {
+    let picture: Picture;
+    try {
+      picture = await load(url);
+    } catch {
+      continue;
+    }
+    best?.picture.close();
+    best = { picture, faces: await look(picture) };
+    if (best.faces === null || best.faces.length > 0) {
+      break;
+    }
+  }
+  return best;
+}
+
 /** What the hood shows: the largest face, or when there is none, the middle. Null when nobody could look. */
 export function squareOf(
   width: number,

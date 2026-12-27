@@ -1,5 +1,5 @@
 import type { Scene } from "./engine";
-import { facesInPhoto, squareOf } from "./face";
+import { facesInPhoto, firstWithFace, squareOf } from "./face";
 import { FIGURE } from "./figures";
 import { createProgram, loadBytes, loadGray, loadPicture } from "./gl";
 import { clamp, mix, smooth } from "./math";
@@ -1556,18 +1556,21 @@ export function createPersonPass(
      * there, and when it cannot be loaded, the person has a face of their own.
      * True when something new is to be seen.
      */
-    photo: async (url: string | null): Promise<boolean> => {
+    photo: async (urls: readonly string[]): Promise<boolean> => {
       asked++;
       const mine = asked;
-      if (url === null) {
-        return without();
-      }
       try {
-        const loaded = await loadPicture(url);
+        const found = await firstWithFace(urls, loadPicture, async (one) =>
+          facesInPhoto(one, finder),
+        );
         if (mine !== asked) {
-          loaded.close();
+          found?.picture.close();
           return false;
         }
+        if (found === null) {
+          return without();
+        }
+        const { picture: loaded, faces: seen } = found;
         const canvas = document.createElement("canvas");
         canvas.width = canvas.height = PHOTO;
         const context = canvas.getContext("2d");
@@ -1575,15 +1578,7 @@ export function createPersonPass(
           loaded.close();
           return without();
         }
-        const { left, top, side } = squareOf(
-          loaded.width,
-          loaded.height,
-          await facesInPhoto(loaded, finder),
-        );
-        if (mine !== asked) {
-          loaded.close();
-          return false;
-        }
+        const { left, top, side } = squareOf(loaded.width, loaded.height, seen);
         // What is transparent lies on white.
         context.fillStyle = "#fff";
         context.fillRect(0, 0, PHOTO, PHOTO);

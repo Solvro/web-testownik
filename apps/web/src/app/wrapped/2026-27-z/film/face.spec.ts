@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import type { Gray } from "./face";
-import { facesIn, readFinder, squareOf } from "./face";
+import type { Face, Gray } from "./face";
+import { facesIn, firstWithFace, readFinder, squareOf } from "./face";
 import { clamp, mix } from "./math";
 
 const file = readFileSync(
@@ -133,5 +133,61 @@ describe("the face in the hood", () => {
     expect(none.top + none.side / 2).toBeCloseTo(100);
     expect(none.side).toBeGreaterThan(unknown.side);
     expect(none.side).toBeLessThanOrEqual(200);
+  });
+});
+
+const FOUND: Face = { x: 5, y: 5, size: 4, sure: 20 };
+const later = async () =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
+/** Which of two pictures is taken, and which were closed; one that is not given does not load. */
+async function choose(pictures: Record<string, Face[] | null>) {
+  const closed: string[] = [];
+  const found = await firstWithFace(
+    ["original", "own"],
+    async (url) => {
+      await later();
+      if (!(url in pictures)) {
+        throw new Error("missing");
+      }
+      return { url, close: () => closed.push(url) };
+    },
+    async ({ url }) => {
+      await later();
+      return pictures[url];
+    },
+  );
+  return { url: found?.picture.url ?? null, closed };
+}
+
+describe("firstWithFace", () => {
+  it("takes the first picture that shows a face", async () => {
+    await expect(choose({ original: [FOUND], own: [FOUND] })).resolves.toEqual({
+      url: "original",
+      closed: [],
+    });
+    await expect(choose({ original: [], own: [FOUND] })).resolves.toEqual({
+      url: "own",
+      closed: ["original"],
+    });
+  });
+
+  it("goes on without a picture that is missing or has nobody in it", async () => {
+    await expect(choose({ own: [] })).resolves.toMatchObject({ url: "own" });
+    await expect(choose({ original: [] })).resolves.toEqual({
+      url: "original",
+      closed: [],
+    });
+    await expect(choose({ original: [], own: [] })).resolves.toMatchObject({
+      url: "own",
+    });
+    await expect(choose({})).resolves.toMatchObject({ url: null });
+  });
+
+  it("keeps the first one when nobody could look", async () => {
+    await expect(choose({ original: null, own: null })).resolves.toMatchObject({
+      url: "original",
+    });
   });
 });

@@ -1,11 +1,14 @@
 "use client";
 
+import { ACCOUNT_TYPE } from "@testownik/core/user/types";
 import type { WrappedStoryData } from "@testownik/core/wrapped/types";
 import { useRouter } from "next/navigation";
 import { useContext, useEffect, useMemo, useState } from "react";
 
 import { AppContext } from "@/app-context";
 import { env } from "@/env";
+import { useUserProfile } from "@/hooks/use-user-profile";
+import type { JWTPayload } from "@/lib/auth/types";
 
 import { usePrefersReducedMotion } from "../../2025-26-l/use-prefers-reduced-motion";
 import type { Film as FilmComponent } from "../film/film";
@@ -52,13 +55,36 @@ async function loadFilm(): Promise<typeof FilmComponent | FilmFailure> {
   }
 }
 
+/**
+ * People choose all kinds of profile pictures, so the photo from USOS comes first. Accounts without
+ * USOS have a drawing there instead.
+ */
+function usePhotos(user: JWTPayload | null): readonly string[] {
+  const { data: profile, isPending } = useUserProfile();
+  const isFromUsos =
+    user?.account_type === ACCOUNT_TYPE.STUDENT ||
+    user?.account_type === ACCOUNT_TYPE.LECTURER;
+  const own = user?.photo ?? "";
+  const original = isFromUsos ? (profile?.default_photo ?? "") : "";
+  const isWaiting = isFromUsos && isPending;
+  return useMemo(
+    () =>
+      isWaiting
+        ? []
+        : [...new Set([original, own])]
+            .filter((photo) => photo !== "")
+            .map((photo) => samePhoto(photo)),
+    [isWaiting, original, own],
+  );
+}
+
 /** The film, or the same facts as a page. */
 export function Story({ data }: { data: WrappedStoryData }) {
   const router = useRouter();
   const { user } = useContext(AppContext);
-  const photo = user?.photo ?? "";
   const semester = useMemo(() => createSemester(data), [data]);
   const text = shareText(semester, env.NEXT_PUBLIC_SITE_URL);
+  const photos = usePhotos(user);
   const prefersReducedMotion = usePrefersReducedMotion();
   const [choice, setChoice] = useState<"film" | "page" | null>(null);
   const [failure, setFailure] = useState<FilmFailure | null>(null);
@@ -128,7 +154,7 @@ export function Story({ data }: { data: WrappedStoryData }) {
               {...loading}
               semester={semester}
               shareText={text}
-              photo={photo === "" ? null : samePhoto(photo)}
+              photos={photos}
               onNumbers={openNumbers}
               onClose={closeStory}
               onFail={setFailure}
