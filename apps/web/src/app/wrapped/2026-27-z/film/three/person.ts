@@ -122,6 +122,8 @@ void paint(){
   if(s==11){
     vec2 uv=vec2(vOn.x,1.-vOn.y), q=(vOn-.5)*2.;
     float rimD=pow(pow(abs(q.x),2.4)+pow(abs(q.y),2.4),1./2.4);
+    // The photo is a square, the hood is round: its corners would come out through the fur.
+    if(rimD>1.1) discard;
     float faceD=length(q*vec2(1.18,.95));
     vec2 dir2=q/max(length(q),1e-4);
     float wisp=(puff(vec3(q*3.4,1.7))-.5)*.22+(puff(vec3(q*7.5,4.1))-.5)*.10;
