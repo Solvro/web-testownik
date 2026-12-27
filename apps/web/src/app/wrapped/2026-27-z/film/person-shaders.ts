@@ -1,4 +1,5 @@
 import { EDGES, FILM } from "./golem";
+import { MOONLIT } from "./shaders";
 
 /** Bones of one figure. */
 export const BONES = 22;
@@ -53,6 +54,7 @@ in vec3 vAt, vNormal, vRest; in vec2 vOn; in float vOpen, vHigh; flat in vec4 vC
 uniform sampler2D uNet, uFaces, uPhoto; uniform vec3 uCam, uLight, uSource, uSky, uHorizon; uniform float uExposure, uNightly, uHaze; uniform vec2 uCorner, uSize;
 ${FILM}
 ${EDGES}
+${MOONLIT}
 float hash(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
 float puff(vec3 p){ vec3 i=floor(p), f=p-i; f=f*f*(3.-2.*f); return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+1.),f.x),f.y),f.z); }
 /** How much of this place is covered: less than all of it only between the hairs of the fur. */
@@ -60,6 +62,7 @@ uniform float uSoft; float hair=1.;
 void paint();
 void main(){ paint(); o*=hair; }
 void paint(){
+  vec3 source=uSource*litAt(vAt);
   int s=int(vCloth.w+.5); vec2 vN=(gl_FragCoord.xy+uCorner)/uSize*2.-1.;
   // The other side of the trousers: they stand a little back, as a whole.
   if(s==2&&!gl_FrontFacing) discard;
@@ -93,7 +96,7 @@ void paint(){
     float sunFace=smoothstep(-.6,.8,dot(n,uLight));
     pic*=(.86+.16*sunFace)*mix(.66,1.,smoothstep(.1,.75,vOpen))*mix(vec3(1.),vec3(.66,.70,.82),uNightly);
     // Subtle winter air harmony so the photo sits naturally inside the snowy scene.
-    vec3 iceLight=film(vec3(.88,.93,.98)*(uSky*(.88+.22*n.z)+uSource*(.20+.66*max(dot(n,uLight),0.))));
+    vec3 iceLight=film(vec3(.88,.93,.98)*(uSky*(.88+.22*n.z)+source*(.20+.66*max(dot(n,uLight),0.))));
     pic=mix(pic,pic*vec3(.96,.98,1.02)+iceLight*.035,.16);
     vec3 frostCol=mix(iceLight,vec3(.93,.96,1.),.28+sparkle*.35);
     vec3 c=mix(pic,frostCol,breath*.20+frost*.62)+sparkle*frost*vec3(.28,.32,.36)*(1.-.55*uNightly)*(.4+.6*sunFace);
@@ -130,15 +133,15 @@ void paint(){
   float up=dot(n,uLight), soft=skin?.45:s==13?.80:.20, sun=max((up+soft)/(1.+soft),0.); sun*=mix(1.,smoothstep(.05,.62,vOpen),.75)*(skin?mix(.75,.35,uNightly):1.);
   // Sky from above, from below what the snow throws back.
   float near=mix(.72,1.,smoothstep(0.,.5,sunk));
-  vec3 about=(uSky*(.60+.40*n.z)+uSource*uLight.z*.42*max(-n.z*.8+.5,0.))*open*open*near;
+  vec3 about=(uSky*(.60+.40*n.z)+source*uLight.z*.42*max(-n.z*.8+.5,0.))*open*open*near;
   // The snow lights a face from in front.
   if(skin) about*=mix(1.55,2.6,uNightly);
   if(s==13) about*=mix(1.15,2.2,uNightly);
-  vec3 c=cloth*(uSource*sun+about);
+  vec3 c=cloth*(source*sun+about);
   // The threads that stand out catch light at the edge.
   float rim=pow(1.-abs(dot(n,dir)),3.); if(!skin) c+=(.05+cloth*.35)*rim*about*(s==13?1.4:.7);
   // The sun shines through the thin cloth: seen from its shaded side it is still orange.
-  if(s==0) c+=cloth*(uSky*.16+uSource*uLight.z*.12)*open*vec3(1.,.8,.6);
+  if(s==0) c+=cloth*(uSky*.16+source*uLight.z*.12)*open*vec3(1.,.8,.6);
   c=mix(c,uHorizon,1.-exp(-length(r)*uHaze));
   o=vec4(edges(film(c),vN,uNightly),1.)*vSeen;
 }`;

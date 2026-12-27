@@ -39,6 +39,7 @@ import {
   EDGES,
   FILM,
   FULL_VERTEX,
+  MOONLIT,
   NOISE,
   STICK_VERTEX,
 } from "./shaders";
@@ -705,13 +706,15 @@ void main(){
 const HOME_FRAGMENT = /* glsl */ `
 precision highp float;
 in vec3 vFaces, vTo, vOn; in float vOwn; flat in float vStuff, vLamp, vPane; flat in vec2 vTone; layout(location=0) out vec4 o;
-uniform vec3 uLight, uSource, uSky, uHorizon; uniform vec2 uSize, uCorner; uniform float uExposure, uNightly, uHaze;
+uniform vec3 uCam, uLight, uSource, uSky, uHorizon; uniform vec2 uSize, uCorner; uniform float uExposure, uNightly, uHaze;
 ${FILM}
 ${EDGES}
+${MOONLIT}
 ${NOISE}
 const vec3 WALLS[${TONES.toString()}]=vec3[${TONES.toString()}](vec3(.58,.52,.41),vec3(.66,.64,.59),vec3(.54,.41,.27),vec3(.44,.47,.41),vec3(.57,.46,.40),vec3(.50,.51,.53),vec3(.37,.22,.16),vec3(.62,.55,.38));
 const vec3 PAINTS[${TONES.toString()}]=vec3[${TONES.toString()}](vec3(.05,.06,.08),vec3(.30,.31,.33),vec3(.30,.04,.03),vec3(.05,.10,.20),vec3(.42,.42,.42),vec3(.08,.14,.10),vec3(.12,.12,.13),vec3(.34,.27,.16));
 void main(){
+  vec3 source=uSource*litAt(vTo+uCam);
   int tone=int(vTone.x), kind=int(vStuff+.5); vec3 n=normalize(vFaces), stuff; float own=vOwn;
   if(kind==0) stuff=WALLS[tone]; else if(kind==1) stuff=vec3(.905,.935,.962); else if(kind==2) { stuff=vec3(.035,.042,.055); own=1.; }
   else if(kind==3) stuff=mix(vec3(.17,.105,.065),vec3(.26,.20,.15),vTone.y); else if(kind==4) stuff=vec3(.30,.29,.28); else if(kind==5) stuff=vec3(.34,.13,.085);
@@ -725,8 +728,8 @@ void main(){
   float nl=max(dot(n,uLight),0.); nl=mix(nl,nl*.45+uLight.z*.55,uNightly); if(kind==1) nl/=1.+2.5*max(nl-uLight.z,0.);
   vec3 amb=mix(uSky,uHorizon,clamp(.5-n.z*.5,0.,1.)*.8)*(.62+.38*n.z)*own; if(kind==1) amb=mix(uSky,uHorizon,clamp(.5-n.z*.5,0.,1.))*(.76+.24*n.z)*own;
   // Snow below throws light back at the walls.
-  if(kind!=1) amb+=uSource*uLight.z*.16*(1.-n.z)*own;
-  vec3 c=stuff*(uSource*nl*mix(1.,own,.5)+amb);
+  if(kind!=1) amb+=source*uLight.z*.16*(1.-n.z)*own;
+  vec3 c=stuff*(source*nl*mix(1.,own,.5)+amb);
   float lamp=vLamp;
   if(kind==2){
     c+=uSky*.22;
@@ -740,14 +743,15 @@ void main(){
 /** Trees and fences among the houses, simpler than those near by. */
 const TWIG_FRAGMENT = /* glsl */ `
 precision highp float;
-in vec2 vAt; in float vThick; flat in vec3 vAside, vFront; in vec2 vN; layout(location=0) out vec4 o;
+in vec2 vAt; in float vThick; flat in vec3 vAside, vFront; in vec2 vN; in vec3 vW; layout(location=0) out vec4 o;
 uniform vec3 uLight, uSource, uSky; uniform float uExposure, uNightly;
 ${FILM}
 ${EDGES}
+${MOONLIT}
 void main(){
   float a=clamp(vAt.x+vThick,-.5,.5)-clamp(vAt.x-vThick,-.5,.5); if(a<.01) discard;
   float x=clamp(vAt.x/max(vThick,.5),-1.,1.)*min(1.,vThick); vec3 n=vAside*x+vFront*sqrt(1.-x*x);
-  vec3 stuff=mix(vec3(.105,.085,.070),vec3(.86,.90,.94),smoothstep(.5,.9,n.z)*.55), c=stuff*(uSource*max(dot(n,uLight),0.)*.9+uSky*(.5+.5*n.z));
+  vec3 stuff=mix(vec3(.105,.085,.070),vec3(.86,.90,.94),smoothstep(.5,.9,n.z)*.55), c=stuff*(uSource*litAt(vW)*max(dot(n,uLight),0.)*.9+uSky*(.5+.5*n.z));
   o=vec4(edges(film(c),vN,uNightly),1.)*a;
 }`;
 

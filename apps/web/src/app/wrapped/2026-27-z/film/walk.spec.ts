@@ -111,6 +111,69 @@ describe("the walk", () => {
   );
 
   it.each(films)(
+    "lights the prints in the order in which the moon reaches them: %s",
+    (_, { walk, timeline }) => {
+      for (const id of ["quiz", "answers"]) {
+        const section = timeline.sections.find((one) => one.id === id);
+        if (section === undefined) {
+          continue;
+        }
+        const since = new Float32Array(walk.count).fill(Infinity);
+        for (let time = section.from; time < section.to; time += PICTURE) {
+          for (const [index, light] of (
+            timeline.scene(time).lights ?? []
+          ).entries()) {
+            if (light > 0.5) {
+              since[index] = Math.min(since[index], time);
+            }
+          }
+        }
+        const [x, y, , soft] = timeline.scene(section.calm).edge;
+        const lit = Array.from(since, (from, index) => ({
+          from,
+          along: walk.place[index * 4] * x + walk.place[index * 4 + 1] * y,
+        }))
+          .filter(({ from }) => from < Infinity)
+          .toSorted((one, other) => one.along - other.along);
+        expect(lit.length).toBeGreaterThan(0);
+        // The edge is not straight, but nothing far ahead of it is lit.
+        let latest = 0;
+        let behind = 0;
+        for (const { from, along } of lit) {
+          while (lit[behind].along < along - 3 * soft) {
+            latest = Math.max(latest, lit[behind].from);
+            behind++;
+          }
+          expect(from).toBeGreaterThanOrEqual(latest);
+        }
+      }
+    },
+  );
+
+  it.each(films)(
+    "gets dark without a stop, and then has a moon that is not yellow: %s",
+    (_, { timeline }) => {
+      const quiz = timeline.sections.find(({ id }) => id === "quiz");
+      if (quiz === undefined) {
+        return;
+      }
+      const brightness = (time: number) => {
+        const { source, sky, light } = timeline.scene(time);
+        return Math.log(source[1] * light[2] + sky[1]);
+      };
+      let time = quiz.from + PICTURE;
+      while (timeline.scene(time).chosen === 0) {
+        expect(brightness(time)).toBeLessThan(brightness(time - PICTURE));
+        time += PICTURE;
+      }
+      expect(time).toBeLessThan(quiz.from + 1.4);
+      const { source, chosen } = timeline.scene(quiz.calm);
+      expect(chosen).toBe(1);
+      expect(source[0]).toBeLessThan(source[2]);
+    },
+  );
+
+  it.each(films)(
     "leaves a print for every step beside the number too: %s",
     (_, { walk, timeline }) => {
       const [comes, goes] = asideOf(walk);

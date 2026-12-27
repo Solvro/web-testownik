@@ -23,6 +23,7 @@ import { createProgram } from "./gl";
 import type { Point } from "./lines";
 import type { Vec3, View } from "./math";
 import { clamp, ease, mix, smooth } from "./math";
+import { MOONLIT } from "./shaders";
 
 /**
  * Numbers of one box: middle x, y, z, skin; half its length (forward), width
@@ -2124,6 +2125,7 @@ ${TURNED}
 ${THROUGH}
 ${FILM}
 ${EDGES}
+${MOONLIT}
 ${HASH}
 const float ALL=${PICTURE.toFixed(1)};
 /**
@@ -2158,6 +2160,7 @@ vec2 painted(vec2 uv, vec2 n, vec2 wide, int side, int skin){
 }
 /** Light that one side of the box sends to the lens. */
 vec3 lit(int axis, vec3 at, vec3 d, float px){
+  vec3 source=uSource*litAt(vAt.xyz);
   vec3 m=vec3(0.), h=vHalf.xyz; float s=-sign(d[axis]); m[axis]=s; vec3 n=turned(vTurn,m), p=at/h*.5+.5;
   int skin=int(vAt.w+.5), side=axis*2+(s>0.?0:1);
   vec2 uv=axis==0?p.yz:axis==1?p.xz:p.xy, span=2.*(axis==0?h.yz:axis==1?h.xz:h.xy), wide=vec2(px/max(abs(d[axis]),.3))/span;
@@ -2174,9 +2177,9 @@ vec3 lit(int axis, vec3 at, vec3 d, float px){
   if(sun>0.) sun*=1.-smoothstep(0.,.4,through(w,uLight,0))*mix(1.,.4,uNightly);
   if(skin<2) sun=sun/(1.+2.5*max(sun-uLight.z,0.));     // snow passes part of a strong light on
   // From below comes what the field throws back, a little less close to the ground.
-  vec3 about=uSky*(.60+.40*n.z)+uSource*uLight.z*.4*max(-n.z+.5,0.); about*=mix(.80,1.,smoothstep(0.,.4,w.z));
-  about+=uNightly*.22*uSource*uLight.z;                 // by night the snow around it gives a little more
-  return c*(uSource*sun+about)+dark*vDye.a*uNightly*(skin==${SKIN.picture.toString()}?1.:0.)*vec3(1.75,.86,.24);
+  vec3 about=uSky*(.60+.40*n.z)+source*uLight.z*.4*max(-n.z+.5,0.); about*=mix(.80,1.,smoothstep(0.,.4,w.z));
+  about+=uNightly*.22*source*uLight.z;                 // by night the snow around it gives a little more
+  return c*(source*sun+about)+dark*vDye.a*uNightly*(skin==${SKIN.picture.toString()}?1.:0.)*vec3(1.75,.86,.24);
 }
 void main(){
   vec3 dir=normalize(uForward+uRight*vN.x*uTan.x+uUp*vN.y*uTan.y);
@@ -2192,9 +2195,9 @@ void main(){
     if(cover<.01) discard;
     vec2 toSun=normalize(uLight.xy+vec2(1e-5));
     float litRim=smoothstep(-.2,.8,dot(normalize(w.xy-vAt.xy+vec2(1e-5)),toSun));
-    vec3 snow=vec3(${WHITE.join(",")});
-    vec3 hollowCol=snow*(uSky*mix(.40,.28,uNightly)+uSource*uLight.z*mix(.12,.05,uNightly));
-    vec3 rimCol=snow*(uSky*.85+uSource*(.35+.55*litRim)*uLight.z);
+    vec3 snow=vec3(${WHITE.join(",")}), source=uSource*litAt(vec3(w.xy,0.));
+    vec3 hollowCol=snow*(uSky*mix(.40,.28,uNightly)+source*uLight.z*mix(.12,.05,uNightly));
+    vec3 rimCol=snow*(uSky*.85+source*(.35+.55*litRim)*uLight.z);
     float pitA=pit*mix(.72,.88,uNightly), rimA=rim*(1.-pit)*.24*(.4+.6*litRim);
     float a=clamp((pitA+rimA)*cover,0.,.92);
     if(a<.01) discard;
@@ -2281,7 +2284,16 @@ export interface Acting {
 /** What `draw` and `shadow` need to know of a scene. */
 export type GolemScene = Pick<
   Scene,
-  "golem" | "camera" | "light" | "source" | "sky" | "horizon" | "night" | "haze"
+  | "golem"
+  | "camera"
+  | "light"
+  | "source"
+  | "sky"
+  | "horizon"
+  | "night"
+  | "haze"
+  | "chosen"
+  | "edge"
 >;
 
 /** `skin` is the picture of the golem: a net for each box, see `pictured`. */
@@ -2474,6 +2486,8 @@ export function createGolemPass(
       gl.uniform2f(at.uSize, gl.canvas.width, gl.canvas.height);
       gl.uniform3fv(at.uLight, scene.light);
       gl.uniform3fv(at.uSource, scene.source);
+      gl.uniform1f(at.uLit, scene.chosen);
+      gl.uniform4fv(at.uEdge, scene.edge);
       gl.uniform3fv(at.uSky, scene.sky);
       gl.uniform3fv(at.uHorizon, scene.horizon);
       gl.uniform1f(at.uNightly, scene.night);

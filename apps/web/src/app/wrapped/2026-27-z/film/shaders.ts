@@ -130,6 +130,19 @@ void main(){ vN=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); gl_Position=v
 export const EDGES = /* glsl */ `
 vec3 edges(vec3 f, vec2 n, float night){ float v=length(n*vec2(.75,.85)); return f*(1.-mix(vec3(.13),vec3(.62,.54,.40),night)*v*v*mix(v,1.,night*.3)); }`;
 
+/**
+ * While the moon comes up, its light reaches what is far from it first, and its edge comes over the
+ * snow towards it. What stands there has it a little earlier the higher it is.
+ */
+export const MOONLIT = /* glsl */ `
+uniform vec4 uEdge; uniform float uLit;
+float moonAt(vec3 at){
+  float along=dot(at.xy,vec2(-uEdge.y,uEdge.x))/uEdge.w, wave=.7*sin(along*.31+1.)+.4*sin(along*.83+2.2)+.2*sin(along*1.9);
+  return smoothstep(0.,1.,(uEdge.z-dot(at.xy,uEdge.xy)+at.z*1.5)/uEdge.w+wave);
+}
+/** What there is of sun and moon in a place. */
+float litAt(vec3 at){ return uLit>0.?mix(1.,moonAt(at),uLit):1.; }`;
+
 /** The snow, with the lane; everything that stands on it is drawn later. */
 export const GROUND_FRAGMENT = /* glsl */ `
 precision highp float; precision highp int;
@@ -140,8 +153,9 @@ uniform mat3 uGround; uniform vec3 uCam, uRight, uUp, uForward; uniform vec2 uTa
 uniform float uOver, uTime, uExposure, uRelief, uSteps, uNightly, uRefTall, uHasPrints;
 uniform vec3 uLight, uHorizon, uSource, uSky;         // direction, sun or moon, sky
 uniform vec4 uBoxA, uBoxB; uniform float uShare;      // two maps of what is large, one a moment older: centre, half size
-uniform float uGrain, uHaze, uMasked, uLit, uRisen; uniform sampler2D uLights, uCoverA, uCoverB;
+uniform float uGrain, uHaze, uMasked; uniform sampler2D uLights, uCoverA, uCoverB;
 uniform vec4 uCoverBoxA, uCoverBoxB;
+${MOONLIT}
 
 ${NOISE}
 float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
@@ -277,14 +291,12 @@ void main(){
   float faces=smoothstep(.02,.16,dot(N.xy,to)), away=smoothstep(.018,.045,px);
   float dense=max(smoothstep(.045,.09,px),uNightly*.8);   // small or by night, a number needs its darkness more
   vis=min(vis,1.-mix(.84,.97,dense)*sub*smoothstep(.8,.3,rise)*(1.-mix(.9,.35,dense)*faces));
-  // The moon through a gap in the clouds: on chosen prints and a hand's breadth of snow around, and, when it stands high enough, into the hollows as well.
+  // Pressed snow throws more of the moon back than loose snow: that is how the prints that count are seen.
   float beam=1.;
   if(uLit>0.){
-    // The light of a rising moon reaches what is far from it first; its edge comes over the snow towards it.
-    float edge=mix(-1.7,1.9,uRisen), there=1.-smoothstep(edge-.55,edge+.35,dot(vN,vec2(.92,.4))+(texture(uMacro,p/31.).r-.5)*.5);
-    vec2 lamp=texture(uLights,uv).rg; float inside=clamp(lamp.r,0.,1.), chosen=max(inside,smoothstep(.0,.6,lamp.g)*.8);
-    beam=mix(1.,mix(.12,mix(1.15,7.,chosen),there),uLit);
-    vis=mix(vis,1.,inside*uLit*mix(.45,.85,smoothstep(.01,.05,px))*smoothstep(.25,.8,uRisen));
+    vec2 lamp=texture(uLights,uv).rg; float inside=clamp(lamp.r,0.,1.);
+    beam=mix(1.,moonAt(vec3(p,0.))*.62+1.8*max(inside,lamp.g*.25),uLit);
+    vis=mix(vis,1.,inside*uLit*mix(.45,.8,smoothstep(.01,.05,px)));
   }
   // 6. what stands between the snow and the light: drifts, trees, the house, people
   // Their shadows are kept as they fall on flat ground: from a bank, look where this ray of light would end.
@@ -311,18 +323,18 @@ void main(){
   amb*=1.+clamp(dot(mix(Ns.xy,N.xy,.6+.3*cover),to),-.75,.8)*1.05;    // a clear sky is brighter towards the sun
   vec3 op=vec3(open)/(1.-albedo*(1.-open));           // light that bounces on inside the hollow
   op=mix(vec3(open),op,.65);
-  vec3 glow=uSource*uLight.z*(1.-vis)*shade*.09*open*vec3(.8,.95,1.12); // sunlight that seeps through the edge
+  vec3 glow=uSource*uLight.z*(1.-vis)*shade*.09*open*min(beam,1.)*vec3(.8,.95,1.12); // sunlight that seeps through the edge
   glow+=uSource*uLight.z*falls*rough*(.10+.5*thin)*(1.-lies)*vec3(.72,.92,1.1);   // and through thin edges of the banks
   vec3 c=albedo*(sun+amb*op+glow);
   // Ice throws the light back in one direction.
   vec3 hs=normalize(uLight-dir); float shine=pow(max(dot(N,hs),0.),38.)*glaze;
-  c+=uSource*shine*vis*shade*.22+uSky*glaze*.05;
+  float few=min(beam,1.); c+=uSource*shine*vis*shade*few*.22+uSky*glaze*.05;
   // Single crystals that happen to mirror the light into the lens.
   {
     float cell=exp2(ceil(log2(max(px*mix(1.3,2.4,uNightly*(1.-smoothstep(.006,.016,px))),.0035)))); vec2 id=floor(p/cell);
     vec2 tilt=(vec2(hash(id),hash(id+57.))-.5)*2.6;
     float glint=(1.-smoothstep(0.,mix(.07,.085,uNightly),length(tilt-hs.xy/max(hs.z,.05))))*step(length(fract(p/cell)-.5),.42);
-    c+=uSource*vis*shade*glint*mix(.4,.6,smoothstep(.03,.008,px))*(1.+uNightly)*(1.-.7*cover);
+    c+=uSource*vis*shade*few*glint*mix(.4,.6,smoothstep(.03,.008,px))*(1.+uNightly)*(1.-.7*cover);
   }
   c+=albedo*vec3(1.,.56,.22)*large.b*large.b*8.*(.6+.4*open);   // from the windows
   // From high up in the middle of the day, trodden snow needs more of its blue to be read.
@@ -377,6 +389,7 @@ ${HIDDEN}
 ${STICKS}
 ${FILM}
 ${EDGES}
+${MOONLIT}
 void main(){
   float a=band(vAt.x,vThick,.5); if(vNear>0.) a*=1.-hidden(vW,uCam); if(a<.01) discard;
   float x=clamp(vAt.x/max(vThick,.5),-1.,1.)*min(1.,vThick); vec3 n=vAside*x+vFront*sqrt(1.-x*x);
@@ -384,7 +397,7 @@ void main(){
   float lies=smoothstep(.62,.9,n.z)*smoothstep(.35,1.2,vThick)*.8;
   // Posts and wood, caps of snow, straw.
   vec3 stuff=vKind==1.?vec3(.90,.93,.96):vKind==2.?vec3(.42,.31,.17):mix(vec3(.105,.085,.070),vec3(.86,.90,.94),lies);
-  vec3 c=stuff*(uSource*max(dot(n,uLight),0.)*.9+uSky*(.5+.5*n.z));
+  vec3 c=stuff*(uSource*litAt(vW)*max(dot(n,uLight),0.)*.9+uSky*(.5+.5*n.z));
   o=vec4(edges(film(c),vN,uNightly),1.)*a;
 }`;
 
@@ -431,26 +444,27 @@ void main(){ ivec4 t=ivec4(vTurn), n=ivec4(0,1,2,3); a=vec4(equal(t,n)); b=vec4(
 export const HOUSE_VERTEX = /* glsl */ `
 precision highp float;
 layout(location=0) in vec4 aAt; layout(location=1) in vec2 aOn;
-uniform vec3 uCam, uRight, uUp, uForward; uniform vec2 uTan; out vec2 vOn; out float vLamp, vFar;
+uniform vec3 uCam, uRight, uUp, uForward; uniform vec2 uTan; out vec2 vOn; out float vLamp, vFar; out vec3 vW;
 ${PLACE}
 void main(){
   vec3 a=aAt.xyz*${UNIT}, v=vec3(uHouse+ASIDE*a.x+ALONG*a.y,a.z)-uCam; float z=dot(v,uForward);
-  gl_Position=vec4(dot(v,uRight)/uTan.x,dot(v,uUp)/uTan.y,z-4.,z); vOn=aOn; vLamp=aAt.w; vFar=length(v);
+  gl_Position=vec4(dot(v,uRight)/uTan.x,dot(v,uUp)/uTan.y,z-4.,z); vOn=aOn; vLamp=aAt.w; vFar=length(v); vW=v+uCam;
 }`;
 
 export const HOUSE_FRAGMENT = /* glsl */ `
 precision highp float; precision highp sampler2DArray;
-in vec2 vOn; in float vLamp, vFar; layout(location=0) out vec4 o;
+in vec2 vOn; in float vLamp, vFar; in vec3 vW; layout(location=0) out vec4 o;
 uniform sampler2D uPaint; uniform sampler2DArray uBaked; uniform vec2 uTurn, uSize, uCorner;
 uniform vec3 uLight, uSource, uSky, uHorizon; uniform float uExposure, uNightly, uWindows, uHaze;
 ${FILM}
 ${EDGES}
+${MOONLIT}
 float baked(float k){ float v=texture(uBaked,vec3(vOn,k)).r; return v*v*1.4; }
 void main(){
   vec3 paint=texture(uPaint,vOn).rgb; paint*=paint;
   // The moon is weak, and there is haze round it.
   float sun=mix(baked(uTurn.x),baked(uTurn.x+1.),uTurn.y); sun=mix(sun,sun*.45+uLight.z*.55,uNightly);
-  vec3 c=paint*(uSource*sun+uSky*baked(0.))+vLamp*uWindows*vec3(1.75,1.02,.44);
+  vec3 c=paint*(uSource*litAt(vW)*sun+uSky*baked(0.))+vLamp*uWindows*vec3(1.75,1.02,.44);
   c=mix(c,uHorizon,1.-exp(-vFar*uHaze));
   o=vec4(edges(film(c),(gl_FragCoord.xy+uCorner)/uSize*2.-1.,uNightly),1.);
 }`;

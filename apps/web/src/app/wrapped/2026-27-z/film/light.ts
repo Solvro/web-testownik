@@ -205,16 +205,11 @@ export function between(a: Light, b: Light, share: number): Light {
   };
 }
 
-export const scaled = (colour: Vec3, by: number): Vec3 => [
-  colour[0] * by,
-  colour[1] * by,
-  colour[2] * by,
-];
-
-/** Where the moon comes up, and how high it stands then and later: degrees. */
-const MOON = { from: 27, low: 4, high: 14 } as const;
-/** Low over the snow it is still a little yellow. */
-const YELLOW: Vec3 = [2.1, 1.3, 0.6];
+/** The moon over the prints that count: where it stands, and how high when its light comes and at last. Degrees. */
+const MOON = { from: 27, low: 6, high: 13 } as const;
+const MOON_ANGLE = (MOON.from * Math.PI) / 180;
+/** On the ground towards the moon. */
+export const MOONWARDS = [Math.cos(MOON_ANGLE), Math.sin(MOON_ANGLE)] as const;
 
 /** The same light from another height, just as bright on flat snow. */
 function lifted(light: Light, z: number): Light {
@@ -223,51 +218,53 @@ function lifted(light: Light, z: number): Light {
   return {
     ...light,
     light: [x * flat, y * flat, z],
-    source: scaled(light.source, light.light[2] / z),
+    source: light.source.map((value) => (value * light.light[2]) / z) as Vec3,
   };
 }
 
-/** What a moon that has risen so far, 0 to 1, gives of its light. */
-function rising(light: Light, risen: number): Light {
-  const strong = smooth(0, 0.35, risen);
-  const pale = smooth(0.25, 0.95, risen);
-  return {
-    ...light,
-    source: light.source.map(
-      (value, k) => value * strong * mix(YELLOW[k], 1, pale),
-    ) as Vec3,
-  };
-}
-
-const heightOf = (degrees: number) => Math.sin((degrees * Math.PI) / 180);
+/** Here, while it gets dark, there is neither sun nor moon: one takes the place of the other. */
+const NEITHER = [0.8, 0.86] as const;
+/** How much of the light is the moon's. */
+export const moonIn = (dark: number) => smooth(...NEITHER, dark);
 
 /**
- * Between day and a night of its own, `dark` from 0 to 1: first the sun goes,
- * then the moon comes up on the other side. Where the light changes its place, there is none.
+ * From that light of a day to the moon's night, `dark` from 0 to 1. Sun, sky and haze sink together, as evenly
+ * as the eye sees it, like in one long exposure of a dusk. `up` is how far the moon has come up.
  */
-export function moonrise(day: Light, dark: number, risen: number): Light {
-  const angle = (MOON.from * Math.PI) / 180;
+export function nightfall(now: Light, dark: number, up: number): Light {
   const night = lightAt(20);
-  const moon = rising(
-    lifted(
-      { ...night, light: [Math.cos(angle), Math.sin(angle), night.light[2]] },
-      heightOf(mix(MOON.low, MOON.high, risen)),
-    ),
-    risen,
-  );
-  const [sun, shines] = [1 - smooth(0, 0.35, dark), smooth(0.65, 1, dark)];
-  return {
-    ...between(day, moon, dark),
-    light: between(day, moon, smooth(0.35, 0.65, dark)).light,
-    source: day.source.map(
-      (value, k) => value * sun + moon.source[k] * shines,
-    ) as Vec3,
+  // Whatever the colour of that hour: a sunset would only be one more step on the way.
+  const day = {
+    ...between(now, lightAt(12), smooth(0, 0.18, dark)),
+    light: now.light,
   };
-}
-
-/** The moon of an evening that is there already comes up once more, as far as `part` says; in the end it stands where it was. */
-export function moonriseIn(night: Light, part: number, risen: number): Light {
-  const low = Math.min(heightOf(MOON.low), night.light[2]);
-  const moon = rising(lifted(night, mix(low, night.light[2], risen)), risen);
-  return between(night, moon, part);
+  const sinks = (from: Vec3, to: Vec3) =>
+    from.map((value, k) => value ** (1 - dark) * to[k] ** dark) as Vec3;
+  const sky = sinks(day.sky, night.sky);
+  const common = {
+    sky,
+    horizon: sinks(day.horizon, night.horizon),
+    night: dark,
+  };
+  if (dark < (NEITHER[0] + NEITHER[1]) / 2) {
+    const left = 1 - smooth(0.3, NEITHER[0], dark);
+    return {
+      ...common,
+      light: day.light,
+      source: day.source.map(
+        (value, k) => ((value * sky[k]) / day.sky[k]) * left,
+      ) as Vec3,
+    };
+  }
+  const high = mix(MOON.low, MOON.high, up);
+  const moon = lifted(
+    { ...night, light: [...MOONWARDS, night.light[2]] },
+    Math.sin((high * Math.PI) / 180),
+  );
+  const shines = smooth(NEITHER[1], 1, dark);
+  return {
+    ...common,
+    light: moon.light,
+    source: moon.source.map((value) => value * shines) as Vec3,
+  };
 }

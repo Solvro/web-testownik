@@ -56,8 +56,8 @@ export interface Scene {
   week: number;
   /** How far the moon shines on chosen prints alone, 0 to 1; without it, on everything. */
   chosen: number;
-  /** How far the moon has come up over them, 0 to 1. */
-  risen: number;
+  /** The edge of the moonlight on the snow: towards the moon, how far it has come that way, and how soft it is, in metres. */
+  edge: [number, number, number, number];
   /** How much of the moon each print has then, 0 to 1; null when nothing is chosen. */
   lights: Float32Array | null;
   /** How much snow falls. */
@@ -1025,6 +1025,8 @@ export async function createEngine(
     gl.uniform2f(at.uSize, canvas.width, canvas.height);
     gl.uniform3fv(at.uLight, scene.light);
     gl.uniform3fv(at.uSource, scene.source);
+    gl.uniform1f(at.uLit, scene.chosen);
+    gl.uniform4fv(at.uEdge, scene.edge);
     gl.uniform3fv(at.uSky, scene.sky);
     gl.uniform1f(at.uNightly, scene.night);
     gl.uniform1f(at.uExposure, 1);
@@ -1582,8 +1584,6 @@ export async function createEngine(
       gl.bindTexture(gl.TEXTURE_2D, value);
       gl.uniform1i(at[name as string], unit);
     }
-    gl.uniform1f(at.uLit, glows === null ? 0 : scene.chosen);
-    gl.uniform1f(at.uRisen, scene.risen);
     ground.bind(at, 7, scene.light);
     // Bind opaque foreground sheets (units 13 & 14) so GROUND skips pixels fully covered by people or houses.
     gl.activeTexture(gl.TEXTURE13);

@@ -831,6 +831,8 @@ export type PersonScene = Pick<
   | "horizon"
   | "night"
   | "haze"
+  | "chosen"
+  | "edge"
 >;
 
 /** A place to draw into: the shadows of all go there. */
@@ -1442,6 +1444,8 @@ export function createPersonPass(
       gl.uniform2f(at.uSize, width, height);
       gl.uniform3fv(at.uLight, scene.light);
       gl.uniform3fv(at.uSource, scene.source);
+      gl.uniform1f(at.uLit, scene.chosen);
+      gl.uniform4fv(at.uEdge, scene.edge);
       gl.uniform3fv(at.uSky, scene.sky);
       gl.uniform3fv(at.uHorizon, scene.horizon);
       gl.uniform1f(at.uNightly, scene.night);
