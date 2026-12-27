@@ -277,6 +277,9 @@ void main(){
   float faces=smoothstep(.02,.16,dot(N.xy,to)), away=smoothstep(.018,.045,px);
   float dense=max(smoothstep(.045,.09,px),uNightly*.8);   // small or by night, a number needs its darkness more
   vis=min(vis,1.-mix(.84,.97,dense)*sub*smoothstep(.8,.3,rise)*(1.-mix(.9,.35,dense)*faces));
+  // The moon through a gap in the clouds: on chosen prints and a hand's breadth of snow around, and into the hollows as well.
+  float beam=1.;
+  if(uLit>0.){ vec2 lamp=texture(uLights,uv).rg; float inside=clamp(lamp.r,0.,1.); beam=mix(1.,mix(.55,7.,clamp(max(inside,smoothstep(.0,.6,lamp.g)*.8),0.,1.)),uLit); vis=mix(vis,1.,inside*uLit*mix(.45,.85,smoothstep(.01,.05,px))); }
   // 6. what stands between the snow and the light: drifts, trees, the house, people
   // Their shadows are kept as they fall on flat ground: from a bank, look where this ray of light would end.
   vec2 lands=p-to*(z/max(rise,.02)); float falls=abs(z)>.004?largeAt(lands).r:large.r;
@@ -295,7 +298,7 @@ void main(){
   // The moon is weak, and there is haze round it.
   nl=mix(nl,vec3(uLight.z),uNightly*(1.-cover)*mix(.42,.55,rough));
   nl=nl/(1.+mix(mix(5.,2.5,away),2.6,rough)*max(nl-uLight.z,0.));                    // steep lit walls pass part of their light on into the snow
-  vec3 sun=uSource*nl*vis*shade;
+  vec3 sun=uSource*nl*vis*shade*beam;
   sun*=1.+.35*pow(max(dot(dir,uLight),0.),4.);
   vec3 amb=mix(uSky,uHorizon,clamp(.5-Ns.z*.5+length(gsoft)*.16,0.,1.))*(.76+.24*Ns.z);
   amb*=1.+dot(Ns.xy,vec2(-.55,.75))*.15;
@@ -318,11 +321,6 @@ void main(){
   c+=albedo*vec3(1.,.56,.22)*large.b*large.b*8.*(.6+.4*open);   // from the windows
   // From high up in the middle of the day, trodden snow needs more of its blue to be read.
   c*=1.-vec3(.62,.50,.34)*cover*smoothstep(.022,.055,px)*(1.-uNightly);
-  // A small light in a print: it glows inside, and a little of it lies on the snow around.
-  if(uLit>0.){
-    vec2 lamp=texture(uLights,uv).rg; float hot=clamp(lamp.r,0.,1.)*mix(smoothstep(.0,.35,cover),1.,smoothstep(.05,.12,px));
-    c=mix(c,vec3(1.75,.86,.22)*mix(1.,.8,uNightly),hot*.86)+albedo*vec3(1.,.50,.15)*lamp.g*mix(.20,.26,uNightly);
-  }
   // Loose snow that the wind drives over the crust, never in front of prints.
   if(px<.12){
     vec2 q=vec2(dot(p,vec2(.940,-.342)),dot(p,vec2(.342,.940))); q.y+=.35*sin(q.x*.5+uTime*.4);

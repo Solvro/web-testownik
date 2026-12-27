@@ -6,7 +6,7 @@ import { figuresOf } from "./figures";
 import type { Acting } from "./golem";
 import { planGolem } from "./golem";
 import type { Light } from "./light";
-import { lightAt, veiled } from "./light";
+import { between, lightAt, moonlight, scaled } from "./light";
 import { clamp, ease, mix, smooth } from "./math";
 import { RISES, planned } from "./plan";
 import type { Part, Pose } from "./pose";
@@ -35,8 +35,8 @@ const LATE = 22;
 /** Seconds in which a step sinks in, heel first; and at least and at most so many of them at once. */
 const PRESS = 0.32;
 const SINKS = [0.75, 1.2] as const;
-/** What is left of the sun while some of the prints are lit by day, and of the sky. */
-const DIM = [0.16, 0.86] as const;
+/** What is left of the moon while it shines on chosen prints alone, and of the sky. */
+const DIM = [0.28, 0.72] as const;
 /** So much later or earlier than its neighbours a print gets its light. */
 const UNEVEN = 0.16;
 /** Seconds between two places of the camera along the number. */
@@ -672,6 +672,15 @@ export function createShot(
       ? 9
       : across * (1 - UNEVEN) + UNEVEN * ((index * 0.618) % 1);
   });
+  /** With their section this is over: then the moon shines on everything again. */
+  const shineLit = (time: number) =>
+    answered === undefined
+      ? 0
+      : smooth(answered.from + 0.8, answered.from + 1.7, time) *
+        (1 - smooth(answered.to - 0.2, answered.to + 0.9, time));
+  /** How far the moon shines on some prints alone. */
+  const chosenAt = (time: number) =>
+    Math.max(weekLit(time), quizLit(time), shineLit(time));
   const inOrder = moments.filter((moment) => moment < 9).toSorted();
   const wave = (time: number) =>
     shining === null || time < shining[0]
@@ -681,7 +690,8 @@ export function createShot(
   /** How bright it is in each print; null when there is no light at all. */
   const lightsAt = (time: number): Float32Array | null => {
     const [week, quizzed, front] = [weekLit(time), quizLit(time), wave(time)];
-    if (week <= 0 && quizzed <= 0 && front < 0) {
+    const shine = shineLit(time);
+    if (chosenAt(time) <= 0) {
       return null;
     }
     const now = count(time);
@@ -699,8 +709,11 @@ export function createShot(
       if (quizzed > 0) {
         light = Math.max(light, quizzed * clamp((reach - index) / 4));
       }
-      if (front >= 0) {
-        light = Math.max(light, smooth(0, 0.08, front - moments[index]));
+      if (shine > 0 && front >= 0) {
+        light = Math.max(
+          light,
+          shine * smooth(0, 0.08, front - moments[index]),
+        );
       }
       lights[index] = light;
     }
@@ -841,17 +854,18 @@ export function createShot(
       lapse !== null && time > lapse.from && time < lapse.to
         ? lapse.lightAt(time, hourAt(lapse.from), plain)
         : plain;
-    // Under a cloud one sees the light in the prints by day.
-    const dim = Math.max(weekLit(time), quizLit(time));
-    if (dim > 0) {
-      light = veiled(
-        light,
-        mix(1, DIM[0], dim),
-        mix(1, DIM[1], dim),
-        0.3 * dim,
-      );
+    // For the prints that count it gets night; the moon stands where the sun was, so that no shadow moves.
+    const falls = Math.max(weekLit(time), quizLit(time));
+    if (falls > 0) {
+      light = between(light, moonlight(light.light), falls);
     }
-    return light;
+    // Clouds leave the moon only a gap, see `lights`.
+    const chosen = chosenAt(time);
+    return {
+      ...light,
+      source: scaled(light.source, mix(1, DIM[0], chosen)),
+      sky: scaled(light.sky, mix(1, DIM[1], chosen)),
+    };
   };
   /** So many of the houses as people of a hundred. */
   const lit = Math.round((HOUSES * (semester.rankBand ?? 100)) / 100);
@@ -907,8 +921,10 @@ export function createShot(
       now,
       // By the steps of that time, not by the speed: when the walk gets faster, no print may rise again.
       press: clamp(now - count(time - PRESS), ...SINKS),
+      steps: stepsAt(time),
       others: joined(time),
       week: mix(walk.kind[index * 4 + 2], walk.weeks, now >= prints ? 1 : 0),
+      chosen: chosenAt(time),
       lights: lightsAt(time),
       flakes: flakesAt(time),
       clouds: passes
@@ -916,9 +932,6 @@ export function createShot(
           smooth(lapse.from, lapse.from + 1, time) *
           (1 - smooth(lapse.to - 1, lapse.to, time))
         : 0,
-      hasty:
-        passes ||
-        (hours !== undefined && time > hours.from && time < hours.to + 1),
       light,
       source,
       sky,

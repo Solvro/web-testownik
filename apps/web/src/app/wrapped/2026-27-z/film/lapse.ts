@@ -8,11 +8,11 @@ import { through } from "./pose";
 import type { Walk } from "./walk";
 
 /** Steps a second in the time-lapse, if it does not take too long then: with many steps they are as fast as it takes. */
-const RATE = 36;
+const RATE = 48;
 /** Seconds for all of it, at least and at most, without the record week. */
-const LASTS = [4.5, 13.5] as const;
+const LASTS = [3.6, 7.5] as const;
 /** Seconds of the week with most answers; there they are at most so fast, as a share of the rest. */
-const RECORD = [2.8, 3.8] as const;
+const RECORD = [2, 2.6] as const;
 const CALMER = 0.55;
 /** Seconds that its number can still be read. */
 const READS = 1.1;

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { createSemester } from "../story/semester";
 import { people } from "../test-data/reports";
+import { asideOf } from "./aside";
 import { FIGURE } from "./figures";
 import { createTimeline } from "./timeline";
 import { createWalk } from "./walk";
@@ -72,11 +73,15 @@ describe("the walk", () => {
         expect(
           Math.abs(dark / walk.count - semester.wrong / semester.answers),
         ).toBeLessThan(0.02);
+        const rests = timeline.sections.find(({ id }) => id === "answers");
         const lit =
-          timeline.scene(timeline.duration).lights ?? new Float32Array();
+          timeline.scene(rests?.calm ?? 0).lights ?? new Float32Array();
         expect(lit.every((light, index) => light === walk.right[index])).toBe(
           true,
         );
+        // Only as long as this is told.
+        expect(timeline.scene((rests?.to ?? 0) + 1).lights).toBeNull();
+        expect(timeline.scene(timeline.duration).lights).toBeNull();
       }
     },
   );
@@ -101,6 +106,26 @@ describe("the walk", () => {
         expect(litAt(quiz.calm)).toBeGreaterThan(0);
         expect(litAt(quiz.calm)).toBeLessThan(walk.count);
         expect(litAt(quiz.to + 1)).toBe(0);
+      }
+    },
+  );
+
+  it.each(films)(
+    "leaves a print for every step beside the number too: %s",
+    (_, { walk, timeline }) => {
+      const [comes, goes] = asideOf(walk);
+      expect(comes.from + comes.count).toBe(0);
+      expect(goes.from).toBe(walk.count);
+      // At the end all of them are made, up to the door.
+      expect(timeline.scene(timeline.duration).steps).toBeGreaterThanOrEqual(
+        goes.from + goes.count - 1,
+      );
+      for (const { count, place } of [comes, goes]) {
+        for (let index = 1; index < count; index++) {
+          const [x, y] = place.subarray(index * 4 - 4);
+          const [nextX, nextY] = place.subarray(index * 4);
+          expect(Math.hypot(nextX - x, nextY - y)).toBeLessThan(1.2);
+        }
       }
     },
   );

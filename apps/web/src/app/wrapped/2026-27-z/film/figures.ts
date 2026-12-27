@@ -465,6 +465,7 @@ export function figuresOf(walk: Walk) {
     add,
     rush,
     visit,
+    stepAt,
     all: (): Figures => ({ count, data, turn: turns }),
   };
 }

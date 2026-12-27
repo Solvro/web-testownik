@@ -68,7 +68,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function open(answer: () => Response) {
+async function open(answer: () => Response | Promise<Response>) {
   server.use(http.get(`${API_URL}/wrapped/`, answer));
   render(
     <Providers accessToken={await generateTestToken()}>
@@ -284,6 +284,22 @@ describe("the film", () => {
   beforeEach(() => {
     motion.reduced = false;
     supportWebGL(true);
+  });
+
+  it("shows that it loads while the report is on its way", async () => {
+    let send = (_: Response) => {
+      // Set below.
+    };
+    const answer = new Promise<Response>((resolve) => {
+      send = resolve;
+    });
+    await open(async () => answer);
+    expect(
+      screen.getByRole("status", { name: "Wczytywanie" }),
+    ).toBeInTheDocument();
+    send(HttpResponse.json(people.typical));
+    expect(await screen.findByText("film")).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Wczytywanie" })).toBeNull();
   });
 
   it("gives the photo to the film from our own origin", async () => {

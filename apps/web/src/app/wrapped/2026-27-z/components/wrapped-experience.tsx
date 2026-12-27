@@ -7,6 +7,7 @@ import { useContext } from "react";
 
 import { AppContext } from "@/app-context";
 import { Button, ButtonLink } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { ApiError } from "@/lib/api-error";
 import { PermissionAction } from "@/lib/auth/permissions";
 import { getWrappedService } from "@/services";
@@ -111,7 +112,13 @@ export function WrappedExperience() {
         aria-busy="true"
         className="fixed inset-0 z-50 overflow-hidden bg-[#e9e7e2] text-[#1d2946]"
       >
-        <OpeningStill />
+        <OpeningStill>
+          {/* Only for those who have to wait for it. */}
+          <Spinner
+            aria-label="Wczytywanie"
+            className="animate-in fade-in fill-mode-both mt-3 size-7 delay-1000 duration-300"
+          />
+        </OpeningStill>
       </div>
     );
   }

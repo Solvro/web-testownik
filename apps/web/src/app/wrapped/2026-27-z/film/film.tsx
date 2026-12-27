@@ -661,6 +661,19 @@ export function Film({
       });
       observer.observe(stage);
       let resume = false;
+      /** Whoever goes to another tab finds the film where they left it, and lets it go on themselves. */
+      const leave = () => {
+        if (!document.hidden) {
+          return;
+        }
+        resume = false;
+        if (run !== null) {
+          run = { ...run, plays: false };
+        } else if (running) {
+          setRunning(false);
+        }
+      };
+      document.addEventListener("visibilitychange", leave);
       playerRef.current = {
         toggle: () => {
           if (time === 0 || time >= duration) {
@@ -898,6 +911,7 @@ export function Film({
         cancelAnimationFrame(frame);
         window.clearTimeout(pictureTimer);
         observer.disconnect();
+        document.removeEventListener("visibilitychange", leave);
         engine.dispose();
         canvas.remove();
         playerRef.current = null;

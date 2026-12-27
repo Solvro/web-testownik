@@ -1,5 +1,6 @@
 import seedrandom from "seedrandom";
 
+import { asideOf } from "./aside";
 import type { Drawing } from "./draw";
 import { createDrawingPass } from "./draw";
 import { ALONG, inYard } from "./field";
@@ -47,18 +48,20 @@ export interface Scene {
   /** Prints made so far, and how many of the last ones are still being pressed. */
   now: number;
   press: number;
+  /** Steps since the first print, also those before it and after the last one. */
+  steps: number;
   /** The same for the tracks of other people. */
   others: number;
   /** Week of the term, for the snow that fell on older prints. */
   week: number;
-  /** How bright a small light is in each print, 0 to 1; null when there is none. */
+  /** How far the moon shines on chosen prints alone, 0 to 1; without it, on everything. */
+  chosen: number;
+  /** How much of the moon each print has then, 0 to 1; null when nothing is chosen. */
   lights: Float32Array | null;
   /** How much snow falls. */
   flakes: number;
   /** How many small clouds pass. */
   clouds: number;
-  /** The sun moves so fast that its shadows are drawn more often. */
-  hasty: boolean;
   light: Vec3;
   /** What the sun or the moon gives, and what the sky. */
   source: Vec3;
@@ -84,9 +87,10 @@ const ASSETS = "/images/wrapped/slady/";
 const OVER = 1.1;
 const CHUNK = 48;
 
-/** Seconds between two maps of the large shadows. */
+/** Seconds between two maps of the large shadows while the sun stands nearly still. */
 const RENEW = 0.32;
-const HASTY = 0.075;
+/** So many metres a second for each metre of height: a faster shadow would be seen twice between two maps. */
+const RUNS = 0.015;
 /** What is highest and furthest out of house, shed and car: across, along, up. */
 const HOME_CORNERS = [
   [-4.6, -6, 2.6],
@@ -685,6 +689,10 @@ export async function createEngine(
     return { count, buffers, chunks };
   };
   const mine = upload(walk);
+  const aside = asideOf(walk).map((trail) => ({
+    from: trail.from,
+    made: upload(trail),
+  }));
   const theirs = walk.others === null ? null : upload(walk.others);
   let height: {
     map: WebGLTexture;
@@ -774,6 +782,11 @@ export async function createEngine(
     if (scene.now > 0) {
       walked(mine, scene.now, scene.press);
     }
+    for (const { from, made } of aside) {
+      if (scene.steps > from) {
+        walked(made, scene.steps - from, scene.press);
+      }
+    }
     if (theirs !== null && scene.others > 0) {
       walked(theirs, scene.others, 60);
     }
@@ -827,8 +840,9 @@ export async function createEngine(
     return place;
   };
 
-  // The sun moves slowly. A few times a second there is a new map of what is
-  // large, and the picture goes over from the last one to it. While these two
+  // While the sun moves, every picture has its own map of what is large: only
+  // so do the shadows run evenly. When it stands nearly still, there is a new
+  // one a few times a second, and the picture goes over to it. While these two
   // are shown, a third one is made for the moment that comes next, one part in
   // each picture: so no picture takes much longer than the others.
   let shades = [0, 1, 2].map(() => ({
@@ -926,6 +940,8 @@ export async function createEngine(
     }
   };
   let shadeShare = 1;
+  /** Where the shadow of something one metre high ended in the last picture, and when that was. */
+  let ended = { x: 0, y: 0, time: Infinity };
   let nextView: View | null = null;
   /**
    * The maps for this picture. `later` gives the scene some seconds from now
@@ -936,6 +952,13 @@ export async function createEngine(
     const { time } = scene;
     const shown = now.scene?.time ?? 0;
     const fits = now.size === shadeSize().join(" ");
+    const [x, y] = [0, 1].map((k) => scene.light[k] / scene.light[2]);
+    const since = time - ended.time;
+    const runs =
+      since > 0 && Math.hypot(x - ended.x, y - ended.y) > RUNS * since;
+    if (since !== 0) {
+      ended = { x, y, time };
+    }
     if (
       later === null ||
       now.scene === null ||
@@ -961,17 +984,22 @@ export async function createEngine(
       now.scene = scene;
       return;
     }
+    if (runs) {
+      const view = plan(now, scene, 1.05);
+      while (now.done < SHADE_PARTS.length) {
+        drawPart(now, view);
+      }
+      shadeShare = 1;
+      nextView = null;
+      return;
+    }
     const ready = nextView !== null && next.done === SHADE_PARTS.length;
     if (ready && time >= shown) {
       shades = [now, next, shades[0]];
       nextView = null;
     } else if (nextView === null) {
-      nextView = plan(
-        next,
-        later(Math.max(0, shown - time) + (scene.hasty ? HASTY : RENEW)),
-        1.05,
-      );
-    } else if (!ready && (!busy || scene.hasty || time > shown - RENEW * 0.3)) {
+      nextView = plan(next, later(Math.max(0, shown - time) + RENEW), 1.05);
+    } else if (!ready && (!busy || time > shown - RENEW * 0.3)) {
       drawPart(next, nextView);
     }
     const [from, to] = shades.map((shade) => shade.scene?.time ?? 0);
@@ -1352,12 +1380,21 @@ export async function createEngine(
       tree[1] < stands[1] &&
       Math.hypot(tree[0] - stands[0], tree[1] - stands[1]) < 6;
     if (house !== null) {
+      const hidden = (range: (typeof ranges)[number]) =>
+        range.behind && seen(range);
       drawSticks(
         stick.at.uThick,
         pixels,
-        (range) => range.behind && seen(range),
+        (range) => hidden(range) && !before(range),
       );
       golem.draw(scene, view, true);
+      // Also those before the golem lie under the house.
+      gl.useProgram(stick.program);
+      drawSticks(
+        stick.at.uThick,
+        pixels,
+        (range) => hidden(range) && before(range),
+      );
       const [left, under, across, high] = house.place;
       gl.viewport(left, under, across, high);
       gl.useProgram(lay.program);
@@ -1381,7 +1418,8 @@ export async function createEngine(
       drawSticks(
         stick.at.uThick,
         pixels,
-        (range) => before(range) && seen(range),
+        (range) =>
+          (house === null || !range.behind) && before(range) && seen(range),
       );
     }
     gl.disable(gl.BLEND);
@@ -1470,7 +1508,7 @@ export async function createEngine(
       Math.round((refWide * 0.86 * OVER) / 4) * 4,
       Math.round((refTall * 0.86 * OVER) / 4) * 4,
     );
-    const walked = [scene.now, scene.others, scene.week].join(" ");
+    const walked = [scene.now, scene.steps, scene.others, scene.week].join(" ");
     const drew = drawing.version;
     const sameContent =
       map.map === drawnMap &&
@@ -1542,7 +1580,7 @@ export async function createEngine(
       gl.bindTexture(gl.TEXTURE_2D, value);
       gl.uniform1i(at[name as string], unit);
     }
-    gl.uniform1f(at.uLit, glows === null ? 0 : 1);
+    gl.uniform1f(at.uLit, glows === null ? 0 : scene.chosen);
     ground.bind(at, 7, scene.light);
     // Bind opaque foreground sheets (units 13 & 14) so GROUND skips pixels fully covered by people or houses.
     gl.activeTexture(gl.TEXTURE13);

@@ -204,3 +204,19 @@ export function between(a: Light, b: Light, share: number): Light {
     night: mix(a.night, b.night, share),
   };
 }
+
+export const scaled = (colour: Vec3, by: number): Vec3 => [
+  colour[0] * by,
+  colour[1] * by,
+  colour[2] * by,
+];
+
+/** Night, with the moon in this place. */
+export function moonlight(light: Vec3): Light {
+  const night = lightAt(20);
+  return {
+    ...night,
+    light,
+    source: scaled(night.source, night.light[2] / light[2]),
+  };
+}
