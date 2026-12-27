@@ -4,6 +4,7 @@ import { createSemester } from "../story/semester";
 import { people } from "../test-data/reports";
 import {
   MAX_TRACK_SEGMENTS,
+  NO_KEYS,
   carParkedPose,
   createDriveWorld,
   createDriver,
@@ -94,6 +95,57 @@ describe("drive easter egg", () => {
     }
   });
 
+  it.each([
+    ["120 pictures a second", [1 / 120]],
+    ["60 that do not fall together with the steps", [0.0166, 0.0168]],
+    [
+      "pictures that take longer now and then",
+      [0.0167, 0.0167, 0.0333, 0.0141],
+    ],
+  ])("moves evenly from picture to picture: %s", (_, lasts) => {
+    const aspect = 1280 / 720;
+    const timeline = createTimeline(walk, semester, aspect);
+    const endCam = timeline.scene(timeline.duration).camera;
+    const driver = createDriver(
+      walk,
+      createDriveWorld(walk),
+      createTrackBuffer(),
+      aspect,
+      endCam,
+      true,
+    );
+    driver.setKeys({
+      up: true,
+      down: false,
+      left: false,
+      right: false,
+      brake: false,
+      fast: false,
+    });
+    /** Metres a second of the car, and how far it is from the camera, one picture after the other. */
+    const seen: [number, number][] = [];
+    let [x, y] = [driver.car().x, driver.car().y];
+    for (let time = 0, k = 0; time < 1.4; k++) {
+      const seconds = lasts[k % lasts.length];
+      driver.step(seconds, aspect, null);
+      const car = driver.car();
+      const { at } = driver.camera();
+      seen.push([
+        Math.hypot(car.x - x, car.y - y) / seconds,
+        Math.hypot(car.x - at[0], car.y - at[1]),
+      ]);
+      [x, y] = [car.x, car.y];
+      time += seconds;
+    }
+    for (const [index, [speed, far]] of seen.entries()) {
+      if (index > 5) {
+        expect(Math.abs(speed - seen[index - 1][0])).toBeLessThan(0.5);
+        expect(Math.abs(far - seen[index - 1][1])).toBeLessThan(0.05);
+      }
+    }
+    expect(seen.at(-1)?.[0]).toBeGreaterThan(5);
+  });
+
   it("accelerates up to ~45 km/h, brakes, reverses, and stays frame-rate independent", () => {
     const aspect = 1280 / 720;
     const timeline = createTimeline(
@@ -113,6 +165,7 @@ describe("drive easter egg", () => {
         left: true,
         right: false,
         brake: false,
+        fast: false,
       });
       const steps = Math.round(seconds / stepDt);
       for (let k = 0; k < steps; k++) {
@@ -135,12 +188,41 @@ describe("drive easter egg", () => {
       left: false,
       right: false,
       brake: false,
+      fast: false,
     });
     for (let k = 0; k < 420; k++) {
       driver.step(1 / 60, aspect, null);
     }
     expect(driver.car().speed).toBeGreaterThan(7);
     expect(driver.car().speed).toBeLessThanOrEqual(12.6);
+
+    // Shift makes it faster, and without it the car rolls down to the usual again.
+    const quick = createDriver(
+      walk,
+      world,
+      createTrackBuffer(),
+      aspect,
+      endCam,
+      true,
+    );
+    const drives = (fast: boolean, seconds: number) => {
+      quick.setKeys({ ...NO_KEYS, up: true, fast });
+      let most = 0;
+      for (let k = 0; k < seconds * 60; k++) {
+        quick.step(1 / 60, aspect, null);
+        const { x, y, speed } = quick.car();
+        most = Math.max(most, speed);
+        expect(x).toBeGreaterThan(world.bounds[0]);
+        expect(x).toBeLessThan(world.bounds[2]);
+        expect(y).toBeGreaterThan(world.bounds[1]);
+        expect(y).toBeLessThan(world.bounds[3]);
+      }
+      return most;
+    };
+    expect(drives(true, 8)).toBeGreaterThan(16);
+    expect(drives(true, 20)).toBeLessThanOrEqual(22.1);
+    drives(false, 4);
+    expect(quick.car().speed).toBeLessThanOrEqual(12.6);
 
     // Braking & reversing works cleanly.
     driver.setKeys({
@@ -149,6 +231,7 @@ describe("drive easter egg", () => {
       left: false,
       right: false,
       brake: false,
+      fast: false,
     });
     for (let k = 0; k < 180; k++) {
       driver.step(1 / 60, aspect, null);
@@ -176,6 +259,7 @@ describe("drive easter egg", () => {
       left: false,
       right: false,
       brake: false,
+      fast: false,
     });
     for (let k = 0; k < 120; k++) {
       driver.step(1 / 60, aspect, null);
@@ -224,6 +308,7 @@ describe("drive easter egg", () => {
       left: false,
       right: true,
       brake: false,
+      fast: false,
     });
     for (let k = 0; k < 300; k++) {
       bumpDriver.step(1 / 60, aspect, null);
@@ -247,7 +332,7 @@ describe("drive easter egg", () => {
 
     // Drive out the gate, turn south onto the open snow field, then circle continuously for 3 minutes.
     const driveFor = (frames: number, left: boolean, right: boolean) => {
-      driver.setKeys({ up: true, down: false, left, right, brake: false });
+      driver.setKeys({ ...NO_KEYS, up: true, left, right });
       for (let f = 0; f < frames; f++) {
         driver.step(1 / 60, aspect, null);
       }
@@ -319,6 +404,7 @@ describe("drive easter egg", () => {
       left: false,
       right: false,
       brake: false,
+      fast: false,
     });
     for (let k = 0; k < 45; k++) {
       driver.step(1 / 60, aspect, ahead, () => {

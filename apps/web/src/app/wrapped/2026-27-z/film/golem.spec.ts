@@ -176,7 +176,7 @@ describe("golem", () => {
     for (const time of [0, 1000]) {
       expect(withSkin(time, SKIN.skull)).toHaveLength(0);
       expect(withSkin(time, SKIN.picture)).toHaveLength(5);
-      expect(golemAt(time)[2]).toBeCloseTo(golemAt(time)[6], 2);
+      expect(golemAt(time)[2]).toBeCloseTo(golemAt(time)[6] - 0.062, 2);
     }
   });
 
@@ -240,10 +240,11 @@ describe("golem", () => {
   it("never leaves the ground, and stays upright", () => {
     for (const of of [plan, stroll]) {
       const still = golemAt(START, of);
-      expect(still[2]).toBeCloseTo(still[6], 5);
+      expect(still[2]).toBeCloseTo(still[6] - 0.062, 5);
       for (const time of times) {
         const now = golemAt(time, of);
-        expect([now[2], now[6]]).toEqual([still[2], still[6]]);
+        expect(now[2]).toBeCloseTo(still[2], 3);
+        expect(now[6]).toBe(still[6]);
         expect(Math.hypot(now[8], now[9])).toBe(0);
       }
     }
@@ -463,6 +464,15 @@ describe("golem", () => {
       ).toBeLessThan(0.56);
     }
     expect(before).toBe(short.way.metres + 1);
+    // It glides on the floor of its trail, without a jump from block to block.
+    const lows = Array.from({ length: 200 }, (_, k) =>
+      Math.min(
+        ...boxesAt(START + (short.lasts * k) / 200, short)
+          .filter((box) => box[3] === SKIN.picture)
+          .map((box) => box[2] - box[6]),
+      ),
+    );
+    expect(Math.max(...lows) - Math.min(...lows)).toBeLessThan(0.02);
     const { count, data } = golemBoxes(short, START, undefined, [short.way]);
     const lying = Array.from(
       { length: count },

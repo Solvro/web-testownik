@@ -8,6 +8,7 @@
  * corners by quarter turns; the skeleton walks as it likes. Everything is boxes,
  * and every box follows from the seconds since the golem began to move. The
  * engine calls
+ *   golem.press(scene, view, over, pixel)  its trail, into the heights the footprints lie in
  *   golem.shadow(scene, view)  in drawFall, after the people, while the mask is bound
  *   golem.draw(scene, view, true)   what is behind the house, right before it
  *   golem.draw(scene, view, false)  the rest, after house and fences
@@ -23,7 +24,7 @@ import { createProgram } from "./gl";
 import type { Point } from "./lines";
 import type { Vec3, View } from "./math";
 import { clamp, ease, mix, smooth } from "./math";
-import { MOONLIT } from "./shaders";
+import { MOONLIT, NOISE } from "./shaders";
 
 /**
  * Numbers of one box: middle x, y, z, skin; half its length (forward), width
@@ -264,9 +265,11 @@ const QUIET = 0.6;
 const CRUMBS = 14;
 /** Metres of one texel: both figures are as tall as a person. */
 const TEXEL = 0.0675;
-/** Half a block of the grid, and how high fresh snow lies on it. */
+/** Half a block of the grid, and how deep the golem presses the snow on it. */
 const HALF = 0.5;
-const LAYER = 0.1;
+const DEEP = 0.062;
+/** Metres beside a block where the snow lies that was pushed out. */
+const HEAP = 0.3;
 /** No more blocks than this. */
 const LAID = 260;
 
@@ -1741,7 +1744,7 @@ function addHollow(
   }
 }
 
-/** Fresh snow on each block of these ways, laid one by one as the golem gets there. */
+/** The snow is pressed on each block of these ways, one by one as the golem gets there. */
 function addLayers(
   plan: GolemPlan,
   time: number,
@@ -1757,7 +1760,7 @@ function addLayers(
       if (added >= limit) {
         break;
       }
-      const high = LAYER * smooth(0, 0.2, metres - from);
+      const high = DEEP * smooth(0, 0.2, metres - from);
       let same = 0;
       while (
         same < count &&
@@ -1766,7 +1769,7 @@ function addLayers(
         same++;
       }
       if (same < count) {
-        // Snow that lies there already does not sink when the golem comes again.
+        // What is pressed already stays so when the golem comes again.
         laid[same * 3 + 2] = Math.max(laid[same * 3 + 2], high);
       } else if (high > 0 && count < LAID) {
         laid[count * 3] = across;
@@ -1839,6 +1842,37 @@ function addLayers(
   }
 }
 
+/** Whether it stands (1), hangs in the air (0) or is just coming down. */
+function onGround(carry?: GolemCarry): number {
+  if (carry === undefined) {
+    return 1;
+  }
+  return carry.mode === "carried"
+    ? 0
+    : clamp((carry.now - carry.at) / Math.max(carry.fall, 1e-4)) ** 2;
+}
+
+/** The first boxes are the golem: it stands on the floor of its trail, not above it. */
+function standOnFloor(
+  { data, count }: Boxes,
+  body: number,
+  layers: number,
+  share: number,
+) {
+  let deep = 0;
+  for (let at = layers * BOX; at < count * BOX; at += BOX) {
+    const [x, y] = [data[0] - data[at], data[1] - data[at + 1]];
+    const across = Math.abs(x * ALONG[1] - y * ALONG[0]);
+    const along = Math.abs(x * ALONG[0] + y * ALONG[1]);
+    // One block takes over from the other just as fast as it is pressed.
+    deep +=
+      data[at + 2] * 2 * (1 - smooth(0, 0.2, Math.max(across, along) - HALF));
+  }
+  for (let at = 0; at < body * BOX; at += BOX) {
+    data[at + 2] -= Math.min(deep, DEEP) * share;
+  }
+}
+
 /**
  * All boxes at this second. The same second always gives the same boxes. With
  * `into`, they are written there and nothing new is made. `earlier` are ways
@@ -1856,11 +1890,14 @@ export function golemBoxes(
   into.count = 0;
 
   addGolem(plan, time, into, carry);
+  const body = into.count;
   if (balls.length > 0) {
     addSkeleton(plan, time, into);
   }
 
+  const before = into.count;
   addLayers(plan, time, earlier, into, carry);
+  standOnFloor(into, body, before, onGround(carry));
   if (carry?.mode === "dropped") {
     const sinceLand = carry.now - carry.at - carry.fall;
     addPuff(
@@ -2226,9 +2263,10 @@ ${BOX_IN}
 uniform mat3 uGround; uniform vec3 uLight; uniform float uPixel; out vec2 vP;
 ${TURNED}
 void main(){
-  vAt=aAt; vTurn=aTurn; vDye=aDye; vHome=home(aAt.xy); bool layer=aAt.w>${(SKIN.layer - 0.5).toFixed(1)}, hollow=!layer&&aAt.w>${(SKIN.hollow - 0.5).toFixed(1)};
+  if(aAt.w>${(SKIN.layer - 0.5).toFixed(1)}){ gl_Position=vec4(2.,2.,2.,1.); return; }
+  vAt=aAt; vTurn=aTurn; vDye=aDye; vHome=home(aAt.xy); bool hollow=aAt.w>${(SKIN.hollow - 0.5).toFixed(1)};
   float low=length(uLight.xy)/uLight.z, soft=uPixel*.9+max(aAt.z,0.)*low*.0055+.004; vec2 to=-normalize(uLight.xy), side=vec2(-to.y,to.x), lo=vec2(1e9), hi=-lo;
-  vec3 d=back(aTurn,uLight), h=max(aHalf.xyz,vec3(soft)); vShare=min(1.,looks(d,aHalf.xyz)/looks(d,h)); if(hollow||layer) h=aHalf.xyz; vHalf=vec4(h,aHalf.w);
+  vec3 d=back(aTurn,uLight), h=max(aHalf.xyz,vec3(soft)); vShare=min(1.,looks(d,aHalf.xyz)/looks(d,h)); if(hollow) h=aHalf.xyz; vHalf=vec4(h,aHalf.w);
   for(int k=0;k<8;k++){ vec3 v=aAt.xyz+turned(aTurn,(vec3(k&1,(k>>1)&1,k>>2)*2.-1.)*h); vec2 p=v.xy+(hollow?vec2(0.):to*max(v.z,0.)*low), l=vec2(dot(p,to),dot(p,side)); lo=min(lo,l); hi=max(hi,l); }
   vec2 l=mix(lo-soft*vec2(6.,1.5),hi+soft*vec2(6.,1.5),vec2(gl_VertexID&1,gl_VertexID>>1)); vP=to*l.x+side*l.y; vec3 q=uGround*vec3(vP,1.); gl_Position=vec4(q.xy,0.,q.z);
 }`;
@@ -2245,19 +2283,6 @@ float inside(vec2 l, float soft){ vec2 e=smoothstep(vec2(-1.),vec2(1.),(vHalf.xy
 void main(){
   if(vAt.w>${(SKIN.hollow - 0.5).toFixed(1)}){
     vec2 l=back(vTurn,vec3(vP-vAt.xy,0.)).xy, sun=askew(back(vTurn,vec3(uLight.xy/uLight.z*vHalf.z*2.,0.))).xy;
-    if(vAt.w>${(SKIN.layer - 0.5).toFixed(1)}){
-      // Snow on a block lays its shadow beside it, unless snow lies there as well.
-      int round=int(vHalf.w+.5); ivec2 at=ivec2(floor(l/(vHalf.xy*2.)+.5)); float full=min(1.,vHalf.z*${(2 / LAYER).toFixed(1)});
-      if(at==ivec2(0)){
-        // The same pixels as on the golem, and a fine line round the block.
-        float grain=mix(hash(floor(l*16.)+vAt.xy),.5,smoothstep(.03,.07,uPixel)), rim=1.-inside(l,uPixel*.6+.02);
-        o=vec4(full*(.09+.08*grain+.10*rim)); return;
-      }
-      if(((round>>(at.x+1+3*(at.y+1)))&1)==1) discard;
-      // Together with the blocks beside it, or there would be notches.
-      vec2 high=vHalf.xy*(1.+2.*vec2((round>>5)&1,(round>>7)&1)), low=-vHalf.xy*(1.+2.*vec2((round>>3)&1,(round>>1)&1)), p=(low-l)/sun, q=(high-l)/sun, a=min(p,q), b=max(p,q);
-      o=vec4(.8*smoothstep(0.,uPixel*1.2+.024,(min(min(b.x,b.y),1.)-max(max(a.x,a.y),0.))*length(sun))); return;
-    }
     // The edge towards the sun lays its shadow on the floor of the hollow.
     float soft=uPixel*.6+min(.032,vHalf.y*.35);
     o=vec4(inside(l,soft)*(min(.62,vHalf.z*20.)+.34*(1.-inside(l+sun,soft)))); return;
@@ -2270,6 +2295,42 @@ void main(){
   float s=uPixel*.9+max(near,0.)*length(uLight.xy)*.0055+.004;
   // In the shadow of the house there is no second one.
   o=vec4(far<0.?0.:(vHome>0.?1.-smoothstep(0.,.4,through(vec3(vP,0.),uLight,0)):1.)*vShare*smoothstep(-s,s,gap/steep*sqrt(max(1.-along*along,.01))));
+}`;
+
+const TRAIL_VERTEX = /* glsl */ `
+precision highp float;
+layout(location=0) in vec4 aBlock; uniform mat3 uGround; uniform float uOver; out vec2 vL; flat out vec4 vBlock;
+void main(){
+  vL=(vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.)*${(HALF + HEAP).toFixed(2)}; vBlock=aBlock;
+  vec3 q=uGround*vec3(aBlock.xy+vL.x*vec2(${ALONG[1].toFixed(4)},${(-ALONG[0]).toFixed(4)})+vL.y*vec2(${ALONG[0].toFixed(4)},${ALONG[1].toFixed(4)}),1.); gl_Position=vec4(q.xy/uOver,0.,q.z);
+}`;
+
+/** Blocks pressed into the snow: a flat floor, steep walls, and beside them what was pushed out. */
+const TRAIL_FRAGMENT = /* glsl */ `
+precision highp float; precision highp int;
+in vec2 vL; flat in vec4 vBlock; layout(location=0) out vec4 o; uniform float uPixel;
+${NOISE}
+void main(){
+  // The same for all blocks, so nothing shows where they meet.
+  vec2 w=vBlock.xy+vL.x*vec2(${ALONG[1].toFixed(4)},${(-ALONG[0]).toFixed(4)})+vL.y*vec2(${ALONG[0].toFixed(4)},${ALONG[1].toFixed(4)});
+  vec2 l=vL+(vec2(puff(w*9.),puff(w*9.+37.))-.5)*.035; int round_=int(vBlock.w+.5); ivec2 own=ivec2(floor(l+.5)); bool in_=own==ivec2(0);
+  float d0=length(max(abs(l)-.5,0.)), wall=9.;
+  for(int k=0;k<9;k++){
+    if(k==4) continue;
+    ivec2 at=ivec2(k%3-1,k/3-1); float d=length(max(abs(l-vec2(at))-.5,0.)); bool also=((round_>>k)&1)==1;
+    if(in_){ if(!also) wall=min(wall,d); }
+    // Each place belongs to the block that is nearest.
+    else if(also&&(d<d0-1e-5||(d<d0+1e-5&&k<4))) discard;
+  }
+  float fine=smoothstep(.05,.015,uPixel), lump=puff(w*7.)-.5, h, a, press;
+  if(in_){
+    float down=smoothstep(0.,.08+uPixel*.7,wall), grain=hash(floor(vL*16.)+floor(vBlock.xy*8.))-.5;
+    h=-vBlock.z*down*(1.+lump*.08)+down*grain*.0028*fine; a=mix(.85,.34,smoothstep(.02,.22,wall)); press=1.;
+  } else {
+    float edge=exp(-pow((d0-.085)/.065,2.)), out_=smoothstep(${HEAP.toFixed(2)},.16,d0);
+    h=edge*.024*(.85+lump*.45)*vBlock.z*${(1 / DEEP).toFixed(2)}; a=0.; press=max(edge*.8,out_*.05);
+  }
+  o=vec4(h,a,(.3+.4*a)*press,press);
 }`;
 
 /** What the golem does at one moment: which plan, how many seconds of it, ways gone before. */
@@ -2326,6 +2387,17 @@ export function createGolemPass(
   }
   point(0);
   gl.bindVertexArray(null);
+  const trail = createProgram(gl, TRAIL_VERTEX, TRAIL_FRAGMENT);
+  const pressed = gl.createVertexArray();
+  const pressing = gl.createBuffer();
+  gl.bindVertexArray(pressed);
+  gl.bindBuffer(gl.ARRAY_BUFFER, pressing);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+  gl.vertexAttribDivisor(0, 1);
+  gl.bindVertexArray(null);
+  const trodden = new Float32Array(LAID * 4);
+  let troddenCount = 0;
   const picture = gl.createTexture();
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, picture);
@@ -2449,6 +2521,53 @@ export function createGolemPass(
       }
       return null;
     },
+    /** Another text whenever its trail is another one; none without a trail. */
+    trail: (scene: GolemScene, view: View): string => {
+      fill(scene, view);
+      gl.bindVertexArray(null);
+      let count = 0;
+      let sum = 0;
+      for (let at = 0; at < boxes.count * BOX; at += BOX) {
+        if (boxes.data[at + 3] === SKIN.layer) {
+          for (const [k, value] of [
+            boxes.data[at],
+            boxes.data[at + 1],
+            boxes.data[at + 2] * 2,
+            boxes.data[at + 7],
+          ].entries()) {
+            trodden[count * 4 + k] = value;
+            sum += value * (k + 1);
+          }
+          count++;
+        }
+      }
+      troddenCount = count;
+      return count === 0 ? "" : `${count.toString()} ${sum.toFixed(4)}`;
+    },
+    /** That trail, into the picture of heights that is bound. */
+    press: (view: View, over: number, pixel: number) => {
+      if (troddenCount === 0) {
+        return;
+      }
+      gl.bindVertexArray(pressed);
+      gl.bindBuffer(gl.ARRAY_BUFFER, pressing);
+      gl.bufferData(
+        gl.ARRAY_BUFFER,
+        trodden,
+        gl.DYNAMIC_DRAW,
+        0,
+        troddenCount * 4,
+      );
+      gl.useProgram(trail.program);
+      gl.uniformMatrix3fv(trail.at.uGround, false, view.ground);
+      gl.uniform1f(trail.at.uOver, over);
+      gl.uniform1f(trail.at.uPixel, pixel);
+      gl.enable(gl.BLEND);
+      gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, troddenCount);
+      gl.disable(gl.BLEND);
+      gl.bindVertexArray(null);
+    },
     shadow: (scene: GolemScene, view: View) => {
       const count = fill(scene, view);
       if (count === 0) {
@@ -2521,6 +2640,9 @@ export function createGolemPass(
     dispose: () => {
       gl.deleteProgram(box.program);
       gl.deleteProgram(fall.program);
+      gl.deleteProgram(trail.program);
+      gl.deleteBuffer(pressing);
+      gl.deleteVertexArray(pressed);
       gl.deleteTexture(picture);
       gl.deleteBuffer(buffer);
       gl.deleteVertexArray(array);

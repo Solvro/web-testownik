@@ -26,7 +26,9 @@ interface Passing {
   frees: Span | null;
   /** While the moon comes up, and its edge goes along the way. */
   when: Span;
-  /** The way of the edge of its light, metres towards the moon; null when there is none and it shines everywhere. */
+  /** What the edge has not reached is dark: once in the film, for the first quiz. Otherwise the moon shines everywhere, and only the prints get brighter. */
+  shades: boolean;
+  /** The way of the edge of its light, metres towards the moon; null when all prints that count are lit at once. */
   way: {
     from: number;
     to: number;
@@ -108,6 +110,7 @@ export function nightsOf(
           hides: null,
           frees: [record[2] - 0.2, record[2] + 1],
           when: [record[0] + DUSK * 0.25 - 0.1, record[1] + 0.4],
+          shades: false,
           way: null,
         },
       ],
@@ -127,6 +130,7 @@ export function nightsOf(
             ],
       frees: null,
       when: [spending[0] - 0.15, spending[1]],
+      shades: true,
       way: {
         from: inOrder[0],
         to: inOrder[shared - 1] + (shared === prints ? soft : soft / 2),
@@ -151,6 +155,7 @@ export function nightsOf(
           hides: null,
           frees: [answered.to - 0.2, answered.to + 1],
           when: [shining[0] - 0.35, shining[1]],
+          shades: false,
           way: {
             from: inOrder[0],
             to: (inOrder.at(-1) ?? 0) + soft,
@@ -175,7 +180,7 @@ export function nightsOf(
     smooth(...dusk, time) * (dawn === null ? 1 : 1 - smooth(...dawn, time));
   /** Without an edge that brings the moonlight it is there before it gets dark, as it stays in the morning. */
   const halfOf = ({ dawn, passings }: Night, time: number): Half =>
-    (passings.at(0)?.way ?? null) === null || (dawn !== null && time > dawn[0])
+    passings.at(0)?.shades !== true || (dawn !== null && time > dawn[0])
       ? "morning"
       : "evening";
   const passedOf = ({ when }: Passing, time: number) =>
@@ -183,11 +188,14 @@ export function nightsOf(
   /** The edge comes in from outside of the picture: `waveOf` reaches 1.3 times its softness ahead. */
   const begins = new Map(
     nights.flatMap(({ dusk, passings }) =>
-      passings.map(({ id, way, when, hides }) => {
+      passings.map(({ id, way, when, hides, shades }) => {
         if (way === null) {
           return [id, 0] as const;
         }
         const { from, to } = way;
+        if (!shades) {
+          return [id, from - soft] as const;
+        }
         // From when on it could be seen: the camera moves meanwhile.
         const first = hides?.[0] ?? mix(...dusk, 0.68);
         const seen = [0, 0.25, 0.5, 0.75, 1].map((share) =>
@@ -258,7 +266,11 @@ export function nightsOf(
       const now = passingAt(time);
       return [
         ...MOONWARDS,
-        now === null ? -1e4 : edgeOf(now.passing, time),
+        now === null
+          ? -1e4
+          : now.passing.shades
+            ? edgeOf(now.passing, time)
+            : EVERYWHERE,
         soft,
       ];
     },

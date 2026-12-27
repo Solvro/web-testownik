@@ -31,8 +31,11 @@ const FLIGHT = 1.4;
 const WHEELBASE = 2.42;
 const WHEEL_RADIUS = 0.31;
 const MAX_FORWARD = 12.5; // ~45 km/h
+/** With Shift: ~80 km/h. */
+const MAX_FAST = 22;
 const MAX_REVERSE = 4.8;
 const ACCEL = 7.4;
+const FAST_ACCEL = 13;
 const REVERSE_ACCEL = 4.6;
 const BRAKE_DECEL = 13.5;
 const TRACK_HALF = 0.112;
@@ -93,7 +96,17 @@ export interface DriveKeys {
   left: boolean;
   right: boolean;
   brake: boolean;
+  fast: boolean;
 }
+
+export const NO_KEYS: Readonly<DriveKeys> = {
+  up: false,
+  down: false,
+  left: false,
+  right: false,
+  brake: false,
+  fast: false,
+};
 
 interface BoxCollider {
   kind: "box";
@@ -734,13 +747,7 @@ export function createDriver(
   let currentCam: Camera = reducedMotion ? flightTo : flightFrom;
 
   // Controls.
-  let keys: DriveKeys = {
-    up: false,
-    down: false,
-    left: false,
-    right: false,
-    brake: false,
-  };
+  let keys: DriveKeys = { ...NO_KEYS };
   let touchThrottle = 0;
   let touchSteer = 0;
   let touchActive = false;
@@ -756,6 +763,23 @@ export function createDriver(
 
   let golemCooldown = 0;
   let accum = 0;
+  /** Where everything was one step ago, and what is seen: between the two, because pictures and steps never fall together. */
+  const stateNow = () => ({
+    x,
+    y,
+    z,
+    heading,
+    camHeading,
+    steer,
+    wheelSpin,
+    roll,
+    pitch,
+  });
+  let stateBefore = stateNow();
+  let seen = stateBefore;
+  /** The camera follows in the same steps: when pictures take longer, it does not fall back. */
+  let cameraNow = currentCam;
+  let cameraBefore = currentCam;
   const nearColliders: Collider[] = [];
 
   const stepPhysics = (
@@ -782,7 +806,9 @@ export function createDriver(
 
     // Speed-sensitive steering: tighter at low speed, steady at 45 km/h.
     const speedRatio = clamp(Math.abs(vFore) / MAX_FORWARD);
-    const maxSteer = mix(0.56, 0.25, speedRatio * speedRatio);
+    const maxSteer =
+      mix(0.56, 0.25, speedRatio * speedRatio) *
+      Math.min(1, MAX_FORWARD / Math.max(Math.abs(vFore), 1)) ** 1.5;
     const targetSteer = clamp(steerInput, -1, 1) * maxSteer;
     steer = mix(steer, targetSteer, 1 - Math.exp(-dt * 11));
 
@@ -804,9 +830,18 @@ export function createDriver(
         longAccel = BRAKE_DECEL * throttle;
         vFore = Math.min(0, vFore + longAccel * dt);
       } else {
-        const headroom = clamp(1 - (vFore / MAX_FORWARD) ** 2, 0, 1);
-        longAccel = ACCEL * throttle * (0.28 + 0.72 * headroom);
-        vFore = Math.min(MAX_FORWARD, vFore + longAccel * dt);
+        const [most, accel] = keys.fast
+          ? [MAX_FAST, FAST_ACCEL]
+          : [MAX_FORWARD, ACCEL];
+        if (vFore > most) {
+          // Shift is up again: it rolls down to what it does without.
+          longAccel = -4.5;
+          vFore = Math.max(most, vFore + longAccel * dt);
+        } else {
+          const headroom = clamp(1 - (vFore / most) ** 2, 0, 1);
+          longAccel = accel * throttle * (0.28 + 0.72 * headroom);
+          vFore = Math.min(most, vFore + longAccel * dt);
+        }
       }
     } else if (throttle < -0.02) {
       const mag = -throttle;
@@ -1024,6 +1059,41 @@ export function createDriver(
     camHeading = wrapAngle(camHeading + dh * (1 - Math.exp(-dt * followRate)));
   };
 
+  const advance = (
+    seconds: number,
+    currentAspect: number,
+    golemPos: Vec3 | null,
+    onGolemBump?: (pushX: number, pushY: number) => void,
+  ) => {
+    accum += seconds;
+    while (accum >= FIXED_DT) {
+      stateBefore = stateNow();
+      stepPhysics(FIXED_DT, golemPos, onGolemBump);
+      accum -= FIXED_DT;
+      cameraBefore = cameraNow;
+      cameraNow = mixCamera(
+        cameraNow,
+        chaseCameraAt(x, y, z, camHeading, currentAspect, walk, world),
+        1 - Math.exp(-FIXED_DT * 10),
+      );
+    }
+    const share = accum / FIXED_DT;
+    const now = stateNow();
+    const turned = (from: number, to: number) =>
+      from + wrapAngle(to - from) * share;
+    seen = {
+      x: mix(stateBefore.x, now.x, share),
+      y: mix(stateBefore.y, now.y, share),
+      z: mix(stateBefore.z, now.z, share),
+      heading: turned(stateBefore.heading, now.heading),
+      camHeading: turned(stateBefore.camHeading, now.camHeading),
+      steer: mix(stateBefore.steer, now.steer, share),
+      wheelSpin: turned(stateBefore.wheelSpin, now.wheelSpin),
+      roll: mix(stateBefore.roll, now.roll, share),
+      pitch: mix(stateBefore.pitch, now.pitch, share),
+    };
+  };
+
   return {
     get phase() {
       return phase;
@@ -1040,13 +1110,7 @@ export function createDriver(
       touchActive = true;
     },
     clearInputs: () => {
-      keys = {
-        up: false,
-        down: false,
-        left: false,
-        right: false,
-        brake: false,
-      };
+      keys = { ...NO_KEYS };
       touchThrottle = 0;
       touchSteer = 0;
       touchActive = false;
@@ -1055,13 +1119,7 @@ export function createDriver(
       if (phase === "leaving" || phase === "done") {
         return;
       }
-      keys = {
-        up: false,
-        down: false,
-        left: false,
-        right: false,
-        brake: false,
-      };
+      keys = { ...NO_KEYS };
       touchActive = false;
       touchThrottle = 0;
       touchSteer = 0;
@@ -1096,28 +1154,15 @@ export function createDriver(
           phase = "driving";
           headlights = 1;
           currentCam = flightTo;
+          cameraNow = cameraBefore = flightTo;
         }
         return;
       }
       if (phase === "driving") {
         headlights = 1;
         carAlpha = 1;
-        accum += clamped;
-        while (accum >= FIXED_DT) {
-          stepPhysics(FIXED_DT, golemPos, onGolemBump);
-          accum -= FIXED_DT;
-        }
-        const desired = chaseCameraAt(
-          x,
-          y,
-          z,
-          camHeading,
-          currentAspect,
-          walk,
-          world,
-        );
-        const camBlend = 1 - Math.exp(-clamped * 10);
-        currentCam = mixCamera(currentCam, desired, camBlend);
+        advance(clamped, currentAspect, golemPos, onGolemBump);
+        currentCam = mixCamera(cameraBefore, cameraNow, accum / FIXED_DT);
         return;
       }
       if (phase === "leaving") {
@@ -1126,11 +1171,7 @@ export function createDriver(
         const u = ease(0, 1, share);
         headlights = 1 - smooth(0, 0.45, share);
         // Coast gently to a stop while flying back.
-        accum += clamped;
-        while (accum >= FIXED_DT) {
-          stepPhysics(FIXED_DT, null);
-          accum -= FIXED_DT;
-        }
+        advance(clamped, currentAspect, null);
         carAlpha = 1 - smooth(0.65, 0.98, share);
         currentCam = mixCamera(leaveFrom, leaveTo, u);
         if (flightT >= FLIGHT) {
@@ -1142,14 +1183,14 @@ export function createDriver(
     },
     camera: () => currentCam,
     car: () => ({
-      x,
-      y,
-      z,
-      heading,
-      steer,
-      wheelSpin,
-      roll,
-      pitch,
+      x: seen.x,
+      y: seen.y,
+      z: seen.z,
+      heading: seen.heading,
+      steer: seen.steer,
+      wheelSpin: seen.wheelSpin,
+      roll: seen.roll,
+      pitch: seen.pitch,
       headlights,
       brakeLight,
       beamReach,

@@ -1749,7 +1749,14 @@ export async function createEngine(
       Math.round((refWide * 0.86 * OVER) / 4) * 4,
       Math.round((refTall * 0.86 * OVER) / 4) * 4,
     );
-    const walked = [scene.now, scene.steps, scene.others, scene.week].join(" ");
+    const trail = golem.trail(scene, view);
+    const walked = [
+      scene.now,
+      scene.steps,
+      scene.others,
+      scene.week,
+      trail,
+    ].join(" ");
     const drew = drawing.version;
     const tracks = scene.tracks ?? null;
     const trackVersion = tracks === null ? -1 : tracks.version;
@@ -1772,6 +1779,8 @@ export async function createEngine(
       gl.viewport(0, 0, map.width, map.height);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
+      const pixel = (reach * view.tanY * 2) / refTall;
+      golem.press(view, OVER, pixel);
       const drewPrints = drawPrints(scene, view);
       drawDrawing(
         drawing,
@@ -1780,13 +1789,16 @@ export async function createEngine(
         view,
         {
           over: OVER,
-          pixel: (reach * view.tanY * 2) / refTall,
+          pixel,
           deep: 1 + 0.5 * clamp((reach - 8) / 60),
         },
         tracks,
       );
       const nowEmpty =
-        !drewPrints && drawing.empty && !(tracks !== null && tracks.count > 0);
+        trail === "" &&
+        !drewPrints &&
+        drawing.empty &&
+        !(tracks !== null && tracks.count > 0);
       if (!nowEmpty || !heightEmpty) {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, map.map);

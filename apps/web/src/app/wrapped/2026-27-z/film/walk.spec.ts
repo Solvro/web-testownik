@@ -212,6 +212,8 @@ describe("the walk", () => {
     (_, aspect, { walk, semester }) => {
       const timeline = createTimeline(walk, semester, aspect);
       let chosenBefore = 0;
+      let edges = 0;
+      let shadedBefore = false;
       for (let time = 0; time < timeline.duration; time += PICTURE) {
         const { chosen, edge, camera } = timeline.scene(time);
         const [x, y, at, soft] = edge;
@@ -220,14 +222,14 @@ describe("the walk", () => {
         ) ?? {
           id: "steps",
         };
-        // In the record week the moon shines everywhere, and nothing is dark beside it.
-        const everywhere = chosen > 0 && at >= 1e4;
-        if (everywhere) {
-          expect(["question", "semester", "week", "whole"]).toContain(id);
-        }
-        if (id === "week" && chosen > 0) {
+        // Only for the first quiz a part of the snow is dark: otherwise the moon shines everywhere.
+        const everywhere = at >= 1e4;
+        if ((id === "week" || id === "answers") && chosen > 0) {
           expect(everywhere).toBe(true);
         }
+        const shaded = chosen > 0 && !everywhere;
+        edges += shaded && !shadedBefore ? 1 : 0;
+        shadedBefore = shaded;
         if (chosen > 0 && chosenBefore === 0 && !everywhere) {
           for (const corner of [
             [-1, -1],
@@ -245,6 +247,7 @@ describe("the walk", () => {
         chosenBefore = chosen;
         expect(soft).toBeGreaterThan(0);
       }
+      expect(edges).toBeLessThanOrEqual(1);
     },
   );
 

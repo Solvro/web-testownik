@@ -13,7 +13,12 @@ import { HardestQuestion } from "../components/details";
 import { SEASON } from "../story/captions";
 import { createDrawing, groundUnder, widthAt } from "./draw";
 import type { DriveKeys, DriveWorld, Driver, TrackBuffer } from "./drive";
-import { createDriveWorld, createDriver, createTrackBuffer } from "./drive";
+import {
+  NO_KEYS,
+  createDriveWorld,
+  createDriver,
+  createTrackBuffer,
+} from "./drive";
 import type { Engine, Scene } from "./engine";
 import { createEngine } from "./engine";
 import { LoadError } from "./gl";
@@ -179,13 +184,7 @@ export function Film({
     x: number;
     y: number;
   } | null>(null);
-  const driveKeysRef = useRef<DriveKeys>({
-    up: false,
-    down: false,
-    left: false,
-    right: false,
-    brake: false,
-  });
+  const driveKeysRef = useRef<DriveKeys>({ ...NO_KEYS });
   const tracksRef = useRef<TrackBuffer | null>(null);
   const driveWorldRef = useRef<{ walk: unknown; world: DriveWorld } | null>(
     null,
@@ -798,13 +797,7 @@ export function Film({
         }
         if (driver !== null) {
           driver.clearInputs();
-          driveKeysRef.current = {
-            up: false,
-            down: false,
-            left: false,
-            right: false,
-            brake: false,
-          };
+          driveKeysRef.current = { ...NO_KEYS };
           driveTouchRef.current = null;
           return;
         }
@@ -1043,13 +1036,7 @@ export function Film({
             lastScene.camera,
             reduced,
           );
-          driveKeysRef.current = {
-            up: false,
-            down: false,
-            left: false,
-            right: false,
-            brake: false,
-          };
+          driveKeysRef.current = { ...NO_KEYS };
           driveTouchRef.current = null;
           setDriving(true);
           before = performance.now();
@@ -1063,13 +1050,7 @@ export function Film({
           ) {
             return;
           }
-          driveKeysRef.current = {
-            up: false,
-            down: false,
-            left: false,
-            right: false,
-            brake: false,
-          };
+          driveKeysRef.current = { ...NO_KEYS };
           driveTouchRef.current = null;
           const endCam = timeline.scene(duration, idle, after).camera;
           const reduced = calmly.matches;
@@ -1200,6 +1181,9 @@ export function Film({
       if (code === "Space" || key === " ") {
         return "brake";
       }
+      if (key === "Shift") {
+        return "fast";
+      }
       return null;
     };
     const press = (event: KeyboardEvent) => {
@@ -1247,13 +1231,7 @@ export function Film({
       }
     };
     const clearDrive = () => {
-      driveKeysRef.current = {
-        up: false,
-        down: false,
-        left: false,
-        right: false,
-        brake: false,
-      };
+      driveKeysRef.current = { ...NO_KEYS };
       driveTouchRef.current = null;
       if (playerRef.current?.isDriving() === true) {
         playerRef.current.driveTouchEnd();
