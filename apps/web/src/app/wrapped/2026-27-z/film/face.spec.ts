@@ -7,7 +7,10 @@ import { facesIn, readFinder, squareOf } from "./face";
 import { clamp, mix } from "./math";
 
 const file = readFileSync(
-  path.join(process.cwd(), "public/images/wrapped/slady/facefinder.bin"),
+  path.join(
+    import.meta.dirname,
+    "../../../../../public/images/wrapped/slady/facefinder.bin",
+  ),
 );
 const finder = readFinder(
   file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength),

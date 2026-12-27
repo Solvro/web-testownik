@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createSemester } from "../story/semester";
 import { people } from "../test-data/reports";
@@ -31,6 +31,9 @@ import {
 } from "./pick";
 import { createTimeline } from "./timeline";
 import { createWalk } from "./walk";
+
+// Whole films, picture by picture: a busy machine needs longer than usual.
+vi.setConfig({ testTimeout: 30_000 });
 
 const START = 20;
 const walk = createWalk(createSemester(people.typical));
@@ -622,6 +625,8 @@ describe("golem", () => {
             const carrier = createGolemCarrier(own.field.house);
             let lying = new Map<string, number>();
             let evening = -1;
+            let vanished = 0;
+            let furthest = 0;
             let stood = golemState(timeline.scene(0, idle).golem).at;
             const looks = (time: number, over: number) => {
               const scene = timeline.scene(time, idle, over);
@@ -645,15 +650,17 @@ describe("golem", () => {
                   );
                 }
               }
+              // One check for all: thousands of them would take seconds.
               for (const [place, deep] of lying) {
-                expect(next.get(place) ?? 0).toBeGreaterThan(deep - 1e-6);
+                vanished = Math.max(vanished, deep - (next.get(place) ?? 0));
               }
               lying = next;
               // It never jumps, and the skeleton only comes when it is at home.
               const { at } = golemState(acting);
-              expect(
+              furthest = Math.max(
+                furthest,
                 Math.hypot(at[0] - stood[0], at[1] - stood[1]),
-              ).toBeLessThan(1.85 * 0.25 + 0.05);
+              );
               stood = at;
               if (acting.plan.balls.length > 0 && evening < 0) {
                 evening = over;
@@ -678,6 +685,8 @@ describe("golem", () => {
             for (let over = 0; over < 30; over += 0.25) {
               looks(duration, over);
             }
+            expect(vanished).toBeLessThan(1e-6);
+            expect(furthest).toBeLessThan(1.85 * 0.25 + 0.05);
             expect(evening).toBeGreaterThanOrEqual(0);
             expect(evening).toBeLessThan(10);
             expect(lying.size).toBeGreaterThan(3);

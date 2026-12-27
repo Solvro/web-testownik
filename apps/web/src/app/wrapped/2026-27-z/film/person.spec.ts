@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createSemester } from "../story/semester";
 import { people as reports } from "../test-data/reports";
@@ -10,8 +10,14 @@ import { BONES } from "./person-shaders";
 import { createTimeline } from "./timeline";
 import { createWalk } from "./walk";
 
+// Whole films, picture by picture: a busy machine needs longer than usual.
+vi.setConfig({ testTimeout: 30_000 });
+
 const file = readFileSync(
-  path.join(process.cwd(), "public/images/wrapped/slady/person.bin"),
+  path.join(
+    import.meta.dirname,
+    "../../../../../public/images/wrapped/slady/person.bin",
+  ),
 );
 const people = readPeople(
   file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength),

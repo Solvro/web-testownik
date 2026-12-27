@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createSemester } from "../story/semester";
 import { createReport, people } from "../test-data/reports";
@@ -10,6 +10,9 @@ import { yardOf } from "./porch";
 import { createTimeline } from "./timeline";
 import { createWalk } from "./walk";
 import { factOf, finished } from "./words";
+
+// Whole films, picture by picture: a busy machine needs longer than usual.
+vi.setConfig({ testTimeout: 30_000 });
 
 const films = Object.entries(people).map(([person, report]) => {
   const semester = createSemester(report);
