@@ -8,7 +8,7 @@ type Random = () => number;
 /** Prints for the graphics card, in the order they are walked. Metres. */
 export interface Prints {
   count: number;
-  /** x, y, direction in radians, side: 1 for the right boot; twice that for a wrong answer. */
+  /** x, y, direction in radians, side: 1 for the right boot. */
   place: Float32Array;
   /** Boot shape 0 to 3, depth, week of the term, how trodden it was before. */
   kind: Float32Array;
@@ -53,24 +53,13 @@ export function press(
   legs: readonly Leg[],
   count: number,
   round: number,
-  isWrong: (index: number) => boolean,
   normal: Random,
 ) {
   const all = join(legs.map((leg) => leg.line));
-  const tips = join(legs.map((leg) => leg.tip));
   // A walker cuts corners.
   const [x, y] = [smooth(all.x, round), smooth(all.y, round)];
-  const way = { x: smooth(tips.x, round), y: smooth(tips.y, round) };
-  const far = new Float64Array(x.length);
-  for (let at = 1; at < far.length; at++) {
-    far[at] =
-      far[at - 1] +
-      Math.hypot(way.x[at] - way.x[at - 1], way.y[at] - way.y[at - 1]);
-  }
   const place = new Float32Array(count * 4);
   const line = new Float32Array(count * 3);
-  const comes = new Float64Array(count);
-  const single = new Uint8Array(count);
   /** Prints until the end of each leg. */
   const firsts = [0];
   let index = 0;
@@ -94,7 +83,6 @@ export function press(
     const loose = exact ? 0.02 : 0.08;
     let cursor = 0;
     for (let print = 0; index < count && print < leg.count; index++, print++) {
-      const wrong = isWrong(index);
       const middle = (print + 0.5) * stride;
       const target = Math.max(0, middle + normal() * loose * stride);
       while (cursor < lengths.length - 2 && lengths[cursor + 1] < target) {
@@ -111,11 +99,6 @@ export function press(
       const angle = Math.atan2(y[b] - y[a], x[b] - x[a]);
       const side = index % 2 === 0 ? 1 : -1;
       line.set([px, py, angle], index * 3);
-      single[index] =
-        Math.hypot(tips.x[p] - all.x[p], tips.y[p] - all.y[p]) < 1e-4 ? 1 : 0;
-      comes[index] =
-        far[p] +
-        (far[q] - far[p]) * clamp((middle - lengths[cursor]) / wide, -2, 3);
       const off =
         -side * (exact ? 0.085 : 0.105) + normal() * (exact ? 0.012 : 0.026);
       place.set(
@@ -123,7 +106,7 @@ export function press(
           px - Math.sin(angle) * off,
           py + Math.cos(angle) * off,
           angle - side * 0.09 + normal() * (exact ? 0.05 : 0.09),
-          side * (wrong ? 2 : 1),
+          side,
         ],
         index * 4,
       );
@@ -131,7 +114,7 @@ export function press(
     firsts.push(index);
     first += leg.line.x.length;
   }
-  return { place, line, firsts, way: { ...way, far }, comes, single };
+  return { place, line, firsts };
 }
 
 /** The prints of a way that nobody counts. */
@@ -143,6 +126,5 @@ export function steps(
   const { x, y } = resample(points);
   const line = { x: smooth(x, 4), y: smooth(y, 4) };
   const count = Math.max(2, Math.round((x.length * STEP) / stride));
-  return press([{ line, tip: line, count }], count, 1, () => false, normal)
-    .place;
+  return press([{ line, count }], count, 1, normal).place;
 }

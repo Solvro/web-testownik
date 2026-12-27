@@ -1,5 +1,4 @@
 import { ALONG, heightAt } from "./field";
-import type { Run } from "./lapse";
 import { clamp, mix, smooth } from "./math";
 import type { Visitor } from "./people";
 import { MOST_OTHERS } from "./people";
@@ -44,12 +43,10 @@ const WITHIN = 1.7;
 const STRAIGHT = 1.5;
 const TURNS = 1.9;
 /** In the time-lapse the picture is open for so many seconds: one sees so much of the way, in so many softer figures. */
-const OPEN = 1 / 22;
+const OPEN = 1 / 38;
 const SOFTER = [0.5, 0.42, 0.34, 0.26, 0.18, 0.1] as const;
-/** Metres a second at which one begins to see that, and sees all of it. */
-const BLURS = [2.4, 7] as const;
-/** Metres before the one who writes that their eyes look ahead. */
-const AHEAD = 0.9;
+/** Steps a second at which one begins to see that, and sees all of it. */
+const BLURS = [4, 11] as const;
 
 /** Metres from this step to the first print. The look up at us is half a step after a whole one. */
 const metresTo = (index: number): number => {
@@ -151,7 +148,7 @@ function trackOf(steps: Float32Array) {
 
 /** Everyone who walks in the field, one moment after the other. */
 export function figuresOf(walk: Walk) {
-  const { field, home, line, place, track: way } = walk;
+  const { field, home, line, place } = walk;
   const data = new Float32Array(MOST * FIGURE);
   const turns = new Float32Array(MOST * 2);
   let count = 0;
@@ -302,9 +299,7 @@ export function figuresOf(walk: Walk) {
     }
     if (index >= 0) {
       const [x, y, angle] = line.subarray(index * 3, index * 3 + 3);
-      const [px, py, , mark] = place.subarray(index * 4, index * 4 + 4);
-      // The prints of wrong answers are marked with a 2.
-      const side = Math.sign(mark);
+      const [px, py, , side] = place.subarray(index * 4, index * 4 + 4);
       return { line: [x, y], heading: angle, foot: [px, py, angle, side] };
     }
     const [x, y, to] = before(metresTo(index));
@@ -372,76 +367,25 @@ export function figuresOf(walk: Walk) {
       lean,
     };
   };
-  const add = (now: number, speed: number, act = NOTHING) => {
+  const add = (now: number, speed: number, act = NOTHING, seen = 1) => {
     const { feet, hip, yaw, inside, rests, lead, lean } = stepping(now, speed);
-    walks(...feet, hip, yaw, inside, { rests, act, lead, lean });
+    walks(...feet, hip, yaw, inside, { rests, act, seen, lead, lean });
   };
   /**
-   * The same one in the time-lapse: faster than feet can go from print to print.
-   * `now` counts the prints. As long as they are slow every foot stands in its own.
+   * The same one in the time-lapse, as a slow shutter shows them: what they leave behind
+   * is soft, and clear where they are now. Every foot stands in its own print.
    */
-  const run = (
-    now: number,
-    { metres, steps, stride, hasty }: Run,
-    seen = 1,
-  ) => {
-    if (way === null) {
-      return;
-    }
-    const [x, y, to] = way.at(metres);
-    const [cos, sin] = [Math.cos(to), Math.sin(to)];
-    const stands = Math.floor(steps);
-    const inside = steps - stands;
-    const feet = [-1, 0, 1].map((k): Step => {
-      const ahead = (k + 0.5 - inside) * stride;
-      const side = (stands + k) % 2 === 0 ? 1 : -1;
-      return [
-        x + cos * ahead + sin * 0.1 * side,
-        y + sin * ahead - cos * 0.1 * side,
-        to - side * 0.09,
-        side,
-      ];
-    });
-    let [last, here, next] = feet;
-    let hip: [number, number] = [x, y];
-    let yaw = to;
-    let lead = clamp(way.at(metres + AHEAD)[2] - to, -0.65, 0.65);
-    let lean = 0;
-    if (hasty < 1) {
-      const slow = stepping(now, 2);
-      const over = (from: Step, foot: Step): Step => [
-        mix(from[0], foot[0], hasty),
-        mix(from[1], foot[1], hasty),
-        from[2] + wrapped(foot[2] - from[2]) * hasty,
-        from[3],
-      ];
-      [last, here, next] = [
-        over(slow.feet[0], last),
-        over(slow.feet[1], here),
-        over(slow.feet[2], next),
-      ];
-      hip = [mix(slow.hip[0], x, hasty), mix(slow.hip[1], y, hasty)];
-      yaw = slow.yaw + wrapped(to - slow.yaw) * hasty;
-      lead = mix(slow.lead, lead, hasty);
-      lean = slow.lean * (1 - hasty);
-    }
-    walks(last, here, next, hip, yaw, inside, { seen, lead, lean });
-  };
-  /** The one who writes as a slow shutter shows them: what they leave behind is soft, and clear where they are now. */
-  const rush = (
-    time: number,
-    runAt: (time: number) => Run,
-    madeAt: (time: number) => number,
-  ) => {
-    const { speed } = runAt(time);
-    const soft = smooth(...BLURS, speed);
+  const rush = (time: number, stepsAt: (time: number) => number) => {
+    const speedAt = (at: number) =>
+      (stepsAt(at + 0.05) - stepsAt(at - 0.05)) / 0.1;
+    const soft = smooth(...BLURS, speedAt(time));
     if (soft > 0.01) {
       for (const [index, seen] of SOFTER.entries()) {
         const at = time - (OPEN * (index + 1)) / SOFTER.length;
-        run(madeAt(at), runAt(at), seen * soft);
+        add(stepsAt(at), speedAt(at), NOTHING, seen * soft);
       }
     }
-    run(madeAt(time), runAt(time));
+    add(stepsAt(time), speedAt(time));
   };
   /** Someone on a way of their own, `now` seconds after it began. They are there from its first step to its last. */
   const visit = (visitor: Visitor, now: number, seen = 1) => {

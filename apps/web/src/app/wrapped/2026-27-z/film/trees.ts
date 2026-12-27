@@ -149,6 +149,8 @@ function grow(kind: number): number[] {
 export interface Fence {
   sticks: Float32Array;
   behind: boolean;
+  /** Its shadows are looked at: they are drawn anew in every picture. */
+  watched?: boolean;
 }
 
 /** All trees of a field as sticks, and which of them belong to which tree; the last ones are the fences. */
@@ -182,6 +184,7 @@ export function plant(
     count: number;
     tree: Planted | null;
     behind: boolean;
+    watched: boolean;
   }[] = [];
   const total = trees.reduce(
     (sum, tree) => sum + grown[tree[4]].length,
@@ -198,6 +201,7 @@ export function plant(
       count: own.length / STICK,
       tree,
       behind: behind(x, y),
+      watched: false,
     });
     for (let index = 0; index < own.length; index += 4) {
       sticks[at + index] = x + own[index] * cos - own[index + 1] * sin;
@@ -207,13 +211,14 @@ export function plant(
     }
     at += own.length;
   }
-  for (const { sticks: own, behind: hidden } of fences) {
+  for (const { sticks: own, behind: hidden, watched = false } of fences) {
     sticks.set(own, at);
     ranges.push({
       first: at / STICK,
       count: own.length / STICK,
       tree: null,
       behind: hidden,
+      watched,
     });
     at += own.length;
   }

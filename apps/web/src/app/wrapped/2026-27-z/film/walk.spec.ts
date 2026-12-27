@@ -1,0 +1,133 @@
+import { describe, expect, it } from "vitest";
+
+import { createSemester } from "../story/semester";
+import { people } from "../test-data/reports";
+import { FIGURE } from "./figures";
+import { createTimeline } from "./timeline";
+import { createWalk } from "./walk";
+import { factOf } from "./words";
+
+const films = Object.entries(people).map(([person, report]) => {
+  const semester = createSemester(report);
+  const walk = createWalk(semester);
+  return [
+    person,
+    { semester, walk, timeline: createTimeline(walk, semester, 390 / 844) },
+  ] as const;
+});
+const PICTURE = 1 / 60;
+
+describe("the walk", () => {
+  it.each(films)(
+    "has every print made by a foot that stands in it, one after the other: %s",
+    (_, { walk, timeline }) => {
+      let made = 0;
+      for (let time = 0; time < timeline.duration; time += PICTURE) {
+        const { now, figures } = timeline.scene(time);
+        const prints = Math.ceil(now);
+        expect(prints - made).toBeLessThanOrEqual(1);
+        if (prints > made) {
+          const last = figures.data.subarray((figures.count - 1) * FIGURE);
+          const owner =
+            Array.from({ length: figures.count }, (_none, index) =>
+              figures.data.subarray(index * FIGURE),
+            ).findLast((figure) => figure[11] === 0) ?? last;
+          const [x, y] = walk.place.subarray((prints - 1) * 4);
+          expect(Math.hypot(owner[4] - x, owner[5] - y)).toBeLessThan(0.02);
+        }
+        made = prints;
+      }
+      expect(made).toBe(walk.count);
+    },
+  );
+
+  it.each(films)(
+    "counts all answers, and no more prints than there are of them: %s",
+    (_, { semester, walk, timeline }) => {
+      expect(walk.count).toBeLessThanOrEqual(semester.answers);
+      expect(walk.answers.at(-1)).toBe(semester.answers);
+      expect(
+        walk.answers.every(
+          (value, index) => index === 0 || value >= walk.answers[index - 1],
+        ),
+      ).toBe(true);
+      const end = timeline.counts(timeline.duration);
+      expect(end.answers).toBe(semester.answers);
+      if (semester.accuracyPercent !== null) {
+        expect(end.right).toBe(semester.correct);
+        expect(
+          factOf("answers", semester, end, false)?.figure.replaceAll(/\D/g, ""),
+        ).toBe(semester.correct.toString());
+      }
+    },
+  );
+
+  it.each(films)(
+    "leaves as large a part of the prints dark as answers were wrong: %s",
+    (_, { semester, walk, timeline }) => {
+      const dark = walk.right.filter((own) => own === 0).length;
+      if (semester.accuracyPercent !== null && walk.lapse !== null) {
+        expect(
+          Math.abs(dark / walk.count - semester.wrong / semester.answers),
+        ).toBeLessThan(0.02);
+        const lit =
+          timeline.scene(timeline.duration).lights ?? new Float32Array();
+        expect(lit.every((light, index) => light === walk.right[index])).toBe(
+          true,
+        );
+      }
+    },
+  );
+
+  it.each(films)(
+    "lights the record week and the part of the first quiz only for a while: %s",
+    (_, { walk, timeline }) => {
+      const litAt = (time: number) =>
+        timeline.scene(time).lights?.filter((light) => light > 0.5).length ?? 0;
+      const section = (id: string) =>
+        timeline.sections.find((one) => one.id === id);
+      const [week, quiz, whole] = ["week", "quiz", "whole"].map((id) =>
+        section(id),
+      );
+      if (week !== undefined && walk.week !== null) {
+        expect(litAt(week.calm + 0.5)).toBeGreaterThanOrEqual(
+          walk.week.to - walk.week.from - 2,
+        );
+      }
+      expect(litAt((whole?.to ?? 0) - 0.2)).toBe(0);
+      if (quiz !== undefined) {
+        expect(litAt(quiz.calm)).toBeGreaterThan(0);
+        expect(litAt(quiz.calm)).toBeLessThan(walk.count);
+        expect(litAt(quiz.to + 1)).toBe(0);
+      }
+    },
+  );
+
+  it("lets the shadows of the hours grow without a jump", () => {
+    const [, { timeline }] =
+      films.find(([person]) => person === "typical") ?? films[0];
+    const hours = timeline.sections.find(({ id }) => id === "hours");
+    const ends: [number, number][] = [];
+    for (
+      let time = hours?.from ?? 0;
+      time < (hours?.to ?? 0);
+      time += PICTURE
+    ) {
+      const { light } = timeline.scene(time);
+      ends.push([light[0] / light[2], light[1] / light[2]]);
+    }
+    const speeds = ends
+      .slice(1)
+      .map(([x, y], index) => [
+        (x - ends[index][0]) / PICTURE,
+        (y - ends[index][1]) / PICTURE,
+      ]);
+    for (const [index, [x, y]] of speeds.slice(1).entries()) {
+      // Metres a second for each metre of height; and how much that changes from one picture to the next.
+      expect(Math.hypot(x, y)).toBeLessThan(7);
+      expect(
+        Math.hypot(x - speeds[index][0], y - speeds[index][1]),
+      ).toBeLessThan(0.4);
+    }
+  });
+});

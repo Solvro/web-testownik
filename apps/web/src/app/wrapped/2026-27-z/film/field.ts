@@ -199,8 +199,8 @@ export function furnish(
 
   const fences: Fence[] = [];
   let fence: number[] = [];
-  const built = (behind: boolean) => {
-    fences.push({ sticks: Float32Array.from(fence), behind });
+  const built = (behind: boolean, watched = false) => {
+    fences.push({ sticks: Float32Array.from(fence), behind, watched });
     fence = [];
   };
   // Below the shadow of the house, beside the number.
@@ -235,7 +235,7 @@ export function furnish(
         -CAP,
       );
     }
-    built(false);
+    built(false, true);
   }
 
   // An old fence: no two posts are alike, they lean, and some rails are gone.

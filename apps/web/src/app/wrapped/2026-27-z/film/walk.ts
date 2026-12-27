@@ -10,8 +10,6 @@ import type { Visits } from "./people";
 import { comeIn, goHome } from "./people";
 import type { Prints } from "./press";
 import { press, treadDown } from "./press";
-import type { Track } from "./track";
-import { trackOf } from "./track";
 import type { Village } from "./village";
 import { settle } from "./village";
 import type { Way, Written } from "./writing";
@@ -26,23 +24,19 @@ export interface Box {
   bottom: number;
 }
 
-/** One bootprint per answer. */
+/** All bootprints of one person: the first ones are an answer each, those of the time-lapse a few. */
 export interface Walk extends Prints {
   weeks: number;
   /** x, y, direction of the walked line without steps to the side. */
   line: Float32Array;
-  /** How many of the first prints were wrong answers, one more number than prints. */
-  wrongs: Uint32Array;
+  /** Answers after so many prints, one more number than prints. */
+  answers: Uint32Array;
+  /** Whether the answers of a print were right, 1 or 0. */
+  right: Uint8Array;
   /** What is written; null when there are too few answers. */
   text: Box | null;
   /** All that the last picture has to show. */
   all: Box;
-  /** Whether the unit is written, or left to the words. */
-  unit: boolean;
-  /** Prints until the writing begins, and until each glyph is done. */
-  glyphs: number[];
-  /** The right end of each glyph. */
-  rights: number[];
   /** The hardest question: wrong answers in a circle, right ones straight out. */
   ring: {
     from: number;
@@ -52,94 +46,88 @@ export interface Walk extends Prints {
     y: number;
     radius: number;
   } | null;
-  /** The busiest week of the term. */
+  /** The prints of the busiest week of the term. */
   week: { from: number; to: number } | null;
-  /** The way of the one who writes in the time-lapse; null when each step is seen. */
-  track: Track | null;
+  /** The first print of the time-lapse, and how many there are when the number is done; null when there is none. */
+  lapse: { first: number; written: number } | null;
   /** The people who use this person's quizzes, and their tracks. */
   others: Visits | null;
   /** From the last print to the door: x, y, direction, side of every step. */
   home: Float32Array;
-  /** The moments of the storm, 0 to 1, in which the prints of wrong answers fill, in order. */
-  fills: Float32Array;
   /** What else there is on the field. */
   field: Field;
   /** The other houses; null when nobody knows this person's place among the others. */
   village: Village | null;
 }
 
-/** Week of each answer, and whether it was wrong, in the order of the term. */
-function answersInOrder(semester: Semester, random: Random) {
-  const { answers, wrong, grid } = semester;
+/** Week of each answer, in the order of the term. */
+function weeksOf({ answers, grid }: Semester) {
   const weeks = grid?.weeks ?? 22;
   const week = new Float32Array(answers);
-  const isWrong = new Uint8Array(answers);
   let index = 0;
   for (let current = 0; current < (grid === null ? 1 : weeks); current++) {
     const total = grid === null ? answers : weekTotal(grid, current);
-    let left = wrong;
-    if (grid !== null) {
-      left = 0;
-      for (let cell = current * 24; cell < (current + 1) * 24; cell++) {
-        left += grid.total[cell] - grid.correct[cell];
-      }
-    }
-    // Spread like chance, but a short stretch of the way has its share too.
-    const part = left / Math.max(1, total);
-    let owed = random();
     for (let place = 0; place < total; place++) {
       const share = (place + 0.5) / total;
       week[index] = grid === null ? share * weeks : current + share;
-      owed += part;
-      if (
-        left > 0 &&
-        (owed >= 1 || random() < part * 0.25 || left >= total - place)
-      ) {
-        isWrong[index] = 1;
-        owed -= 1;
-        left--;
-      }
       index++;
     }
   }
-  return { week, isWrong, weeks };
+  return { week, weeks };
 }
 
+/** Metres of a part of the number that stays dark. */
+const PATCH = 1.5;
 /**
- * What the first answers are is given: right ones on the way, wrong ones in the
- * circle. What they were in the order of the term goes to other prints.
+ * Which prints stand for right answers: so large a part of them as of the answers.
+ * The others lie together in patches, or one would not see that they are dark.
  */
-function beginsWith(isWrong: Uint8Array, given: readonly number[]): void {
-  let more = 0;
-  for (const [index, own] of given.entries()) {
-    more += own - isWrong[index];
-    isWrong[index] = own;
+function rightOnes(
+  { answers, wrong }: Semester,
+  line: Float32Array,
+  count: number,
+  given: readonly number[],
+  random: Random,
+): Uint8Array {
+  const right = new Uint8Array(count).fill(1);
+  right.set(given);
+  const dark =
+    Math.round((count * wrong) / Math.max(1, answers)) -
+    given.filter((own) => own === 0).length;
+  const waves = Array.from({ length: 7 }, () => {
+    const [turn, phase] = [random() * 2 * Math.PI, random() * 7];
+    const often = ((0.7 + 0.6 * random()) * 2 * Math.PI) / (PATCH * 2);
+    return [Math.cos(turn) * often, Math.sin(turn) * often, phase] as const;
+  });
+  const order = Array.from({ length: count - given.length }, (_, k) => {
+    const index = given.length + k;
+    const [x, y] = [line[index * 3], line[index * 3 + 1]];
+    return {
+      index,
+      high: waves.reduce(
+        (sum, [kx, ky, phase]) => sum + Math.sin(x * kx + y * ky + phase),
+        random(),
+      ),
+    };
+  }).toSorted((a, b) => b.high - a.high);
+  for (const { index } of order.slice(0, Math.max(0, dark))) {
+    right[index] = 0;
   }
-  for (
-    let index = given.length;
-    more !== 0 && index < isWrong.length;
-    index++
-  ) {
-    if (isWrong[index] === (more > 0 ? 1 : 0)) {
-      isWrong[index] = more > 0 ? 0 : 1;
-      more -= Math.sign(more);
-    }
-  }
+  return right;
 }
 
 /** With fewer prints there is no time-lapse: each step is seen. */
 const FEWEST = 12;
-
-/** How much earlier or later than its neighbours a print fills with snow. */
-export const UNEVEN = 0.24;
+/** So many prints at least belong to the busiest week. */
+const LEAST_OF_WEEK = 6;
 
 export function createWalk(semester: Semester): Walk {
-  const { answers: count, busiestWeek, creator, hours, peakHour } = semester;
+  const { answers, busiestWeek, creator, hours, peakHour } = semester;
   const random: Random = seedrandom("slady-2026-27-z");
   const normal = () =>
     Math.sqrt(-2 * Math.log(1 - random() * 0.9999)) *
     Math.cos(2 * Math.PI * random());
-  const { week, isWrong, weeks } = answersInOrder(semester, random);
+  const { week, weeks } = weeksOf(semester);
   const written: Written | null = writesNumber(semester)
     ? write(semester, random, normal)
     : null;
@@ -148,49 +136,41 @@ export function createWalk(semester: Semester): Walk {
   const [out, around, on] = [0, 1, 2].map((leg) =>
     ring === null && leg > 0 ? 0 : way.legs[leg].count,
   );
-  beginsWith(
-    isWrong,
-    Array.from({ length: Math.min(count, out + around + on) }, (_, index) =>
-      index < out ? isWrong[index] : index < out + around ? 1 : 0,
-    ),
-  );
-  const {
-    place,
-    line,
-    firsts,
-    way: middle,
-    comes,
-    single,
-  } = press(
+  const count = way.legs.reduce((sum, leg) => sum + leg.count, 0);
+  const { place, line, firsts } = press(
     way.legs,
     count,
-    written?.round ?? 3,
-    (index) => isWrong[index] === 1,
+    written === null ? 3 : 1,
     normal,
   );
   const last: Point = [line[count * 3 - 3], line[count * 3 - 2]];
   const heading = line[count * 3 - 1];
   const starts = ring === null ? firsts[1] : firsts[ring.leg + 2];
-  const track =
+  const lapse =
     count - starts < FEWEST
       ? null
-      : trackOf(
-          middle,
-          starts,
-          written === null ? count : (firsts.at(-2) ?? count),
-          written?.half ?? 0,
-          { place, line, comes, single },
-        );
-  // Right and wrong ones come in the order of the term.
-  for (let index = 0; index < count; index++) {
-    place[index * 4 + 3] =
-      Math.sign(place[index * 4 + 3]) * (1 + isWrong[index]);
-  }
-  const wrongs = new Uint32Array(count + 1);
-  for (let index = 0; index < count; index++) {
-    wrongs[index + 1] =
-      wrongs[index] + (Math.abs(place[index * 4 + 3]) > 1.5 ? 1 : 0);
-  }
+      : {
+          first: starts,
+          written: written === null ? count : (firsts.at(-2) ?? count),
+        };
+
+  // One by one at first; then each step stands for a few answers, all for about as many.
+  const answered = Uint32Array.from({ length: count + 1 }, (_, index) =>
+    index <= starts
+      ? index
+      : starts +
+        Math.round(((index - starts) * (answers - starts)) / (count - starts)),
+  );
+  const right = rightOnes(
+    semester,
+    line,
+    count,
+    // The first steps, round and round for wrong answers, and straight on for right ones.
+    Array.from({ length: Math.min(count, out + around + on) }, (_, index) =>
+      index < out || index >= out + around ? 1 : 0,
+    ),
+    seedrandom("slady-right"),
+  );
   const trodden = treadDown(place, count);
   const kind = new Float32Array(count * 4);
   for (let index = 0; index < count; index++) {
@@ -198,7 +178,7 @@ export function createWalk(semester: Semester): Walk {
       [
         Math.floor(random() * 4) + 0.5,
         0.88 + 0.24 * random(),
-        week[index],
+        week[Math.min(answers, answered[index + 1]) - 1],
         trodden[index],
       ],
       index * 4,
@@ -231,21 +211,24 @@ export function createWalk(semester: Semester): Walk {
     peakHour === null ? null : hours,
     stands,
   );
-  // The storm comes from the left: that is when each wrong answer goes.
-  const fills: number[] = [];
-  for (let index = 0; index < count; index++) {
-    const at = index * 4;
-    if (Math.abs(place[at + 3]) > 1.5) {
-      const share = (place[at] - all.left) / Math.max(1, all.right - all.left);
-      const moment = clamp(share * (1 - UNEVEN) + random() * UNEVEN, 0, 0.99);
-      place[at + 3] = Math.sign(place[at + 3]) * (2 + moment);
-      fills.push(moment);
+  /** The prints that are made in the busiest week. */
+  const weekOf = (): Walk["week"] => {
+    const from =
+      busiestWeek === null
+        ? -1
+        : week.findIndex((value) => value >= busiestWeek.index);
+    if (busiestWeek === null || from < 0) {
+      return null;
     }
-  }
-  const from =
-    busiestWeek === null
-      ? -1
-      : week.findIndex((value) => value >= busiestWeek.index);
+    const begins = answered.findLastIndex((value) => value <= from);
+    const ends = answered.findIndex(
+      (value) => value >= from + busiestWeek.answers,
+    );
+    return {
+      from: begins,
+      to: clamp(ends, Math.min(count, begins + LEAST_OF_WEEK), count),
+    };
+  };
 
   return {
     count,
@@ -253,15 +236,10 @@ export function createWalk(semester: Semester): Walk {
     kind,
     weeks,
     line,
-    wrongs,
+    answers: answered,
+    right,
     text,
     all,
-    unit: written?.unit ?? false,
-    glyphs: written === null ? [] : firsts.slice(way.glyphs, -1),
-    rights:
-      written?.layout.glyphs.map(({ strokes }) =>
-        Math.max(...strokes.flatMap(({ points }) => points.map(([x]) => x))),
-      ) ?? [],
     ring:
       ring === null
         ? null
@@ -273,14 +251,10 @@ export function createWalk(semester: Semester): Walk {
             y: ring.y,
             radius: ring.radius,
           },
-    week:
-      busiestWeek === null || from < 0
-        ? null
-        : { from, to: from + busiestWeek.answers },
+    week: weekOf(),
+    lapse,
     field,
     village: semester.rankBand === null ? null : settle(field),
-    track,
-    fills: Float32Array.from(fills.toSorted((a, b) => a - b)),
     others:
       creator === null
         ? null

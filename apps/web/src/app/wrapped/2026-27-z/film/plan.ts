@@ -35,10 +35,10 @@ export interface Beats {
   /** Steps since the first print, and how many of them a second. */
   stepsAt: (time: number) => number;
   lapse: Lapse | null;
-  /** The storm fills the wrong prints; null when nothing was wrong. */
-  storm: [number, number] | null;
-  /** Clouds come over the number, all but a part of it. */
-  cloud: [number, number] | null;
+  /** A light goes along the walk as far as the quiz with most time lasted. */
+  spending: [number, number] | null;
+  /** It gets light in the prints of right answers, one after the other. */
+  shining: [number, number] | null;
   /** When the lights of the others begin to go out, and the last one is out. */
   late: [number, number] | null;
   /** Through the door. */
@@ -48,7 +48,7 @@ export interface Beats {
 
 /** Everything that happens, in seconds. */
 export function planned(walk: Walk, semester: Semester): Beats {
-  const { ring, count, text, others, track, fills } = walk;
+  const { ring, count, text, others } = walk;
   const sections: Section[] = [];
   let at = 0;
   const begin = (id: SectionId): Section => {
@@ -62,7 +62,7 @@ export function planned(walk: Walk, semester: Semester): Beats {
   };
 
   // Down the lane, a look at us, and out into the snow, one step after the other.
-  const first = track?.first ?? ring?.to ?? count;
+  const first = walk.lapse?.first ?? ring?.to ?? count;
   const single = Math.min(ring?.from ?? count, 6);
   const pieces: Piece[] = [
     [COMES, OUT],
@@ -103,11 +103,10 @@ export function planned(walk: Walk, semester: Semester): Beats {
   // Straight on from the last step that is counted.
   const out = pace([...pieces, [6, ROUND]]);
   const lapse =
-    track === null
+    walk.lapse === null
       ? null
       : lapseOf(
           walk,
-          track,
           whenIs((time) => out(time) - before, first, starts, at + 6),
           at,
           ROUND,
@@ -138,7 +137,7 @@ export function planned(walk: Walk, semester: Semester): Beats {
   at = whole.calm + PEACE;
 
   const quiz = semester.quizzes.at(0);
-  let cloud: Beats["cloud"] = null;
+  let spending: Beats["spending"] = null;
   if (
     text !== null &&
     quiz !== undefined &&
@@ -146,27 +145,19 @@ export function planned(walk: Walk, semester: Semester): Beats {
     semester.minutes > 0
   ) {
     const section = begin("quiz");
-    cloud = [at, at + 1.5];
-    section.said = at + 0.8;
-    section.calm = at + 1.6;
-    at = section.calm + PEACE + 0.3;
-  }
-  let storm: Beats["storm"] = null;
-  if (semester.accuracyPercent !== null) {
-    const answers = begin("answers");
-    if (fills.length > 0) {
-      storm = [at + 1.1, at + 1.1 + clamp(fills.length / 80, 3.3, 4.3)];
-    }
-    answers.said = at + 0.36;
-    // Near by one sees what is left, then all of it.
-    answers.calm = storm === null ? at + 1.2 : storm[1] + 1.4;
-    at = answers.calm + PEACE;
+    section.said = at + 0.4;
+    spending = [
+      at + 0.7,
+      at + 0.7 + clamp((quiz.seconds / semester.minutes / 60) * 5, 1.6, 3),
+    ];
+    section.calm = spending[1] + 0.2;
+    at = section.calm + PEACE;
   }
   if (walk.field.hours !== null) {
     const hours = begin("hours");
-    hours.said = at + 1.8;
-    // The shadows still grow while one looks.
-    hours.calm = hours.said + 1.5;
+    // The shadows still grow while one looks; by then they have left the place of the words.
+    hours.said = at + 2.4;
+    hours.calm = hours.said + 0.9;
     at = hours.calm + 1.2;
   }
   if (others !== null) {
@@ -174,6 +165,14 @@ export function planned(walk: Walk, semester: Semester): Beats {
     people.said = at + 1.3;
     people.calm = at + 2.5;
     at = people.calm + PEACE - 0.1;
+  }
+  let shining: Beats["shining"] = null;
+  if (semester.accuracyPercent !== null) {
+    const answers = begin("answers");
+    answers.said = at + 1.5;
+    shining = [at + 1.6, at + 4.2];
+    answers.calm = shining[1] + 0.2;
+    at = answers.calm + PEACE;
   }
   const evening = at;
   let late: Beats["late"] = null;
@@ -246,8 +245,8 @@ export function planned(walk: Walk, semester: Semester): Beats {
     look: [Math.min(stands, COMES), COMES + LOOKS],
     stepsAt,
     lapse,
-    storm,
-    cloud,
+    spending,
+    shining,
     late,
     inside,
     duration: night.to,

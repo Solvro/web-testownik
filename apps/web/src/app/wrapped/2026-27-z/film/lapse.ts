@@ -5,23 +5,17 @@ import { clamp, mix, smooth } from "./math";
 import type { Piece } from "./pace";
 import { pace, whenIs } from "./pace";
 import { through } from "./pose";
-import type { Track } from "./track";
 import type { Walk } from "./walk";
 
-/** Metres of a step at a walk, and at most; and at most so many steps a second. */
-const STRIDE = 0.66;
-const LONGEST = 1;
-const MOST = 9.5;
-/** Up to so many metres a second every step is made in its print. */
-const WALKS = 3;
-/** Seconds for as much way as the digits are high, and for all of it, at least and at most. */
-const EACH = 0.8;
-const LASTS = [5.6, 9.2] as const;
+/** Steps a second in the time-lapse: insanely fast, but every picture has no more than one new print. */
+const RATE = 36;
+/** Seconds for all of it, at least and at most, without the record week. */
+const LASTS = [4.5, 13.5] as const;
 /** Seconds of the week with most answers; there they are at most so fast, as a share of the rest. */
-const RECORD = [3, 3.8] as const;
-const CALMER = 0.5;
+const RECORD = [2.8, 3.8] as const;
+const CALMER = 0.55;
 /** Seconds that its number can still be read. */
-const READS = 0.75;
+const READS = 1.1;
 /** Seconds of a turn of the sun, and of the last one. */
 const PASSES = 1.04;
 const LAST = 2.1;
@@ -39,31 +33,16 @@ const VIOLET: Vec3 = [1, 0.95, 1];
 /** What is left of the sun between two turns, and how much brighter the sky is. */
 const GLOOM = [0.05, 1.95, 0.62] as const;
 
-/** The one who writes at one moment. */
-export interface Run {
-  /** Metres on their way, and metres a second. */
-  metres: number;
-  speed: number;
-  /** Steps, counted on from those before; metres of one. */
-  steps: number;
-  stride: number;
-  /** 0 as long as every step is in its print, 1 when they are too fast for that. */
-  hasty: number;
-}
-
 /**
- * The term as a film of somebody who treads the number, much too fast: one take
- * in which they walk the whole way, while one day after the other goes by.
+ * The term as a film of somebody who treads the number, too fast: one take in which
+ * they make every step of it, while one day after the other goes by.
  */
 export interface Lapse {
-  /** From here on they are on this way, still at a walk. */
-  starts: number;
   from: number;
   /** They are at the last print. */
   to: number;
   /** The number is there: what is left is the way back to the lane. */
   written: number;
-  runAt: (time: number) => Run;
   /** Prints that are made, with a part of the next one. */
   madeAt: (time: number) => number;
   /** From the hour when it begins to the light of the clock when it ends. */
@@ -74,152 +53,55 @@ export interface Lapse {
   calmBefore: (time: number) => number;
 }
 
-const SAMPLES = 120;
-
 /**
- * From `starts` on, when they are at the first print of this way, at `out`
- * steps a second; the time-lapse begins at `from`. It ends at `home` steps a second.
+ * From `starts` on, when print `first` is made, at `out` steps a second; the
+ * time-lapse begins at `from`. It ends at `home` steps a second.
  */
 export function lapseOf(
-  { week, text, count }: Walk,
-  track: Track,
+  { week, count, lapse }: Walk,
   starts: number,
   from: number,
   out: number,
   home: number,
 ): Lapse {
-  const { first, length, comes, single } = track;
-  // Where they begin the prints may be nearer to each other.
-  const near =
-    comes[Math.min(4, comes.length - 1)] / Math.min(4, comes.length - 1);
-  const [begins, ends] = [out * near, home * STRIDE];
-  // Metres at a walk: before it begins, and at its end.
+  const { first, written: complete } = lapse ?? {
+    first: count,
+    written: count,
+  };
+  // Steps at a walk: before it begins, and at its end.
   const [slow, late] = [from + 0.3 - starts, 1];
-  const [before, after] = [slow * begins, late * ends];
-  const metresOf = (print: number) =>
-    comes[clamp(print - first, 0, comes.length - 1)];
+  const [before, after] = [slow * out, late * home];
   const best =
     week === null || week.to <= first
       ? null
-      : ([metresOf(week.from), metresOf(week.to)] as const);
-  const tall = text === null ? 5 : text.top - text.bottom;
-  const others =
-    length -
-    before -
-    after -
-    (best === null ? 0 : best[1] - Math.max(before, best[0]));
-  const lasts = clamp((others / tall) * EACH, ...LASTS);
-  const speed = others / lasts;
-  const pieces: Piece[] = [[slow, begins]];
+      : ([Math.max(before, week.from - first), week.to - first] as const);
+  const length = count - first;
+  const others = Math.max(
+    1,
+    length - before - after - (best === null ? 0 : best[1] - best[0]),
+  );
+  const speed = others / clamp(others / RATE, ...LASTS);
+  const pieces: Piece[] = [[slow, out]];
   if (best === null) {
-    pieces.push([lasts, speed]);
+    pieces.push([others / speed, speed]);
   } else {
-    const metres = best[1] - Math.max(before, best[0]);
-    const seconds = clamp(metres / (speed * CALMER), ...RECORD);
+    const seconds = clamp((best[1] - best[0]) / (speed * CALMER), ...RECORD);
     pieces.push(
-      [Math.max(0, best[0] - before) / speed, speed],
-      [seconds, metres / seconds],
-      [Math.max(0, length - after - Math.max(best[1], before)) / speed, speed],
+      [(best[0] - before) / speed, speed],
+      [seconds, (best[1] - best[0]) / seconds],
+      [Math.max(0, length - after - best[1]) / speed, speed],
     );
   }
-  pieces.push([late, ends]);
+  pieces.push([late, home]);
   const way = pace(
     pieces.filter(([seconds]) => seconds > 0),
     SOFT,
   );
   const most = starts + pieces.reduce((sum, [seconds]) => sum + seconds, 0) + 3;
-  const metresAt = (time: number) => way(time - starts);
-  const reach = (metres: number, since = starts) =>
-    whenIs(metresAt, metres, since, most);
-  const to = reach(length);
-  const written = track.written >= length ? to : reach(track.written);
-
-  /** Prints after so many metres. */
-  const madeBy = (metres: number): number => {
-    if (metres <= 0) {
-      return first + metres / near;
-    }
-    let low = 0;
-    let end = comes.length;
-    while (low < end) {
-      const half = (low + end) >> 1;
-      if (comes[half] <= metres) {
-        low = half + 1;
-      } else {
-        end = half;
-      }
-    }
-    const [a, b] = [comes[low - 1] ?? 0, comes[low] ?? length];
-    return Math.min(
-      count,
-      first + low - 1 + clamp((metres - a) / Math.max(1e-6, b - a)),
-    );
-  };
-
-  // Their steps: in the prints while they walk, then as fast as legs go, and in the prints again.
-  const samples = Math.ceil((to - starts) * SAMPLES) + 1;
-  const timeOf = (sample: number) => starts + sample / SAMPLES;
-  const speeds = Float32Array.from({ length: samples }, (_, sample) => {
-    const [a, b] = [-1, 1].map((k) =>
-      track.at(metresAt(timeOf(sample) + k / SAMPLES)),
-    );
-    return (Math.hypot(b[0] - a[0], b[1] - a[1]) * SAMPLES) / 2;
-  });
-  const planned = (time: number) =>
-    (metresAt(time + 0.01) - metresAt(time - 0.01)) / 0.02;
-  let leaves = 0;
-  while (
-    leaves < samples - 1 &&
-    planned(timeOf(leaves)) < WALKS &&
-    metresAt(timeOf(leaves)) < single[0]
-  ) {
-    leaves++;
-  }
-  let returns = samples - 1;
-  while (
-    returns > leaves &&
-    planned(timeOf(returns)) < WALKS &&
-    metresAt(timeOf(returns)) > single[1]
-  ) {
-    returns--;
-  }
-  const steps = new Float64Array(samples);
-  const madeAt = (time: number) =>
-    time >= to ? count : madeBy(metresAt(time));
-  for (let sample = 0; sample <= leaves; sample++) {
-    steps[sample] = madeAt(timeOf(sample));
-  }
-  const cadence = (metres: number) => {
-    const plain = metres / STRIDE;
-    const [knee, room] = [WALKS / STRIDE, MOST - WALKS / STRIDE];
-    return plain <= knee
-      ? plain
-      : knee + room * (1 - Math.exp((knee - plain) / room));
-  };
-  for (let sample = leaves + 1; sample <= returns; sample++) {
-    steps[sample] = steps[sample - 1] + cadence(speeds[sample]) / SAMPLES;
-  }
-  // On the same foot again as the print that comes then.
-  const [made, wanted] = [
-    steps[returns] - steps[leaves],
-    madeAt(timeOf(returns)) - steps[leaves],
-  ];
-  const fits = wanted + 2 * Math.round((made - wanted) / 2);
-  for (let sample = leaves + 1; sample <= returns; sample++) {
-    steps[sample] =
-      steps[leaves] +
-      (steps[sample] - steps[leaves]) * (made > 0 ? fits / made : 1);
-  }
-  const ahead = steps[returns] - madeAt(timeOf(returns));
-  for (let sample = returns + 1; sample < samples; sample++) {
-    steps[sample] = madeAt(timeOf(sample)) + ahead;
-  }
-  const valueAt = (values: Float32Array | Float64Array, time: number) => {
-    const at = clamp((time - starts) * SAMPLES, 0, samples - 1);
-    const low = Math.min(samples - 2, Math.floor(at));
-    return mix(values[low], values[low + 1], at - low);
-  };
-  const [leavesAt, returnsAt] = [timeOf(leaves), timeOf(returns)];
+  const madeAt = (time: number) => Math.min(count, first + way(time - starts));
+  const reach = (print: number) => whenIs(madeAt, print, starts, most);
+  const to = reach(count - 1e-3);
+  const written = complete >= count ? to : reach(complete);
 
   // Turns of the sun: one for the record week, the last one as long as the way back.
   const times = [from];
@@ -233,8 +115,8 @@ export function lapseOf(
   let record: Lapse["record"] = null;
   if (best !== null) {
     const [since, done] = [
-      Math.max(from + 0.1, reach(best[0])),
-      reach(best[1]),
+      Math.max(from + 0.1, reach(first + best[0])),
+      reach(first + best[1]),
     ];
     record = [since, done, Math.min(done + READS, to - 0.4)];
     if (since - from > 0.4) {
@@ -266,27 +148,9 @@ export function lapseOf(
     );
 
   return {
-    starts,
     from,
     to,
     written,
-    runAt: (time) => {
-      const now = clamp(time, starts, to);
-      const goes = planned(now);
-      return {
-        metres: metresAt(now),
-        speed: valueAt(speeds, now),
-        steps: valueAt(steps, now),
-        stride: clamp(
-          goes / Math.max(0.5, cadence(goes)),
-          STRIDE * 0.9,
-          LONGEST,
-        ),
-        hasty:
-          smooth(leavesAt - 0.45, leavesAt, now) *
-          (1 - smooth(returnsAt, returnsAt + 0.45, now)),
-      };
-    },
     madeAt,
     lightAt: (time, hour, now) => {
       const { index, part } = turnAt(time);

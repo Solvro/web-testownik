@@ -28,7 +28,6 @@ const studyOf = ({ minutes }: Semester): string | null =>
     ? null
     : `${minutes < 60 ? minutesOf(minutes) : hoursOf(Math.floor(minutes / 60))}\u00A0nauki`;
 
-const GOOD = "dobrych odpowiedzi";
 const answers = (count: number): Fact => ({
   figure: formatNumber(count),
   unit: plural(count, "odpowiedź", "odpowiedzi", "odpowiedzi"),
@@ -67,13 +66,17 @@ function timeSpent(seconds: number): Pick<Fact, "figure" | "unit"> {
   };
 }
 
-/** "12 z 47 godzin", "40 minut z 3 godzin". */
+/** "12 z 47 godzin", "40 minut z 3 godzin"; of the first part so far only this share. */
 function shareOfTime(
   seconds: number,
   minutes: number,
+  share: number,
 ): Pick<Fact, "figure" | "unit"> {
   const [part, all] = [seconds, minutes * 60].map((value) => timeSpent(value));
   const inHours = minutes >= 60;
+  const figure = formatNumber(
+    Math.floor((seconds * share) / (seconds >= 3600 ? 3600 : 60)),
+  );
   const total = `z\u00A0${all.figure}\u00A0${
     all.figure === "1"
       ? inHours
@@ -84,8 +87,8 @@ function shareOfTime(
         : "minut"
   }`;
   return seconds >= 3600 === inHours
-    ? { figure: part.figure, unit: total }
-    : { figure: part.figure, unit: `${part.unit} ${total}` };
+    ? { figure, unit: total }
+    : { figure, unit: `${part.unit} ${total}` };
 }
 
 /** What each section says at a moment; what is not known is not said. */
@@ -113,7 +116,7 @@ export function factOf(
     }
     case "quiz": {
       return {
-        ...shareOfTime(quizzes[0].seconds, minutes),
+        ...shareOfTime(quizzes[0].seconds, minutes, now.share),
         below: hideNames
           ? "w\u00A0jednym quizie"
           : quizzes[0].name.replace(/ (?=\S{1,3}$)/, "\u00A0"),
@@ -143,14 +146,11 @@ export function factOf(
       };
     }
     case "answers": {
-      const percent = `${(semester.accuracyPercent ?? 0).toString()}%`;
-      return semester.wrong === 0
-        ? { figure: percent, unit: GOOD }
-        : {
-            figure: formatNumber(now.left),
-            unit: now.over ? "dobrze" : answers(now.left).unit,
-            below: `${percent} ${GOOD}`,
-          };
+      return {
+        figure: formatNumber(now.right),
+        unit: "dobrze",
+        below: `${(semester.accuracyPercent ?? 0).toString()}% z\u00A0${answersOf(semester.answers)}`,
+      };
     }
     case "others": {
       return creator === null
@@ -192,8 +192,8 @@ export const finished = ({ answers: all, correct }: Semester): Counts => ({
   answers: all,
   week: 1,
   asked: { wrong: 0, correct: 0 },
-  left: correct,
-  over: true,
+  share: 1,
+  right: correct,
   month: null,
 });
 
@@ -211,7 +211,7 @@ export function describe(semester: Semester, hideNames: boolean): string {
     asked: { wrong: hardest?.wrong ?? 0, correct: hardest?.correct ?? 0 },
   };
   const said = (
-    ["week", "whole", "quiz", "answers", "hours", "others", "rank"] as const
+    ["week", "whole", "quiz", "hours", "others", "answers", "rank"] as const
   )
     .filter(
       (id) =>
@@ -224,14 +224,14 @@ export function describe(semester: Semester, hideNames: boolean): string {
       [above, figure, unit, below].filter(Boolean).join(" "),
     );
   const snow = writesNumber(semester)
-    ? `Ślady w\u00A0śniegu, jeden na każdą odpowiedź, układają się w\u00A0napis ${
+    ? `Ślady w\u00A0śniegu układają się w\u00A0napis ${
         minutes === 0
           ? formatNumber(semester.answers)
           : minutes >= 60
             ? `${Math.floor(minutes / 60).toString()} h`
             : `${minutes.toString()} min`
       }.`
-    : "Ślady w\u00A0śniegu, jeden na każdą odpowiedź.";
+    : "Ślady w\u00A0śniegu.";
   return [
     snow,
     `${answersOf(semester.answers)}.`,

@@ -7,7 +7,6 @@ import type { Acting } from "./golem";
 import { planGolem } from "./golem";
 import type { Light } from "./light";
 import { lightAt, veiled } from "./light";
-import type { Vec3 } from "./math";
 import { clamp, ease, mix, smooth } from "./math";
 import { RISES, planned } from "./plan";
 import type { Part, Pose } from "./pose";
@@ -25,7 +24,6 @@ import {
 import type { Counts, SectionId, Timeline } from "./timeline";
 import { HOUSES, lightsOf } from "./village";
 import type { Walk } from "./walk";
-import { UNEVEN } from "./walk";
 
 /** Hour on the opening picture, when the shadow of the house ends above the words, and how far it moves while the film waits. */
 const MORNING = 10.3;
@@ -34,11 +32,13 @@ const DAWDLE = 0.35;
 const NIGHTFALL = 17.4;
 /** When nobody knows an hour, or it is one of the day. */
 const LATE = 22;
-/** Seconds in which a step sinks in, heel first; and in the time-lapse. */
+/** Seconds in which a step sinks in, heel first; and at least and at most so many of them at once. */
 const PRESS = 0.32;
-const HASTY = 0.12;
-/** The sun after the storm: more red and less blue. */
-const WARM: Vec3 = [1.13, 1, 0.74];
+const SINKS = [0.75, 1.2] as const;
+/** What is left of the sun while some of the prints are lit by day, and of the sky. */
+const DIM = [0.16, 0.86] as const;
+/** So much later or earlier than its neighbours a print gets its light. */
+const UNEVEN = 0.16;
 /** Seconds between two places of the camera along the number. */
 const GLIDES = 1.3;
 /** Metres to the top of a head. */
@@ -46,8 +46,6 @@ const HIGH = 1.75;
 /** Metres of the number that one sees beside the one who writes, and degrees that the camera looks less steeply there. */
 const BESIDE = [8.6, 12.5] as const;
 const NEARER = 16;
-/** Degrees that the camera looks less steeply in the storm. */
-const STOOPS = 20;
 /** So far beside their way one stands who is greeted: from there the hand does not pass before the face. */
 const ASIDE = 0.23;
 /** Days of a week, and milliseconds of a day. */
@@ -79,26 +77,15 @@ export function createShot(
   semester: Semester,
   aspect: number,
 ): Timeline {
-  const {
-    ring,
-    line,
-    track,
-    field,
-    text,
-    all,
-    count: prints,
-    wrongs,
-    fills,
-    village,
-  } = walk;
+  const { ring, line, field, text, all, count: prints, village } = walk;
   const beats = planned(walk, semester);
   const {
     sections,
     look,
     stepsAt,
     lapse,
-    storm,
-    cloud,
+    spending,
+    shining,
     late,
     inside,
     duration,
@@ -325,9 +312,12 @@ export function createShot(
   };
   const whole = sectionOf("whole");
   const wholePose = beyondWords(wholePlaces, steep);
-  if (lapse !== null && track !== null && text !== null) {
+  if (lapse !== null && text !== null) {
     // Along the number with the one who writes, as evenly as it grows. All of its height is in the picture: that is how far they run.
-    const placeAt = (time: number) => track.at(lapse.runAt(time).metres);
+    const placeAt = (time: number) => {
+      const at = clamp(Math.floor(stepsAt(time)), 0, prints - 1) * 3;
+      return [line[at], line[at + 1]] as const;
+    };
     /** How far they have come, 0 to 1: the middle of where they are in these seconds. */
     const around = (from: number, to: number) => {
       const xs = Array.from(
@@ -400,17 +390,7 @@ export function createShot(
         : Math.max(lapse.written + 1.6, lapse.to - 0.9),
     wholePose,
   );
-  const answered = sectionOf("answers");
-  if (storm !== null && answered !== undefined) {
-    // Down to the prints, and along the number with the storm; then one sees what is left of it.
-    hold(storm[0] - 1.1, nearer(wholePose, 1.015));
-    hold(storm[0] + 0.5, numberFrom(0, 0.56, STOOPS));
-    hold(storm[1] - 0.35, numberFrom(0.44, 1, STOOPS));
-    hold(storm[1] + 0.45, nearer(numberFrom(0.44, 1, STOOPS), 0.97));
-    hold(answered.calm + 0.7, wholePose);
-  }
-  const calmTo =
-    (sectionOf("answers") ?? sectionOf("quiz") ?? whole)?.to ?? looked;
+  const calmTo = (sectionOf("quiz") ?? whole)?.to ?? looked;
   hold(calmTo - 0.2, nearer(wholePose, 1.035));
 
   // One place for all that happens beside the lane: the sun goes down, the others come.
@@ -525,6 +505,12 @@ export function createShot(
       hold(others.to - 0.1, nearer(withThem(others.to - 0.1), 0.98));
     }
   }
+  const answered = sectionOf("answers");
+  if (answered !== undefined) {
+    // Back to the number: it is dusk, and there will be light in it.
+    hold(answered.from + 1.7, wholePose);
+    hold(answered.to - 0.1, nearer(wholePose, 0.97));
+  }
   if (rank !== undefined && village !== null) {
     // The house is one of many.
     const high = framing(
@@ -573,11 +559,14 @@ export function createShot(
       : peakHour + 0.5;
   const target = peak <= 5.5 ? peak + 24 : peak;
   const night = sectionOf("night");
-  const dusk = others ?? rank ?? night ?? sections[0];
-  const dark = Math.max(
-    rank === undefined ? (night?.from ?? 0) + 2 : rank.from + 2.2,
-    dusk.from + 2,
-  );
+  const dusk = answered ?? others ?? rank ?? night ?? sections[0];
+  const dark =
+    answered === undefined
+      ? Math.max(
+          rank === undefined ? (night?.from ?? 0) + 2 : rank.from + 2.2,
+          dusk.from + 2,
+        )
+      : answered.from + 1.9;
   const keys: [number, number][] = [
     [0, MORNING],
     [sections[0].calm, 10.9],
@@ -593,7 +582,6 @@ export function createShot(
   }
   key(whole?.to ?? 0, 13.2);
   key(sectionOf("quiz")?.to ?? 0, 13.6);
-  key(sectionOf("answers")?.to ?? 0, 13.9);
   if (hours !== undefined) {
     // The sun goes down while one looks: the shadows grow out of the posts, and only then one sees which one is the longest.
     key(hours.from + 1.1, 14);
@@ -635,92 +623,89 @@ export function createShot(
     (1 - smooth(spans[1] - 1.6, spans[1], time));
   // In the time-lapse the camera goes along beside them where the planned way would lose them.
   const aside =
-    lapse === null || track === null
+    lapse === null
       ? () => 0
-      : following(
-          wanted,
-          aspect,
-          [lapse.starts - 1.5, lapse.to + 1.5],
-          (time) => {
-            const [x, y] = track.at(
-              lapse.runAt(clamp(time, lapse.starts, lapse.to)).metres,
-            );
-            return [x, y];
-          },
-        );
+      : following(wanted, aspect, [looked - 4, lapse.to + 1.5], (time) => {
+          const at =
+            clamp(
+              Math.floor(stepsAt(Math.min(time, lapse.to))),
+              0,
+              prints - 1,
+            ) * 3;
+          const [x, y] = [line[at], line[at + 1]];
+          return [x, y];
+        });
   const poseAt = (time: number): Pose => {
     const pose = wanted(time);
     return { ...pose, x: pose.x + aside(time), y: pose.y - lift(time) };
   };
 
-  /** How much of the storm is over: it goes across the number from the left. */
-  const filledAt = (time: number) =>
-    storm === null ? 0 : clamp((time - storm[0]) / (storm[1] - storm[0]));
-  /** How hard it blows. */
-  const galeAt = (time: number) =>
-    storm === null
-      ? 0
-      : smooth(storm[0] - 1.3, storm[0] + 0.7, time) *
-        (1 - smooth(storm[1] - 0.5, storm[1] + 1.1, time));
-  /** Where the prints fill at this moment, see `fills`. */
-  const frontAt = (time: number): readonly [number, number] => {
-    const wide = Math.max(8, all.right - all.left);
-    return [
-      all.left +
-        wide * ((filledAt(time) * 1.09 - (UNEVEN + 0.09) / 2) / (1 - UNEVEN)),
-      wide * 0.2,
-    ];
-  };
-  /** The low sun reaches only a part of the number, then nothing of it. */
+  /** The part of all the time that belongs to the first quiz. */
   const quizShare =
     semester.quizzes.length === 0
       ? 1
       : clamp(
           semester.quizzes[0].seconds / Math.max(1, semester.minutes * 60),
-          0.05,
-          0.95,
+          0.02,
+          1,
         );
-  const edges = (() => {
-    const xs = Array.from(
-      { length: prints },
-      (_, k) => line[k * 3] + 0.25 * line[k * 3 + 1],
-    ).toSorted((a, b) => a - b);
-    const wide = xs[prints - 1] - xs[0];
-    return {
-      shared: xs[Math.min(prints - 1, Math.floor(prints * quizShare))],
-      right: xs[prints - 1] + wide * 0.9 + 60,
-      left: xs[0] - wide * 0.25 - 14,
-    };
-  })();
-  const covers =
-    storm === null ? null : ([storm[0] - 1.1, storm[0] + 0.5] as const);
-  const clears =
-    storm === null
-      ? cloud === null
-        ? null
-        : ([
-            (sectionOf("quiz")?.to ?? 0) - 0.1,
-            (sectionOf("quiz")?.to ?? 0) + 1.3,
-          ] as const)
-      : ([storm[1] - 0.7, storm[1] + 0.8] as const);
-  /** The edge of the cloud: snow on its left is in the sun. Metres. */
-  const edgeAt = (time: number): number => {
-    const comes =
-      cloud === null
-        ? edges.right
-        : mix(
-            edges.right,
-            edges.shared,
-            ease(...cloud, time) - 0.004 * clamp(time - cloud[1], 0, 4),
-          );
-    return covers === null
-      ? comes
-      : mix(comes, edges.left, ease(...covers, time));
+  const sharedAt = (time: number) =>
+    spending === null ? 0 : smooth(...spending, time);
+  /** How much of the light by day is there: for the prints of the record week, and for the part of the first quiz. */
+  const { record } = lapse ?? { record: null };
+  const weekLit = (time: number) =>
+    record === null
+      ? 0
+      : smooth(record[0] - 0.2, record[0] + 0.5, time) *
+        (1 - smooth(record[2] - 0.2, record[2] + 0.6, time));
+  const quiz = sectionOf("quiz");
+  const quizLit = (time: number) =>
+    spending === null || quiz === undefined
+      ? 0
+      : smooth(quiz.from + 0.1, spending[0] + 0.1, time) *
+        (1 - smooth(quiz.to - 0.1, quiz.to + 0.8, time));
+  /** The moment, 0 to 1, in which the print of a right answer is lit: from the left to the right, and not quite in a row. */
+  const moments = Float32Array.from({ length: prints }, (_, index) => {
+    const across =
+      (line[index * 3] - all.left) / Math.max(1, all.right - all.left);
+    return walk.right[index] === 0
+      ? 9
+      : across * (1 - UNEVEN) + UNEVEN * ((index * 0.618) % 1);
+  });
+  const inOrder = moments.filter((moment) => moment < 9).toSorted();
+  const wave = (time: number) =>
+    shining === null || time < shining[0]
+      ? -1
+      : 1.08 * clamp((time - shining[0]) / (shining[1] - shining[0]));
+  const lights = new Float32Array(prints);
+  /** How bright it is in each print; null when there is no light at all. */
+  const lightsAt = (time: number): Float32Array | null => {
+    const [week, quizzed, front] = [weekLit(time), quizLit(time), wave(time)];
+    if (week <= 0 && quizzed <= 0 && front < 0) {
+      return null;
+    }
+    const now = count(time);
+    const reach = sharedAt(time) * quizShare * prints;
+    for (let index = 0; index < prints; index++) {
+      let light = 0;
+      if (
+        week > 0 &&
+        walk.week !== null &&
+        index >= walk.week.from &&
+        index < walk.week.to
+      ) {
+        light = week * clamp((now - index) / 3);
+      }
+      if (quizzed > 0) {
+        light = Math.max(light, quizzed * clamp((reach - index) / 4));
+      }
+      if (front >= 0) {
+        light = Math.max(light, smooth(0, 0.08, front - moments[index]));
+      }
+      lights[index] = light;
+    }
+    return lights;
   };
-  /** How dark the cloud is. */
-  const shadeAt = (time: number) =>
-    (clears === null ? 0 : 1 - smooth(...clears, time)) *
-    (cloud === null ? smooth(...(covers ?? [0, 1]), time) : 1);
 
   /** Weeks since the term began: those of the print that is made. */
   const weekAt = (time: number) =>
@@ -739,19 +724,13 @@ export function createShot(
   const weekly = walk.week;
   const counts = (time: number): Counts => {
     const now = Math.floor(count(time) + 1e-6);
-    const filled = filledAt(time);
-    let gone = 0;
-    let high = fills.length;
-    while (gone < high) {
-      const half = (gone + high) >> 1;
-      if (fills[half] < filled) {
-        gone = half + 1;
-      } else {
-        high = half;
-      }
-    }
+    const front = wave(time);
+    const lit =
+      front < 0
+        ? 0
+        : inOrder.findLastIndex((moment) => moment + 0.04 <= front) + 1;
     return {
-      answers: now,
+      answers: walk.answers[now],
       week:
         weekly === null
           ? 0
@@ -760,8 +739,8 @@ export function createShot(
         wrong: ring === null ? 0 : clamp(now, ring.from, ring.out) - ring.from,
         correct: ring === null ? 0 : clamp(now, ring.out, ring.to) - ring.out,
       },
-      left: prints - (filled >= 1 ? wrongs[prints] : gone),
-      over: filled >= 1 || storm === null,
+      share: sharedAt(time),
+      right: Math.round((semester.correct * lit) / Math.max(1, inOrder.length)),
       month: monthOf(time),
     };
   };
@@ -804,8 +783,8 @@ export function createShot(
   const figuresAt = (time: number): Figures => {
     people.clear();
     if (time > 0 && time < inside + 0.6) {
-      if (lapse !== null && time > lapse.starts && time < lapse.to) {
-        people.rush(time, lapse.runAt, stepsAt);
+      if (lapse !== null && time > lapse.from && time < lapse.to) {
+        people.rush(time, stepsAt);
       } else {
         people.add(stepsAt(time), speedAt(time), {
           look:
@@ -862,24 +841,15 @@ export function createShot(
       lapse !== null && time > lapse.from && time < lapse.to
         ? lapse.lightAt(time, hourAt(lapse.from), plain)
         : plain;
-    // After the storm the sun is warm: it catches the prints that are left.
-    const warm =
-      answered === undefined || storm === null
-        ? 0
-        : smooth(storm[1] - 0.7, storm[1] + 0.5, time) *
-          (1 - smooth(answered.to - 0.2, answered.to + 1.4, time));
-    if (warm > 0) {
-      light = {
-        ...light,
-        source: light.source.map(
-          (value, k) => value * mix(1, WARM[k], warm),
-        ) as Vec3,
-      };
-    }
-    // Under the cloud the driven snow is brighter than the field.
-    const gale = galeAt(time);
-    if (gale > 0) {
-      return veiled(light, 1, mix(1, 1.12, gale), 0.3 * gale);
+    // Under a cloud one sees the light in the prints by day.
+    const dim = Math.max(weekLit(time), quizLit(time));
+    if (dim > 0) {
+      light = veiled(
+        light,
+        mix(1, DIM[0], dim),
+        mix(1, DIM[1], dim),
+        0.3 * dim,
+      );
     }
     return light;
   };
@@ -931,29 +901,24 @@ export function createShot(
       night: darkness,
     } = lightNow(time, waits);
     const passes = lapse !== null && time > lapse.from && time < lapse.to;
-    const presses = passes ? mix(PRESS, HASTY, lapse.runAt(time).hasty) : PRESS;
     return {
       time: time + idle + over,
       camera: cameraOf(poseAt(time)),
       now,
       // By the steps of that time, not by the speed: when the walk gets faster, no print may rise again.
-      press: clamp(now - count(time - presses), 0.75, prints),
+      press: clamp(now - count(time - PRESS), ...SINKS),
       others: joined(time),
       week: mix(walk.kind[index * 4 + 2], walk.weeks, now >= prints ? 1 : 0),
-      filled: filledAt(time),
-      gale: galeAt(time),
-      front: frontAt(time),
+      lights: lightsAt(time),
       flakes: flakesAt(time),
-      cloud: {
-        edge: edgeAt(time),
-        dark: shadeAt(time),
-        drifts: passes
-          ? 0.55 *
-            smooth(lapse.from, lapse.from + 1, time) *
-            (1 - smooth(lapse.to - 1, lapse.to, time))
-          : 0,
-      },
-      hasty: passes,
+      clouds: passes
+        ? 0.55 *
+          smooth(lapse.from, lapse.from + 1, time) *
+          (1 - smooth(lapse.to - 1, lapse.to, time))
+        : 0,
+      hasty:
+        passes ||
+        (hours !== undefined && time > hours.from && time < hours.to + 1),
       light,
       source,
       sky,

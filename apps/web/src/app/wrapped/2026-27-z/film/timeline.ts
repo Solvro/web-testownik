@@ -7,9 +7,9 @@ export type SectionId =
   | "week"
   | "whole"
   | "quiz"
-  | "answers"
   | "hours"
   | "others"
+  | "answers"
   | "rank"
   | "night";
 
@@ -31,10 +31,10 @@ export interface Counts {
   week: number;
   /** Of the hardest question, so far. */
   asked: { wrong: number; correct: number };
-  /** Answers whose prints the storm has left. */
-  left: number;
-  /** Whether the storm is over. */
-  over: boolean;
+  /** Of the time for the first quiz, 0 to 1. */
+  share: number;
+  /** Right answers whose prints are lit. */
+  right: number;
   /** Month of the time-lapse, 0 is January; null when nobody knows it. */
   month: number | null;
 }

@@ -72,9 +72,9 @@ const FACTS = [
   "week",
   "whole",
   "quiz",
-  "answers",
   "hours",
   "others",
+  "answers",
   "rank",
 ] as const satisfies SectionId[];
 
@@ -240,7 +240,6 @@ export function Film({
     const blocks = new Map(parts.map((id) => [id, find(id)]));
     const opening = find("opening");
     const [askedWrong, askedRight] = [find("asked-wrong"), find("asked-right")];
-    const percent = find("percent");
     const bars = [...(barRef.current?.children ?? [])] as HTMLElement[];
     const labels = [...(hoursRef.current?.children ?? [])] as HTMLElement[];
 
@@ -381,12 +380,11 @@ export function Film({
             bar.style.scale = `${clamp((time - from) / (to - from)).toFixed(4)} 1`;
           }
         }
-        const { asked, over } = counts;
+        const { asked } = counts;
         show(askedWrong, asked.wrong > 0 ? 1 : 0);
         write(askedWrong, times(asked.wrong, "źle"));
         show(askedRight, asked.correct > 0 ? 1 : 0);
         write(askedRight, times(asked.correct, "dobrze"));
-        show(percent, over ? 1 : 0);
         const hours = sections.find(({ id }) => id === "hours");
         const posts = walk.field.hours?.posts;
         if (hours !== undefined && posts !== undefined) {
@@ -1179,7 +1177,6 @@ export function Film({
               </span>
               {fact.below === undefined ? null : (
                 <span
-                  data-words={id === "answers" ? "percent" : undefined}
                   className={
                     id === "rank"
                       ? unit

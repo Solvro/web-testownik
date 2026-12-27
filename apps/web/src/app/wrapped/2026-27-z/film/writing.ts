@@ -2,7 +2,6 @@ import type { Semester } from "../story/semester";
 import { onLane } from "./field";
 import type { Line, Point } from "./lines";
 import { STEP, curve, drift, join, lengthOf, resample } from "./lines";
-import { clamp } from "./math";
 import type { Layout, PlacedGlyph } from "./places";
 import { layOut, wordsOf } from "./places";
 
@@ -16,8 +15,12 @@ const FIRST = 6;
 const VERGE = 3.6;
 /** Down the lane and out of it: the direction of the first step, radians. */
 export const LEAVES = -0.36;
-/** So many times over every stroke: fewer would not cover it. */
-const LEAST_PASSES = 3;
+/** Metres between two prints on a stroke, and how far beside its middle each way over it goes, there and back in turn. */
+const TREAD = 0.52;
+const PASSES = [0, 1, -1, 0.5, -0.5] as const;
+/** Height of a digit, metres, and half the width of a stroke, as a share of that. */
+const SIZE = 6.6;
+const APART = 0.058;
 /** The way straight out of the circle. */
 const MOST_OUT = 5;
 
@@ -26,8 +29,6 @@ type Random = () => number;
 /** `count` steps along `line`. */
 export interface Leg {
   line: Line;
-  /** The way of the one who writes: along the middle of a stroke, whose prints lie on both sides of it. */
-  tip: Line;
   count: number;
   /** Every step sits where it should. */
   exact?: boolean;
@@ -51,179 +52,53 @@ export interface Way {
 
 export interface Written extends Way {
   text: { left: number; right: number; top: number; bottom: number };
-  size: number;
-  layout: Layout;
-  /** Whether "h" or "min" is written too. */
-  unit: boolean;
-  /** How much corners are cut, in points of the line. */
-  round: number;
-  /** Half the width of a stroke. */
-  half: number;
 }
 
-/** A line that is walked once: whoever walks it is where the writing is. */
-const once = (line: Line, count: number, more: Partial<Leg> = {}): Leg => ({
-  line,
-  tip: line,
-  count,
-  ...more,
-});
-
-/** Height of a digit: grows slowly, so that more answers make it bolder. */
-function wantedSize(answers: number): number {
-  const powers: [number, number][] = [
-    [Math.log(100), Math.log(4.5)],
-    [Math.log(2400), Math.log(10.2)],
-    [Math.log(42_000), Math.log(18)],
-  ];
-  const at = Math.log(answers);
-  const [low, high] = at < powers[1][0] ? powers : powers.slice(1);
-  const share = (at - low[0]) / (high[0] - low[0]);
-  return Math.exp(low[1] + (high[1] - low[1]) * share);
-}
-
-/** Walks strokes the way people do: along each other's tracks, but not exactly. */
+/** Walks strokes the way people do: along their own tracks, but not exactly. */
 class Walker {
-  readonly lines: Line[] = [];
-  readonly tips: Line[] = [];
+  private readonly lines: Line[] = [];
+  /** Steps that the way so far takes. */
+  steps = 0;
 
-  constructor(
-    private readonly half: number,
-    private readonly size: number,
-    private readonly random: Random,
-    private readonly normal: Random,
-  ) {}
+  constructor(private readonly normal: Random) {}
 
-  private add(line: Line, tip = line): void {
-    this.lines.push(line);
-    this.tips.push(tip);
-  }
-
-  /** One way along a line, `offset` gives metres to its left at each point. */
-  private pass(
-    line: Line,
-    from: number,
-    to: number,
-    offset: (at: number) => number,
-    tip: readonly [number, number] | null = null,
-  ): void {
-    const count = Math.max(2, Math.round(Math.abs(to - from)));
-    const x = new Float32Array(count);
-    const y = new Float32Array(count);
-    const ahead = { x: new Float32Array(count), y: new Float32Array(count) };
-    const last = line.x.length - 1;
+  /** One way along a line, `off` metres to its left. */
+  private pass(line: Line, back: boolean, off: number, wide: number): void {
+    const count = line.x.length;
+    const sway = drift(count, 9, this.normal);
+    const way = { x: new Float32Array(count), y: new Float32Array(count) };
     for (let index = 0; index < count; index++) {
-      const share = index / (count - 1);
-      const at = from + (to - from) * share;
-      const inside = Math.min(last, Math.max(0, Math.round(at)));
-      const a = Math.max(0, inside - 2);
-      const b = Math.min(last, inside + 2);
-      const norm =
-        Math.hypot(line.x[b] - line.x[a], line.y[b] - line.y[a]) || 1;
-      const dx = (line.x[b] - line.x[a]) / norm;
-      const dy = (line.y[b] - line.y[a]) / norm;
-      const beyond = (at - inside) * STEP;
-      const off = offset(inside);
-      x[index] = line.x[inside] + dx * beyond - dy * off;
-      y[index] = line.y[inside] + dy * beyond + dx * off;
-      if (tip !== null) {
-        const now = clamp(tip[0] + (tip[1] - tip[0]) * share, 0, last);
-        const low = Math.min(last - 1, Math.floor(now));
-        ahead.x[index] =
-          line.x[low] + (line.x[low + 1] - line.x[low]) * (now - low);
-        ahead.y[index] =
-          line.y[low] + (line.y[low + 1] - line.y[low]) * (now - low);
-      }
+      const at = back ? count - 1 - index : index;
+      const [a, b] = [Math.max(0, at - 2), Math.min(count - 1, at + 2)];
+      const [dx, dy] = [line.x[b] - line.x[a], line.y[b] - line.y[a]];
+      const aside =
+        (off + sway[at] * wide) / Math.max(1e-6, Math.hypot(dx, dy));
+      way.x[index] = line.x[at] - dy * aside;
+      way.y[index] = line.y[at] + dx * aside;
     }
-    this.add({ x, y }, tip === null ? undefined : ahead);
+    this.lines.push(way);
   }
 
-  /** A thin way: one line of steps. */
-  go(points: readonly Point[], wide = 0.12): void {
+  /** A way that is walked once. */
+  go(points: readonly Point[], wide = 0.05): void {
     const line = resample(points);
-    if (line.x.length < 2) {
-      return;
+    if (line.x.length >= 2) {
+      this.pass(line, false, 0, wide);
+      this.steps += lengthOf(points) / STRIDE;
     }
-    const lane = this.normal() * wide;
-    const sway = drift(line.x.length, 9, this.normal);
-    this.pass(line, 0, line.x.length - 1, (at) => lane + sway[at] * wide);
   }
 
-  /**
-   * Fills a stroke from its beginning to its end, as a brush does: a few steps
-   * there, nearly as many back, always a little further. A few favourite lanes
-   * take most of the steps and get trodden down, the rest fills the space
-   * between.
-   */
-  fill(points: readonly Point[], metres: number): void {
-    const { half, random, normal } = this;
+  /** A stroke: there and back, and there again, beside each other. */
+  tread(points: readonly Point[], apart: number): void {
     const line = resample(points);
-    const last = line.x.length - 1;
-    const reach = Math.min(last, Math.max(2.4, this.size * 0.3) / STEP);
-    const laps = Math.max(
-      1,
-      Math.round(((metres / STEP) * (last + reach)) / (2 * reach * last)),
-    );
-    const slow = Math.max(8, Math.round((this.size * 0.11) / STEP));
-    const bend = drift(last + 1, slow, normal);
-    const breathe = drift(last + 1, slow, normal);
-    // On a broad stroke nobody keeps to one lane, or it would look combed.
-    const roam = clamp((half - 0.9) / 1.2) * half * 0.27;
-    const often = Math.max(8, Math.round((half * 3) / STEP));
-    const lanes = Array.from(
-      { length: half < 0.3 ? 1 : 2 + Math.floor(random() * 2) },
-      () => ({
-        at: (random() * 2 - 1) * 0.62 * half,
-        sway: drift(last + 1, slow, normal),
-      }),
-    );
-    const walk = (from: number, to: number, tip: readonly [number, number]) => {
-      const own = drift(last + 1, 10, normal);
-      const wander = roam > 0 ? drift(last + 1, often, normal) : null;
-      const lane = lanes[Math.floor(random() * lanes.length)];
-      const beaten = random() < 0.58;
-      const free = (random() + random() - 1) * half * 1.05;
-      this.pass(
-        line,
-        from,
-        to,
-        (at) =>
-          bend[at] * half * 0.26 +
-          (wander === null ? 0 : wander[at] * roam) +
-          (beaten
-            ? lane.at + lane.sway[at] * half * 0.2 + own[at] * 0.09
-            : free * (1 + 0.16 * breathe[at]) + own[at] * (0.1 + 0.06 * half)),
-        tip,
-      );
-    };
-    const every = (last + reach) / laps;
-    /** Nobody turns at the same place twice, and the ends are not cut off straight. */
-    const turn = (at: number) =>
-      at <= 0
-        ? -(random() ** 2) * 4 * (half > 0.3 ? 1 : 0.4)
-        : at >= last
-          ? last + random() ** 2 * 6 - 1
-          : clamp(at + (random() - 0.5) * Math.min(6, reach * 0.4), 0, last);
-    let from = 0;
-    let tip = 0;
-    for (let lap = 0; lap < laps; lap++) {
-      const start = (lap + 0.5) * every - reach;
-      const further = Math.min(last, start + reach);
-      const far = turn(further);
-      const back = turn(start + every);
-      const middle = tip + (further - tip) * 0.6;
-      walk(from, far, [tip, middle]);
-      walk(far, lap === laps - 1 ? Math.max(0, start) : back, [
-        middle,
-        further,
-      ]);
-      from = lap === laps - 1 ? from : back;
-      tip = further;
+    for (const [pass, off] of PASSES.entries()) {
+      this.pass(line, pass % 2 === 1, off * apart, 0.05);
     }
+    this.steps += (lengthOf(points) * PASSES.length) / TREAD;
   }
 
   leg(count: number): Leg {
-    return { line: join(this.lines), tip: join(this.tips), count };
+    return { line: join(this.lines), count };
   }
 }
 
@@ -232,7 +107,7 @@ function between([ax, ay]: Point, [bx, by]: Point, size: number): Point[] {
   // Sags below the base line, as handwriting does.
   return [0, 0.15, 0.32, 0.5, 0.68, 0.85, 1].map((t) => [
     ax + (bx - ax) * t,
-    ay + (by - ay) * t - size * 0.06 * Math.sin(Math.PI * t) ** 0.8,
+    ay + (by - ay) * t - size * 0.13 * Math.sin(Math.PI * t) ** 0.8,
   ]);
 }
 
@@ -288,12 +163,6 @@ function routeOf(
   return { parts, leave, from: foot, to: leave.at(-1) ?? end };
 }
 
-const lengthOfRoute = ({ parts, leave }: Route) => ({
-  thin:
-    lengthOf(leave) + parts.reduce((sum, { way }) => sum + lengthOf(way), 0),
-  strokes: parts.reduce((sum, { stroke }) => sum + lengthOf(stroke), 0),
-});
-
 /** The circle of the hardest question: how large, and how many times round. */
 function circleOf(wrong: number, size: number) {
   const around = wrong * STRIDE;
@@ -343,7 +212,9 @@ function begin(
     from[0] + first * STRIDE * 0.995,
     from[1] + first * STRIDE * 0.1,
   ];
-  const legs = [once(resample(curve(from, LEAVES, ends, 0, 0.4)), first)];
+  const legs: Leg[] = [
+    { line: resample(curve(from, LEAVES, ends, 0, 0.4)), count: first },
+  ];
   if (wrong === 0) {
     return { legs, ring: null, glyphs: 1, ends };
   }
@@ -351,8 +222,8 @@ function begin(
   const [x, y] = [ends[0], ends[1] + radius];
   const out: Point = [ends[0] + Math.max(0.5, correct) * STRIDE, ends[1]];
   legs.push(
-    once(circle(x, y, radius, laps, normal), wrong, { exact: true }),
-    once(straight(ends, out), correct, { exact: true }),
+    { line: circle(x, y, radius, laps, normal), count: wrong, exact: true },
+    { line: straight(ends, out), count: correct, exact: true },
   );
   return {
     legs,
@@ -422,166 +293,110 @@ const boxOf = ({ left, right, top, bottom }: Layout, half: number) => ({
 export const writesNumber = (semester: Semester): boolean =>
   semester.answers >= MIN_TO_WRITE;
 
-/** The number, written from the left to the right in one walk. */
+/**
+ * The number, written from the left to the right in one walk. Somebody treads all of it,
+ * step by step, and one sees each of them: so it has as many prints as that takes,
+ * however many answers there are, but never more than answers.
+ */
 export function write(
   semester: Semester,
   random: Random,
   normal: Random,
 ): Written {
-  const count = semester.answers;
-  const wanted = wantedSize(count);
-  /** All ways for digits of this size; strokes count once. */
-  const plan = (
+  const { answers } = semester;
+  /** The whole walk with digits of this size. */
+  const walked = (
     words: [string, string],
     size: number,
     single: boolean,
-    chance = () => 0.5,
+    chance: Random,
+    sway: Random,
   ) => {
     const layout = layOut(words, size, chance);
     const routes = layout.glyphs.map((glyph) => routeOf(glyph, size, single));
     const box = boxOf(layout, 0);
     const start = gateOf(box, roomBefore(semester, size), size);
-    const home = underline(
-      (routes.at(-1) ?? routes[0]).to,
-      box,
-      laneOf(start),
-      size,
+    const { legs, ring, glyphs, ends } = begin(semester, start, size, sway);
+    for (const [index, { parts, leave, from }] of routes.entries()) {
+      const walker = new Walker(sway);
+      walker.go(
+        index === 0
+          ? curve(ends, 0, from, Math.PI * 0.12, 0.36)
+          : between(routes[index - 1].to, from, size),
+      );
+      for (const { way, stroke } of parts) {
+        if (way.length > 1) {
+          walker.go(way);
+        }
+        if (single) {
+          walker.go(stroke);
+        } else {
+          walker.tread(stroke, size * APART);
+        }
+      }
+      if (leave.length > 1) {
+        walker.go(leave);
+      }
+      legs.push(walker.leg(Math.round(walker.steps)));
+    }
+    const last = new Walker(sway);
+    last.go(
+      underline((routes.at(-1) ?? routes[0]).to, box, laneOf(start), size),
     );
-    const lengths = routes.map((route) => lengthOfRoute(route));
-    const links = routes.map(({ from }, index) =>
-      index === 0 ? [] : between(routes[index - 1].to, from, size),
-    );
-    return { layout, routes, start, home, lengths, links };
-  };
-  const steps = (
-    parts: ReturnType<typeof plan>,
-    passes: number,
-    normally: Random,
-  ) => {
-    const { legs, ends } = begin(
-      semester,
-      parts.start,
-      parts.layout.size,
-      normally,
-    );
-    const begun = legs.reduce((sum, leg) => sum + leg.count, 0);
-    const thin =
-      Math.hypot(
-        parts.routes[0].from[0] - ends[0],
-        parts.routes[0].from[1] - ends[1],
-      ) *
-        1.05 +
-      lengthOf(parts.home) +
-      parts.links.reduce((sum, link) => sum + lengthOf(link), 0) +
-      parts.lengths.reduce((sum, { thin: own }) => sum + own, 0);
-    const strokes = parts.lengths.reduce(
-      (sum, { strokes: own }) => sum + own,
-      0,
-    );
+    legs.push(last.leg(Math.round(last.steps)));
     return {
-      begun,
-      thin,
-      strokes,
-      needs: begun + (thin + strokes * passes) / STRIDE,
+      legs,
+      ring,
+      glyphs,
+      layout,
+      needs: legs.reduce((sum, { count }) => sum + count, 0),
     };
   };
-  /** The largest digits that so many steps can write. */
+  /** The largest digits that so many steps can write; a few are left for what is not quite straight. */
   const largest = (words: [string, string], single: boolean) => {
-    let low = 1;
-    let high = wanted;
-    for (let round = 0; round < 14; round++) {
-      const size = round === 0 ? high : (low + high) / 2;
-      const { needs } = steps(
-        plan(words, size, single),
-        single ? 1 : LEAST_PASSES,
+    const fits = (size: number) =>
+      walked(
+        words,
+        size,
+        single,
+        () => 0.5,
         () => 0,
-      );
-      if (needs <= count) {
-        low = size;
-        if (round === 0) {
-          break;
-        }
-      } else {
-        high = size;
-      }
+      ).needs <=
+      answers * 0.95 - 2;
+    if (fits(SIZE)) {
+      return SIZE;
+    }
+    let [low, high] = [1, SIZE];
+    for (let round = 0; round < 12; round++) {
+      const size = (low + high) / 2;
+      [low, high] = fits(size) ? [size, high] : [low, size];
     }
     return low;
   };
   const words = wordsOf(semester);
   const bare: [string, string] = [words[0], ""];
   const choices = [
-    { words, single: false, least: wanted * 0.8 },
-    { words, single: true, least: 5.2 },
+    { words, single: false, least: SIZE * 0.6 },
+    { words: bare, single: false, least: SIZE * 0.55 },
     { words: bare, single: true, least: 0 },
-  ];
-  const chosen = choices
-    .map((choice) => ({
-      ...choice,
-      size: largest(choice.words, choice.single),
-    }))
-    .find(({ size, least }) => size >= least) ?? {
-    ...choices[2],
-    size: largest(bare, true),
-  };
-  const { size, single } = chosen;
-  const parts = plan(chosen.words, size, single, random);
-  const { layout, routes, start, home, lengths, links } = parts;
-  const { legs, ring, glyphs, ends } = begin(semester, start, size, normal);
-  const { begun, thin, strokes } = steps(parts, 1, () => 0);
-  const metres = single ? strokes : (count - begun) * STRIDE - thin;
-  const lanes = metres / strokes;
-  const half = single
-    ? 0.1
-    : Math.min(
-        size * 0.076 * clamp(lanes / 13, 0.6, 1),
-        Math.max(0.1, lanes * 0.085 - 0.06),
-      );
-
-  let left = count - begun - Math.round(lengthOf(home) / STRIDE);
-  const total = thin - lengthOf(home) + metres;
-  /** A few prints more or less here do no harm. */
-  const perMetre = left / total;
-  for (const [index, { parts: ways, leave, from }] of routes.entries()) {
-    const walker = new Walker(half, size, random, normal);
-    const enter =
-      index === 0 ? curve(ends, 0, from, Math.PI * 0.12, 0.36) : links[index];
-    walker.go(enter);
-    let own = lengthOf(enter) + lengths[index].thin;
-    for (const { way, stroke } of ways) {
-      if (way.length > 1) {
-        walker.go(way, 0.12 + half * 0.3);
-      }
-      const share = (metres * lengthOf(stroke)) / strokes;
-      own += share;
-      if (single) {
-        walker.go(stroke, 0.06);
-      } else {
-        walker.fill(stroke, share);
-      }
-    }
-    if (leave.length > 1) {
-      walker.go(leave, 0.12 + half * 0.3);
-    }
-    const prints =
-      index === routes.length - 1
-        ? left
-        : Math.min(left, Math.round(own * perMetre));
-    left -= prints;
-    legs.push(walker.leg(prints));
-  }
-  const last = new Walker(half, size, random, normal);
-  last.go(home, 0.08);
-  legs.push(last.leg(count - legs.reduce((sum, leg) => sum + leg.count, 0)));
+  ].map((choice) => ({
+    ...choice,
+    size: largest(choice.words, choice.single),
+  }));
+  const { size, single, ...chosen } =
+    choices.find((choice) => choice.size >= choice.least) ?? choices[2];
+  const { legs, ring, glyphs, layout } = walked(
+    chosen.words,
+    size,
+    single,
+    random,
+    normal,
+  );
   return {
     legs,
     ring,
     glyphs,
-    text: boxOf(layout, half),
-    size,
-    layout,
-    unit: chosen.words[1] !== "" || words[1] === "",
-    round: single ? 1 : 3,
-    half,
+    text: boxOf(layout, single ? 0.2 : size * APART + 0.2),
   };
 }
 
@@ -612,7 +427,7 @@ export function stroll(semester: Semester, normal: Random): Way {
       along += 0.25;
     }
     const line = bendTo(along);
-    legs.push(once(resample(line), left));
+    legs.push({ line: resample(line), count: left });
   }
   return { legs, ring, glyphs };
 }

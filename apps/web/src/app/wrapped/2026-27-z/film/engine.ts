@@ -23,7 +23,11 @@ import {
   GROUND_FRAGMENT,
   HOUSE_FRAGMENT,
   HOUSE_VERTEX,
+  LAID_FRAGMENT,
+  LAID_VERTEX,
   LAY_FRAGMENT,
+  LIGHTS_FRAGMENT,
+  LIGHTS_VERTEX,
   LOOM_FRAGMENT,
   LOOM_VERTEX,
   PRINT_FRAGMENT,
@@ -47,15 +51,12 @@ export interface Scene {
   others: number;
   /** Week of the term, for the snow that fell on older prints. */
   week: number;
-  /** How far the storm has filled the prints of wrong answers, 0 to 1. */
-  filled: number;
-  /** Snow in the air: driven by the storm, and falling. */
-  gale: number;
-  /** Where in the field it is thickest, and how wide: metres to the right, half the width. */
-  front: readonly [number, number];
+  /** How bright a small light is in each print, 0 to 1; null when there is none. */
+  lights: Float32Array | null;
+  /** How much snow falls. */
   flakes: number;
-  /** A large cloud on the right of its edge, metres; how dark; and how many small ones pass. */
-  cloud: { edge: number; dark: number; drifts: number };
+  /** How many small clouds pass. */
+  clouds: number;
   /** The sun moves so fast that its shadows are drawn more often. */
   hasty: boolean;
   light: Vec3;
@@ -469,6 +470,8 @@ export async function createEngine(
   const snow = createProgram(gl, FULL_VERTEX, GROUND_FRAGMENT);
   const dune = createProgram(gl, FULL_VERTEX, DUNE_FRAGMENT);
   const cast = createProgram(gl, CAST_VERTEX, CAST_FRAGMENT);
+  const laid = createProgram(gl, LAID_VERTEX, LAID_FRAGMENT);
+  const lamps = createProgram(gl, LIGHTS_VERTEX, LIGHTS_FRAGMENT);
   const stick = createProgram(gl, STICK_VERTEX, STICK_FRAGMENT);
   const blades = createProgram(gl, GRASS_VERTEX, GRASS_FRAGMENT);
 
@@ -715,8 +718,7 @@ export async function createEngine(
     gl.uniformMatrix3fv(at.uGround, false, view.ground);
     gl.uniform1f(at.uOver, OVER);
     gl.uniform1f(at.uWeek, scene.week);
-    gl.uniform1f(at.uRest, 0.05);
-    gl.uniform1f(at.uFilled, scene.filled);
+    gl.uniform1f(at.uRest, 0.022);
     // From far away a pixel averages rim and sole; deeper prints make up for it.
     const reach = reachOf(scene.camera);
     const deep = 1 + 0.5 * clamp((reach - 8) / 60);
@@ -886,9 +888,9 @@ export async function createEngine(
       gl.uniform2f(cast.at.uTexel, (wide0 * 2) / width, (high0 * 2) / tall);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.DST_COLOR, gl.ZERO);
-      drawSticks(cast.at.uThick, tall / (high0 * 2), ({ tree }) => {
+      drawSticks(cast.at.uThick, tall / (high0 * 2), ({ tree, watched }) => {
         if (tree === null) {
-          return true;
+          return !watched;
         }
         const [x, y, high] = tree;
         const [toX, toY] = [0, 1].map((k) => (-light[k] / light[2]) * high);
@@ -944,7 +946,7 @@ export async function createEngine(
         scene.light.map((value) => value.toFixed(3)),
         scene.camera.at,
         scene.windows,
-        scene.cloud,
+        scene.clouds,
       ]);
       shadeShare = 1;
       nextView = null;
@@ -1010,16 +1012,71 @@ export async function createEngine(
     const width = Math.max(64, Math.round(refWide * 0.65));
     const tall = Math.max(64, Math.round(refTall * 0.65));
     const mask = maskOf(width, tall);
-    if (scene.figures.count === 0 && golem.place() === null) {
-      return mask;
-    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, mask.target);
     gl.viewport(0, 0, width, tall);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     person.shadow(scene, view, mask);
     golem.shadow(scene, view);
+    // The shadows that show the hours grow with the sun, as evenly as that goes down.
+    gl.bindFramebuffer(gl.FRAMEBUFFER, mask.target);
+    gl.viewport(0, 0, width, tall);
+    gl.useProgram(laid.program);
+    gl.uniformMatrix3fv(laid.at.uGround, false, view.ground);
+    gl.uniform3fv(laid.at.uLight, scene.light);
+    const metre = (reachOf(scene.camera) * view.tanY * 2) / tall;
+    gl.uniform2f(laid.at.uTexel, metre, metre);
+    gl.enable(gl.BLEND);
+    gl.blendEquation(gl.MAX);
+    drawSticks(laid.at.uThick, 600, ({ watched }) => watched);
+    gl.blendEquation(gl.FUNC_ADD);
+    gl.disable(gl.BLEND);
     return mask;
+  };
+
+  /** The ground in the picture of the heights that is there now. */
+  let projection: number[] = [];
+  const lightsOf = sized(gl.RG8);
+  const lightArray = gl.createVertexArray();
+  const lightBuffer = gl.createBuffer();
+  gl.bindVertexArray(lightArray);
+  gl.bindBuffer(gl.ARRAY_BUFFER, mine.buffers[0]);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+  gl.vertexAttribDivisor(0, 1);
+  gl.bindBuffer(gl.ARRAY_BUFFER, lightBuffer);
+  gl.bufferData(gl.ARRAY_BUFFER, walk.count * 4, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 0, 0);
+  gl.vertexAttribDivisor(1, 1);
+  gl.bindVertexArray(null);
+  /** The light in the prints, over the picture of their heights. */
+  const drawLights = (
+    { lights }: Scene,
+    across: number,
+    tall: number,
+    pixel: number,
+  ) => {
+    if (lights === null) {
+      return null;
+    }
+    const into = lightsOf(across, tall);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, into.target);
+    gl.viewport(0, 0, across, tall);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.useProgram(lamps.program);
+    gl.uniformMatrix3fv(lamps.at.uGround, false, projection);
+    gl.uniform1f(lamps.at.uOver, OVER);
+    gl.uniform1f(lamps.at.uPixel, pixel);
+    gl.bindBuffer(gl.ARRAY_BUFFER, lightBuffer);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, lights);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.bindVertexArray(lightArray);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, walk.count);
+    gl.disable(gl.BLEND);
+    return into.map;
   };
 
   // The house needs smooth edges and a depth: it has a small picture of its own.
@@ -1359,7 +1416,6 @@ export async function createEngine(
   let drawnMap: WebGLTexture | null = null;
   let drawnReach = 0;
   let heightEmpty = false;
-  let projection: number[] = [];
   /** Whether every corner of the ground seen now still sits inside the stored height map's guard band. */
   const coversView = (camera: Camera, view: View): boolean => {
     if (projection.length !== 9) {
@@ -1414,9 +1470,7 @@ export async function createEngine(
       Math.round((refWide * 0.86 * OVER) / 4) * 4,
       Math.round((refTall * 0.86 * OVER) / 4) * 4,
     );
-    const walked = [scene.now, scene.others, scene.week, scene.filled].join(
-      " ",
-    );
+    const walked = [scene.now, scene.others, scene.week].join(" ");
     const drew = drawing.version;
     const sameContent =
       map.map === drawnMap &&
@@ -1450,6 +1504,13 @@ export async function createEngine(
       }
     }
 
+    const glows = drawLights(
+      scene,
+      map.width >> 1,
+      map.height >> 1,
+      (reach * view.tanY * 2) / refTall,
+    );
+
     // The figures first: all scenes keep them in one and the same array.
     const falls = drawFall(scene, view);
     if (village !== null && scene.lamps !== null) {
@@ -1475,11 +1536,13 @@ export async function createEngine(
       ["uShadeB", shades[1].map],
       ["uMask", falls.map],
       ["uMacro", macroMap],
+      ["uLights", glows ?? micro],
     ].entries()) {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, value);
       gl.uniform1i(at[name as string], unit);
     }
+    gl.uniform1f(at.uLit, glows === null ? 0 : 1);
     ground.bind(at, 7, scene.light);
     // Bind opaque foreground sheets (units 13 & 14) so GROUND skips pixels fully covered by people or houses.
     gl.activeTexture(gl.TEXTURE13);
@@ -1524,10 +1587,7 @@ export async function createEngine(
     gl.uniform1f(at.uShare, shadeShare);
     gl.uniform1f(at.uGrain, scene.grain);
     gl.uniform1f(at.uHaze, scene.haze);
-    gl.uniform1f(
-      at.uMasked,
-      scene.figures.count > 0 || golem.place() !== null ? 1 : 0,
-    );
+    gl.uniform1f(at.uMasked, 1);
     locate(at);
     gl.bindVertexArray(empty);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

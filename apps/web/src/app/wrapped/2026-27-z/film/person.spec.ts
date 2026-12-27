@@ -419,10 +419,12 @@ describe("person", () => {
       if (before !== null) {
         const now = [(here[0] - before[0]) / dt, (here[1] - before[1]) / dt];
         // Metres a second, and how much of them changes from one picture to the next: they brake in a turn.
-        expect(Math.hypot(...now)).toBeLessThan(17);
+        // The longest stride is 0.75 m, at 36 steps a second.
+        expect(Math.hypot(...now)).toBeLessThan(28);
         if (speed !== null) {
+          // The sharpest corners of the digits take 10.5; turning on the spot at full run would be 20 and more.
           expect(Math.hypot(now[0] - speed[0], now[1] - speed[1])).toBeLessThan(
-            4.5,
+            12,
           );
         }
         speed = now;

@@ -41,13 +41,11 @@ export const PRINT_VERTEX = /* glsl */ `
 precision highp float;
 layout(location=0) in vec4 aPlace;
 layout(location=1) in vec4 aKind;
-uniform mat3 uGround; uniform float uOver, uNow, uPress, uWeek, uRest, uFirst, uTight, uBoot, uFilled;
+uniform mat3 uGround; uniform float uOver, uNow, uPress, uWeek, uRest, uFirst, uTight, uBoot;
 out vec3 vAt; out vec4 vOwn; out vec2 vIn, vOn; out float vDeep, vPress, vSoft, vTrod;
 const vec2 HALF=vec2(.4,.3);
 void main(){
   vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
-  // A wrong answer has the moment in its mark in which the storm fills a part of it: 2 is the first one, 3 the last.
-  float wrong=step(1.5,abs(aPlace.w)), full=wrong*.56*smoothstep(0.,.09,uFilled*1.09-abs(aPlace.w)+2.), clear=(1.-wrong)*uFilled;
   // Crumbs lie far from the boot. Where they are too small to see, or trodden
   // down, there is no need to draw their part of the picture.
   vec2 tight=mix(vec2(1.),vec2(.54,.42),max(uTight,smoothstep(.12,.4,aKind.w)));
@@ -62,7 +60,7 @@ void main(){
   vAt=vec3(c.x*.5+.5,(c.y*sign(aPlace.w))*.5+.5,floor(aKind.x)); vOn=p;
   float snow=max(0.,uWeek-aKind.z)*uRest;           // new snow since then
   float own=uFirst+float(gl_InstanceID);
-  vSoft=snow*(1.-.8*clear)+full*1.6; vDeep=aKind.y*exp(-snow*(1.-clear)*.6)*(1.+.22*clear)*(1.-full)*(1.-full);
+  vSoft=snow; vDeep=aKind.y*exp(-snow*.6);
   vPress=clamp((uNow-own)/uPress,0.,1.);
   vTrod=aKind.w;
 }`;
@@ -142,7 +140,7 @@ uniform mat3 uGround; uniform vec3 uCam, uRight, uUp, uForward; uniform vec2 uTa
 uniform float uOver, uTime, uExposure, uRelief, uSteps, uNightly, uRefTall, uHasPrints;
 uniform vec3 uLight, uHorizon, uSource, uSky;         // direction, sun or moon, sky
 uniform vec4 uBoxA, uBoxB; uniform float uShare;      // two maps of what is large, one a moment older: centre, half size
-uniform float uGrain, uHaze, uMasked; uniform sampler2D uCoverA, uCoverB;
+uniform float uGrain, uHaze, uMasked, uLit; uniform sampler2D uLights, uCoverA, uCoverB;
 uniform vec4 uCoverBoxA, uCoverBoxB;
 
 ${NOISE}
@@ -319,7 +317,12 @@ void main(){
   }
   c+=albedo*vec3(1.,.56,.22)*large.b*large.b*8.*(.6+.4*open);   // from the windows
   // From high up in the middle of the day, trodden snow needs more of its blue to be read.
-  c*=1.-vec3(.50,.40,.27)*cover*smoothstep(.022,.055,px)*(1.-uNightly);
+  c*=1.-vec3(.62,.50,.34)*cover*smoothstep(.022,.055,px)*(1.-uNightly);
+  // A small light in a print: it glows inside, and a little of it lies on the snow around.
+  if(uLit>0.){
+    vec2 lamp=texture(uLights,uv).rg; float hot=clamp(lamp.r,0.,1.)*mix(smoothstep(.0,.35,cover),1.,smoothstep(.05,.12,px));
+    c=mix(c,vec3(1.75,.86,.22)*mix(1.,.8,uNightly),hot*.86)+albedo*vec3(1.,.50,.15)*lamp.g*mix(.20,.26,uNightly);
+  }
   // Loose snow that the wind drives over the crust, never in front of prints.
   if(px<.12){
     vec2 q=vec2(dot(p,vec2(.940,-.342)),dot(p,vec2(.342,.940))); q.y+=.35*sin(q.x*.5+uTime*.4);
@@ -513,3 +516,37 @@ void main(){
   dark*=1.-smoothstep(.055,.09,uPixel);
   o=vec4(mix(vec3(1.),vShade,min(dark,.9)),1.);
 }`;
+
+/** The light in the prints: how much each has comes with it. */
+export const LIGHTS_VERTEX = /* glsl */ `
+precision highp float;
+layout(location=0) in vec4 aPlace; layout(location=1) in float aLight;
+uniform mat3 uGround; uniform float uOver, uPixel; out vec2 vIn; out float vLight;
+void main(){
+  vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1., l=c*(.62+uPixel*2.); vIn=l; vLight=aLight; float s=sin(aPlace.z), k=cos(aPlace.z);
+  vec3 q=uGround*vec3(aPlace.xy+vec2(l.x*k-l.y*s,l.x*s+l.y*k),1.); gl_Position=aLight>0.?vec4(q.xy/uOver,0.,q.z):vec4(2.,2.,2.,1.);
+}`;
+
+export const LIGHTS_FRAGMENT = /* glsl */ `
+precision highp float;
+in vec2 vIn; in float vLight; uniform float uPixel; layout(location=0) out vec4 o;
+void main(){
+  // The boot, softer the smaller it is in the picture; and what it throws on the snow.
+  vec2 size=vec2(.19,.085)+uPixel*.55; float d=length(vIn/size), far=length(vIn)/(.62+uPixel*2.);
+  o=vec4(1.-smoothstep(.62,1.12,d),pow(max(1.-far,0.),2.2)*.55,0.,0.)*vLight;
+}`;
+
+/** Sticks as the light lays them on the ground, straight into the picture of all that moves. */
+export const LAID_VERTEX = CAST_VERTEX.replace(
+  "uniform vec4 uShadeBox;",
+  "uniform mat3 uGround;",
+).replace(
+  "gl_Position=vec4((at-uShadeBox.xy)/uShadeBox.zw,0.,1.);",
+  "vec3 q=uGround*vec3(at,1.); gl_Position=vec4(q.xy,0.,q.z);",
+);
+
+export const LAID_FRAGMENT = /* glsl */ `
+precision highp float;
+in vec3 vAt; layout(location=0) out vec4 o;
+${STICKS}
+void main(){ o=vec4(.97*band(vAt.x,vAt.y,vAt.z)); }`;
