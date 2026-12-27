@@ -7,12 +7,14 @@ import { Loader } from "@/components/loader";
 import { Card, CardContent } from "@/components/ui/card";
 import { quizStatsKeys } from "@/hooks/use-quiz-stats";
 import { API_URL } from "@/lib/api";
+import { ApiError } from "@/lib/api-error";
 import { AUTH_COOKIES } from "@/lib/auth/constants";
 import { PermissionAction, hasPermission } from "@/lib/auth/permissions";
 import { getServerCurrentUser } from "@/lib/auth/utils.server";
 import { getQueryClient } from "@/lib/query-client";
 import { QuizService } from "@/services/quiz.service";
 
+import { QuizAccessError } from "../quiz-access-error";
 import { StatsPageClient } from "./client";
 
 export const metadata: Metadata = {
@@ -28,19 +30,29 @@ export default async function StatsPage({
   const user = await getServerCurrentUser();
 
   if (user === null) {
-    throw new Error("Wymagane logowanie (401)");
+    return <QuizAccessError status={401} />;
   }
 
   if (!hasPermission(user.account_type, PermissionAction.VIEW_QUIZ_STATS)) {
-    throw new Error("Brak dostępu (403)");
+    return <QuizAccessError status={403} />;
   }
 
   const queryClient = getQueryClient();
-  await queryClient.fetchQuery({
-    queryKey: quizStatsKeys.metadata(quizId),
-    queryFn: async () =>
-      new QuizService(API_URL, {}, accessToken).getQuizMetadata(quizId),
-  });
+  try {
+    await queryClient.fetchQuery({
+      queryKey: quizStatsKeys.metadata(quizId),
+      queryFn: async () =>
+        new QuizService(API_URL, {}, accessToken).getQuizMetadata(quizId),
+    });
+  } catch (error) {
+    if (
+      error instanceof ApiError &&
+      (error.status === 401 || error.status === 403)
+    ) {
+      return <QuizAccessError status={error.status} />;
+    }
+    throw error;
+  }
 
   await Promise.all([
     queryClient.prefetchQuery({

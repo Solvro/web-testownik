@@ -70,12 +70,12 @@ export function StatisticsPanel({ canManage }: { canManage: boolean }) {
 
   const data = stats.data;
   const totalTokens =
-    Number(data.totals.input_tokens ?? 0) +
-    Number(data.totals.output_tokens ?? 0) +
-    Number(data.totals.cache_read_tokens ?? 0);
-  const events = Number(data.totals.events ?? 0);
-  const problemEvents =
-    Number(data.totals.aborted ?? 0) + Number(data.totals.errors ?? 0);
+    data.totals.input_tokens +
+    data.totals.output_tokens +
+    data.totals.cache_read_tokens +
+    data.totals.cache_write_tokens;
+  const events = data.totals.events;
+  const problemEvents = data.totals.aborted + data.totals.errors;
   const successRate =
     events === 0
       ? null

@@ -18,8 +18,3 @@ export interface JWTPayload {
   account_type: AccountType;
   account_level: AccountLevel;
 }
-
-export interface TokenRefreshResponse {
-  access: string;
-  refresh: string;
-}

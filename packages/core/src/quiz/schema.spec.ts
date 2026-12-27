@@ -16,6 +16,19 @@ describe("validateQuizForm", () => {
     }
   });
 
+  it("should reject a title with only whitespace", () => {
+    const result = validateQuizForm({
+      title: "   ",
+      description: "desc",
+      questions: [],
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error).toBe("Tytuł quizu jest wymagany");
+    }
+  });
+
   it("should return detailed error for missing question text", () => {
     const result = validateQuizForm({
       title: "Title",

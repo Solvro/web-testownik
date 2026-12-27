@@ -7,8 +7,35 @@ import { describe, expect, test } from "vitest";
 import {
   countDataUrlImages,
   extractImagesToUpload,
+  parseQuestion,
   uploadDataUrlImages,
 } from "./import-quiz";
+
+describe("parseQuestion", () => {
+  test("should keep every line of a numbered question", () => {
+    const question = parseQuestion(
+      ["XX01", "1. First line", "Second line", "Answer A", "Answer B"],
+      "001.txt",
+      1,
+    );
+
+    expect(question?.text).toBe("First line\nSecond line");
+    expect(question?.answers.map((answer) => answer.text)).toEqual([
+      "Answer A",
+      "Answer B",
+    ]);
+  });
+
+  test("should keep a number that does not match the filename", () => {
+    const question = parseQuestion(
+      ["XX01", "2. First line", "Second line", "Answer A", "Answer B"],
+      "001.txt",
+      1,
+    );
+
+    expect(question?.text).toBe("2. First line\nSecond line");
+  });
+});
 
 describe("extractImagesToUpload", () => {
   test("should find images in questions and answers", () => {

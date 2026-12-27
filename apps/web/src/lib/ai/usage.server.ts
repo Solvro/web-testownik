@@ -5,6 +5,7 @@ import "server-only";
 import { env } from "@/env";
 import { AI_RESPONSE_HEADERS } from "@/lib/ai/quota";
 import { API_URL } from "@/lib/api";
+import { ApiError } from "@/lib/api-error";
 
 export interface QuotaCheckResult {
   allowed: boolean;
@@ -226,15 +227,23 @@ export async function checkQuota(
       signal: AbortSignal.timeout(5000),
     });
     if (response.status === 403) {
-      const body = (await response.json()) as { code?: string };
-      throw new AIUsageAccessError(
-        body.code === "account_disabled" ? "account_disabled" : "ai_disabled",
-      );
+      const { code } = await ApiError.fromResponse(response);
+      if (code === "account_disabled" || code === "ai_disabled") {
+        throw new AIUsageAccessError(code);
+      }
     }
     if (![200, 409, 429].includes(response.status)) {
       throw new Error(`Quota check failed (${response.status.toString()})`);
     }
-    return (await response.json()) as QuotaCheckResult;
+    // Quota denials are structured decisions. A generic DRF throttle is not one.
+    const decision = (await response.json()) as QuotaCheckResult;
+    if (
+      typeof decision.allowed !== "boolean" ||
+      decision.allowed !== response.ok
+    ) {
+      throw new Error("Invalid quota decision");
+    }
+    return decision;
   } catch (error) {
     if (error instanceof AIUsageAccessError) {
       throw error;

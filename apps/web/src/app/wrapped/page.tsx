@@ -1,18 +1,12 @@
-import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 
-import { WrappedPageClient } from "./client";
+import { currentEdition, withSearchParameters } from "./editions";
 
-export const metadata: Metadata = {
-  title: "Wrapped",
-  description: "Twój semestr w Testowniku - podsumowanie w liczbach.",
-  openGraph: {
-    title: "Testownik Wrapped",
-    description: "Twój semestr w Testowniku - podsumowanie w liczbach.",
-    type: "website",
-    locale: "pl_PL",
-  },
-};
-
-export default function WrappedPage() {
-  return <WrappedPageClient />;
+// Temporary (307) on purpose: the target changes with every edition.
+export default async function WrappedPage({
+  searchParams,
+}: PageProps<"/wrapped">) {
+  // Reading the query first makes this run per request, not at build time.
+  const parameters = await searchParams;
+  redirect(withSearchParameters(currentEdition().path, parameters));
 }

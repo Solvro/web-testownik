@@ -109,7 +109,7 @@ const parseQTemplate = (
   };
 };
 
-const parseQuestion = (
+export const parseQuestion = (
   lines: string[],
   filename: string,
   index: number,
@@ -154,7 +154,10 @@ const parseQuestion = (
   if (filenameNumberMatch !== null) {
     const filenameNumber = filenameNumberMatch[1];
     // Remove the number from the beginning of the question if it matches the filename number
-    const questionNumberMatch = /^0*(\d+)\.\s*(0*\d+\.\s*)?(.*)/.exec(question);
+    // [\s\S] instead of a dot, so the remaining lines of the question are kept
+    const questionNumberMatch = /^0*(\d+)\.\s*(0*\d+\.\s*)?([\s\S]*)/.exec(
+      question,
+    );
     if (questionNumberMatch?.[1] === filenameNumber) {
       question = questionNumberMatch[3];
     }

@@ -110,6 +110,7 @@ export const questionFormSchema = z
 export const quizFormSchema = z.object({
   title: z
     .string()
+    .trim()
     .min(1, { message: "Tytuł quizu jest wymagany" })
     .max(200, { message: "Tytuł quizu nie może przekraczać 200 znaków" }),
   description: z.string(),

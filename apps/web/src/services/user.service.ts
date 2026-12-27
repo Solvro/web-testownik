@@ -13,9 +13,11 @@ import type {
   AIUsageSettingsRow,
   AIUserLimitOverride,
 } from "@/types/ai-admin";
+import type { AIChatConversation, AIChatSummary } from "@/types/ai-chat";
 
 import { BaseApiService } from "./base-api.service";
 import type {
+  ApiPage,
   AuthorizedApp,
   GradesData,
   UserData,
@@ -71,6 +73,30 @@ export class UserService extends BaseApiService {
       overrides_only: overridesOnly,
     });
     return response.data;
+  }
+
+  async getAIChats({
+    limit,
+    offset,
+  }: { limit?: number; offset?: number } = {}): Promise<
+    ApiPage<AIChatSummary>
+  > {
+    const response = await this.get<ApiPage<AIChatSummary>>("ai/chats/", {
+      limit,
+      offset,
+    });
+    return response.data;
+  }
+
+  async getAIChat(conversationId: string): Promise<AIChatConversation> {
+    const response = await this.get<AIChatConversation>(
+      `ai/chats/${encodeURIComponent(conversationId)}/`,
+    );
+    return response.data;
+  }
+
+  async deleteAIChat(conversationId: string): Promise<void> {
+    await this.delete(`ai/chats/${encodeURIComponent(conversationId)}/`);
   }
 
   async getAIModels(): Promise<AIModelsResponse> {
@@ -250,8 +276,13 @@ export class UserService extends BaseApiService {
   /**
    * Send feedback/bug report
    */
-  async sendFeedback(feedbackData: Record<string, unknown>): Promise<object> {
-    const response = await this.post<object>("feedback/send", feedbackData);
+  async sendFeedback(
+    feedbackData: Record<string, unknown>,
+  ): Promise<{ success: string }> {
+    const response = await this.post<{ success: string }>(
+      "feedback/send",
+      feedbackData,
+    );
     return response.data;
   }
 }

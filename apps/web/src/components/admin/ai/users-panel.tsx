@@ -214,8 +214,12 @@ function UserList({
               </span>
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
-              <AccountTypeBadge accountType={user.account_type} />
-              <AccountLevelBadge accountLevel={user.account_level} />
+              {user.account_type !== null && (
+                <AccountTypeBadge accountType={user.account_type} />
+              )}
+              {user.account_level !== null && (
+                <AccountLevelBadge accountLevel={user.account_level} />
+              )}
               {user.has_override ? (
                 <Badge variant="outline">
                   <SlidersHorizontalIcon /> Wyjątek
@@ -270,8 +274,12 @@ function UserUsageDetails({
             </p>
           </div>
           <div className="flex flex-wrap gap-1.5">
-            <AccountTypeBadge accountType={user.account_type} />
-            <AccountLevelBadge accountLevel={user.account_level} />
+            {user.account_type !== null && (
+              <AccountTypeBadge accountType={user.account_type} />
+            )}
+            {user.account_level !== null && (
+              <AccountLevelBadge accountLevel={user.account_level} />
+            )}
             {user.has_override ? (
               <Badge variant="outline">
                 <SlidersHorizontalIcon /> Wyjątek

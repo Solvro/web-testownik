@@ -7,53 +7,51 @@ export interface LinkedProgram {
   uniforms: Record<string, WebGLUniformLocation | null>;
 }
 
-function compileShader(
-  gl: Context,
-  type: number,
-  source: string,
-  label: string,
-): WebGLShader | null {
-  const shader = gl.createShader(type);
-  if (shader === null) {
-    return null;
-  }
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  if (gl.getShaderParameter(shader, gl.COMPILE_STATUS) !== true) {
-    console.error(`${label} shader error:`, gl.getShaderInfoLog(shader));
-    gl.deleteShader(shader);
-    return null;
-  }
-  return shader;
+/** What `KHR_parallel_shader_compile` adds; polling it never blocks. */
+const COMPLETION_STATUS_KHR = 0x91_b1;
+
+interface PendingProgram {
+  program: WebGLProgram;
+  vertexShader: WebGLShader;
+  fragmentShader: WebGLShader;
 }
 
-/** Null on any failure, after releasing partial objects, so the caller can fall back. */
-export function createProgram(
+/** Starts compiling without asking for the result, which would wait for it. */
+function startProgram(
   gl: Context,
   vertexSource: string,
   fragmentSource: string,
-  label: string,
-): LinkedProgram | null {
-  const vertexShader = compileShader(gl, gl.VERTEX_SHADER, vertexSource, label);
-  if (vertexShader === null) {
-    return null;
-  }
-  const fragmentShader = compileShader(
-    gl,
-    gl.FRAGMENT_SHADER,
-    fragmentSource,
-    label,
-  );
-  if (fragmentShader === null) {
+): PendingProgram | null {
+  const vertexShader = gl.createShader(gl.VERTEX_SHADER);
+  const fragmentShader = gl.createShader(gl.FRAGMENT_SHADER);
+  if (vertexShader === null || fragmentShader === null) {
     gl.deleteShader(vertexShader);
+    gl.deleteShader(fragmentShader);
     return null;
   }
   const program = gl.createProgram();
+  gl.shaderSource(vertexShader, vertexSource);
+  gl.shaderSource(fragmentShader, fragmentSource);
+  gl.compileShader(vertexShader);
+  gl.compileShader(fragmentShader);
   gl.attachShader(program, vertexShader);
   gl.attachShader(program, fragmentShader);
   gl.linkProgram(program);
+  return { program, vertexShader, fragmentShader };
+}
+
+function finishProgram(
+  gl: Context,
+  { program, vertexShader, fragmentShader }: PendingProgram,
+  label: string,
+): LinkedProgram | null {
   if (gl.getProgramParameter(program, gl.LINK_STATUS) !== true) {
-    console.error(`${label} program error:`, gl.getProgramInfoLog(program));
+    console.error(
+      `${label} program error:`,
+      gl.getProgramInfoLog(program),
+      gl.getShaderInfoLog(vertexShader),
+      gl.getShaderInfoLog(fragmentShader),
+    );
     gl.deleteProgram(program);
     gl.deleteShader(vertexShader);
     gl.deleteShader(fragmentShader);
@@ -71,6 +69,61 @@ export function createProgram(
     }
   }
   return { program, vertexShader, fragmentShader, uniforms };
+}
+
+/** Null on any failure, after releasing partial objects, so the caller can fall back. */
+export function createProgram(
+  gl: Context,
+  vertexSource: string,
+  fragmentSource: string,
+  label: string,
+): LinkedProgram | null {
+  const pending = startProgram(gl, vertexSource, fragmentSource);
+  return pending === null ? null : finishProgram(gl, pending, label);
+}
+
+/**
+ * `createProgram` without the wait: the driver compiles in the background
+ * where it can, and `onDone` runs on a later frame. Returns a cancel function
+ * that releases an unfinished program.
+ */
+export function createProgramInBackground(
+  gl: Context,
+  vertexSource: string,
+  fragmentSource: string,
+  label: string,
+  onDone: (linked: LinkedProgram | null) => void,
+): () => void {
+  const parallel = gl.getExtension("KHR_parallel_shader_compile") !== null;
+  let pending = startProgram(gl, vertexSource, fragmentSource);
+  let frame = 0;
+  const poll = (): void => {
+    if (
+      pending !== null &&
+      parallel &&
+      !gl.isContextLost() &&
+      gl.getProgramParameter(pending.program, COMPLETION_STATUS_KHR) !== true
+    ) {
+      frame = requestAnimationFrame(poll);
+      return;
+    }
+    const linked =
+      pending === null || gl.isContextLost()
+        ? null
+        : finishProgram(gl, pending, label);
+    pending = null;
+    onDone(linked);
+  };
+  frame = requestAnimationFrame(poll);
+  return () => {
+    cancelAnimationFrame(frame);
+    if (pending !== null) {
+      gl.deleteProgram(pending.program);
+      gl.deleteShader(pending.vertexShader);
+      gl.deleteShader(pending.fragmentShader);
+      pending = null;
+    }
+  };
 }
 
 export function deleteProgram(gl: Context, linked: LinkedProgram): void {
