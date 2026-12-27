@@ -37,6 +37,7 @@ import {
 } from "./pick";
 import type { FilmFailure, FilmProps } from "./props";
 import { paint, share } from "./share";
+import { createSharpness } from "./sharpness";
 import type { SectionId, Timeline } from "./timeline";
 import { createTimeline } from "./timeline";
 import { tintOf } from "./tint";
@@ -324,7 +325,7 @@ export function Film({
       /** The next picture does not follow the last one. */
       let jumped = true;
       // Shrinks when a phone cannot keep up.
-      let quality = 1;
+      const sharpness = createSharpness();
       let still = false;
       let calm = false;
       let time = 0;
@@ -343,7 +344,6 @@ export function Film({
       } | null = null;
       let tapped = -Infinity;
       let before = 0;
-      let slow = 0;
       let moved = 0;
       let picture: Blob | null = null;
       let pictureTimer = 0;
@@ -461,7 +461,7 @@ export function Film({
         }
         const pixels = still
           ? STILL_PIXELS
-          : (calm ? CALM_PIXELS : MAX_PIXELS) * quality * quality;
+          : (calm ? CALM_PIXELS : MAX_PIXELS) * sharpness.quality ** 2;
         const scale = Math.min(
           window.devicePixelRatio,
           Math.sqrt(pixels / (width * height)),
@@ -589,10 +589,7 @@ export function Film({
         const late = Math.max(0, now - before);
         if (driver !== null) {
           if (!document.hidden) {
-            slow = Math.max(0, slow + (late > 24 && late < 120 ? 1 : -0.5));
-            if (slow > 24 && quality > 0.6) {
-              quality *= 0.85;
-              slow = 0;
+            if (sharpness.took(late, 24)) {
               resize();
             }
             const dtSec = Math.min(0.08, late / 1000);
@@ -631,10 +628,7 @@ export function Film({
           }
           dirty = true;
         } else if (running) {
-          slow = Math.max(0, slow + (late > 22 && late < 120 ? 1 : -0.5));
-          if (slow > 24 && quality > 0.6) {
-            quality *= 0.85;
-            slow = 0;
+          if (sharpness.took(late, 22)) {
             resize();
           }
           time += Math.min(0.1, late / 1000);
