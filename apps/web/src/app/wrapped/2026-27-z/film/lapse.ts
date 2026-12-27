@@ -7,7 +7,7 @@ import { pace, whenIs } from "./pace";
 import { through } from "./pose";
 import type { Walk } from "./walk";
 
-/** Steps a second in the time-lapse: insanely fast, but every picture has no more than one new print. */
+/** Steps a second in the time-lapse, if it does not take too long then: with many steps they are as fast as it takes. */
 const RATE = 36;
 /** Seconds for all of it, at least and at most, without the record week. */
 const LASTS = [4.5, 13.5] as const;

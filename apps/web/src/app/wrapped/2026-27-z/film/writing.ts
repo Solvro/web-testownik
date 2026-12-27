@@ -2,6 +2,7 @@ import type { Semester } from "../story/semester";
 import { onLane } from "./field";
 import type { Line, Point } from "./lines";
 import { STEP, curve, drift, join, lengthOf, resample } from "./lines";
+import { mix, smooth } from "./math";
 import type { Layout, PlacedGlyph } from "./places";
 import { layOut, wordsOf } from "./places";
 
@@ -15,12 +16,18 @@ const FIRST = 6;
 const VERGE = 3.6;
 /** Down the lane and out of it: the direction of the first step, radians. */
 export const LEAVES = -0.36;
-/** Metres between two prints on a stroke, and how far beside its middle each way over it goes, there and back in turn. */
+/** Metres between two prints on a stroke. */
 const TREAD = 0.52;
-const PASSES = [0, 1, -1, 0.5, -0.5] as const;
-/** Height of a digit, metres, and half the width of a stroke, as a share of that. */
+/** Every answer is a print of its own, up to so many: more would only make the digits one white field. */
+const MOST = 2600;
+/** How often each stroke is walked at least, there and back in turn. */
+const FEWEST_PASSES = 5;
+/** Height of a digit, metres: with few prints, and with the most. */
 const SIZE = 6.6;
+const LARGE = 8.6;
+/** Half the width of a stroke, as a share of that: with the fewest passes, and what many of them need. */
 const APART = 0.058;
+const WIDE = 0.088;
 /** The way straight out of the circle. */
 const MOST_OUT = 5;
 
@@ -52,6 +59,18 @@ export interface Way {
 
 export interface Written extends Way {
   text: { left: number; right: number; top: number; bottom: number };
+}
+
+/** How far beside the middle of a stroke each way over it goes, as a share of half its width. */
+function lanesOf(passes: number): number[] {
+  if (passes <= FEWEST_PASSES) {
+    return [0, 1, -1, 0.5, -0.5];
+  }
+  // As one mows a lawn: to one side, over to the other and back to the middle.
+  return Array.from({ length: passes }, (_, pass) => {
+    const turn = (pass / (passes - 1)) * 4;
+    return turn < 1 ? turn : turn < 3 ? 2 - turn : turn - 4;
+  });
 }
 
 /** Walks strokes the way people do: along their own tracks, but not exactly. */
@@ -89,12 +108,16 @@ class Walker {
   }
 
   /** A stroke: there and back, and there again, beside each other. */
-  tread(points: readonly Point[], apart: number): void {
+  tread(
+    points: readonly Point[],
+    apart: number,
+    lanes: readonly number[],
+  ): void {
     const line = resample(points);
-    for (const [pass, off] of PASSES.entries()) {
+    for (const [pass, off] of lanes.entries()) {
       this.pass(line, pass % 2 === 1, off * apart, 0.05);
     }
-    this.steps += (lengthOf(points) * PASSES.length) / TREAD;
+    this.steps += (lengthOf(points) * lanes.length) / TREAD;
   }
 
   leg(count: number): Leg {
@@ -289,14 +312,31 @@ const boxOf = ({ left, right, top, bottom }: Layout, half: number) => ({
   bottom: bottom - half,
 });
 
+/** Half the width of a stroke that is walked so many times, as a share of the size. */
+const apartOf = (passes: number) =>
+  mix(APART, WIDE, smooth(FEWEST_PASSES, 17, passes));
+
+/** Makes the steps from leg `from` on a little shorter or longer, so that there are `prints` in all. */
+function spread(legs: Leg[], from: number, prints: number): void {
+  const fixed = legs.slice(0, from).reduce((sum, { count }) => sum + count, 0);
+  const free = legs.slice(from);
+  const planned = free.reduce((sum, { count }) => sum + count, 0);
+  let [before, placed] = [0, 0];
+  for (const leg of free) {
+    before += leg.count;
+    const until = Math.round(((prints - fixed) * before) / planned);
+    leg.count = until - placed;
+    placed = until;
+  }
+}
+
 /** Whether the prints write the number. */
 export const writesNumber = (semester: Semester): boolean =>
   semester.answers >= MIN_TO_WRITE;
 
 /**
  * The number, written from the left to the right in one walk. Somebody treads all of it,
- * step by step, and one sees each of them: so it has as many prints as that takes,
- * however many answers there are, but never more than answers.
+ * step by step, one for each answer: with more of them they go over the strokes more often.
  */
 export function write(
   semester: Semester,
@@ -304,14 +344,18 @@ export function write(
   normal: Random,
 ): Written {
   const { answers } = semester;
-  /** The whole walk with digits of this size. */
+  const prints = Math.min(answers, MOST);
+  /** The whole walk with digits of this size, every stroke of them walked so many times. */
   const walked = (
     words: [string, string],
     size: number,
     single: boolean,
+    passes: number,
     chance: Random,
     sway: Random,
   ) => {
+    const lanes = lanesOf(passes);
+    const apart = apartOf(passes) * size;
     const layout = layOut(words, size, chance);
     const routes = layout.glyphs.map((glyph) => routeOf(glyph, size, single));
     const box = boxOf(layout, 0);
@@ -331,7 +375,7 @@ export function write(
         if (single) {
           walker.go(stroke);
         } else {
-          walker.tread(stroke, size * APART);
+          walker.tread(stroke, apart, lanes);
         }
       }
       if (leave.length > 1) {
@@ -359,10 +403,11 @@ export function write(
         words,
         size,
         single,
+        FEWEST_PASSES,
         () => 0.5,
         () => 0,
       ).needs <=
-      answers * 0.95 - 2;
+      prints * 0.95 - 2;
     if (fits(SIZE)) {
       return SIZE;
     }
@@ -383,20 +428,42 @@ export function write(
     ...choice,
     size: largest(choice.words, choice.single),
   }));
-  const { size, single, ...chosen } =
+  const { single, ...chosen } =
     choices.find((choice) => choice.size >= choice.least) ?? choices[2];
+  const size =
+    chosen.size < SIZE
+      ? chosen.size
+      : mix(SIZE, LARGE, smooth(MOST * 0.2, MOST, prints));
+  const needs = (passes: number) =>
+    walked(
+      chosen.words,
+      size,
+      single,
+      passes,
+      () => 0.5,
+      () => 0,
+    ).needs;
+  let passes = FEWEST_PASSES;
+  if (!single) {
+    // An odd number: they have to be at the other end of the stroke when it is done.
+    while (needs(passes + 1) <= prints) {
+      passes += 2;
+    }
+  }
   const { legs, ring, glyphs, layout } = walked(
     chosen.words,
     size,
     single,
+    passes,
     random,
     normal,
   );
+  spread(legs, glyphs, prints);
   return {
     legs,
     ring,
     glyphs,
-    text: boxOf(layout, single ? 0.2 : size * APART + 0.2),
+    text: boxOf(layout, single ? 0.2 : size * apartOf(passes) + 0.2),
   };
 }
 

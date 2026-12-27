@@ -24,7 +24,7 @@ export interface Box {
   bottom: number;
 }
 
-/** All bootprints of one person: the first ones are an answer each, those of the time-lapse a few. */
+/** All bootprints of one person: an answer each; only with very many answers those of the time-lapse are a few. */
 export interface Walk extends Prints {
   weeks: number;
   /** x, y, direction of the walked line without steps to the side. */
@@ -154,7 +154,7 @@ export function createWalk(semester: Semester): Walk {
           written: written === null ? count : (firsts.at(-2) ?? count),
         };
 
-  // One by one at first; then each step stands for a few answers, all for about as many.
+  // One by one; with more answers than prints each step after the first ones stands for a few, all for about as many.
   const answered = Uint32Array.from({ length: count + 1 }, (_, index) =>
     index <= starts
       ? index

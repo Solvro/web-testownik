@@ -391,15 +391,16 @@ describe("person", () => {
     const [term, whole] = ["semester", "whole"].map((id) =>
       timeline.sections.find((section) => section.id === id),
     );
-    const dt = 1 / 120;
+    const dt = 1 / 600;
     let before: number[] | null = null;
-    let speed: number[] | null = null;
+    let made = 0;
     for (
       let time = (term?.from ?? 0) - 1.2;
       time < (whole?.calm ?? 0) + 0.5;
       time += dt
     ) {
-      const { figures } = timeline.scene(time);
+      const earlier = timeline.scene(time - 1 / 38).now;
+      const { figures, now: steps } = timeline.scene(time);
       // Before it the soft figures that a slow shutter leaves: they are where it has just been.
       const at = Array.from(
         { length: figures.count },
@@ -413,22 +414,15 @@ describe("person", () => {
             figures.data[from] - last[0],
             figures.data[from + 1] - last[1],
           ),
-        ).toBeLessThan(0.8);
+        ).toBeLessThan(0.3 + 0.8 * (steps - earlier));
       }
       const here = [last[0], last[1]];
       if (before !== null) {
-        const now = [(here[0] - before[0]) / dt, (here[1] - before[1]) / dt];
-        // Metres a second, and how much of them changes from one picture to the next: they brake in a turn.
-        // The longest stride is 0.75 m, at 36 steps a second.
-        expect(Math.hypot(...now)).toBeLessThan(28);
-        if (speed !== null) {
-          // The sharpest corners of the digits take 10.5; turning on the spot at full run would be 20 and more.
-          expect(Math.hypot(now[0] - speed[0], now[1] - speed[1])).toBeLessThan(
-            12,
-          );
-        }
-        speed = now;
+        // However fast they are, they go no farther than their steps: the longest is 0.75 m.
+        const far = Math.hypot(here[0] - before[0], here[1] - before[1]);
+        expect(far).toBeLessThan(0.02 + 0.8 * Math.max(0.1, steps - made));
       }
+      made = steps;
       before = here;
     }
   });

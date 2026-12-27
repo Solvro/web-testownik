@@ -44,7 +44,9 @@ const STRAIGHT = 1.5;
 const TURNS = 1.9;
 /** In the time-lapse the picture is open for so many seconds: one sees so much of the way, in so many softer figures. */
 const OPEN = 1 / 38;
-const SOFTER = [0.5, 0.42, 0.34, 0.26, 0.18, 0.1] as const;
+const SOFTER = [
+  0.36, 0.33, 0.3, 0.27, 0.24, 0.21, 0.18, 0.15, 0.12, 0.09, 0.06, 0.03,
+] as const;
 /** Steps a second at which one begins to see that, and sees all of it. */
 const BLURS = [4, 11] as const;
 

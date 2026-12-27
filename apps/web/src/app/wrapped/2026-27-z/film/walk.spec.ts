@@ -16,13 +16,15 @@ const films = Object.entries(people).map(([person, report]) => {
   ] as const;
 });
 const PICTURE = 1 / 60;
+/** So short that nobody makes two steps in it. */
+const INSTANT = 1 / 600;
 
 describe("the walk", () => {
   it.each(films)(
     "has every print made by a foot that stands in it, one after the other: %s",
     (_, { walk, timeline }) => {
       let made = 0;
-      for (let time = 0; time < timeline.duration; time += PICTURE) {
+      for (let time = 0; time < timeline.duration; time += INSTANT) {
         const { now, figures } = timeline.scene(time);
         const prints = Math.ceil(now);
         expect(prints - made).toBeLessThanOrEqual(1);
@@ -42,9 +44,9 @@ describe("the walk", () => {
   );
 
   it.each(films)(
-    "counts all answers, and no more prints than there are of them: %s",
+    "has a print for every answer, up to 2600 of them, and counts all: %s",
     (_, { semester, walk, timeline }) => {
-      expect(walk.count).toBeLessThanOrEqual(semester.answers);
+      expect(walk.count).toBe(Math.min(semester.answers, 2600));
       expect(walk.answers.at(-1)).toBe(semester.answers);
       expect(
         walk.answers.every(
