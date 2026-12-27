@@ -299,6 +299,9 @@ export async function createEngine(
   if (gl === null) {
     throw new Error("no WebGL2");
   }
+  signal?.addEventListener("abort", () => {
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+  });
   const half =
     gl.getExtension("EXT_color_buffer_float") ??
     gl.getExtension("EXT_color_buffer_half_float");
@@ -320,10 +323,7 @@ export async function createEngine(
       loadMesh(`${ASSETS}house.bin`),
       loadPeople(ASSETS),
     ]);
-  if (signal?.aborted === true) {
-    gl.getExtension("WEBGL_lose_context")?.loseContext();
-    signal.throwIfAborted();
-  }
+  signal?.throwIfAborted();
 
   const texture = (target: number, wrap: number, mips: boolean) => {
     const made = gl.createTexture();

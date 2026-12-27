@@ -1222,7 +1222,14 @@ export function Film({
       const player = playerRef.current;
       const onControl =
         target instanceof Element && target.closest("button,input,a") !== null;
-      if (player === null || event.metaKey || event.ctrlKey || event.altKey) {
+      if (event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+      if (player === null) {
+        // Between lost graphics and new ones; before the first picture the stage listens.
+        if (key === "Escape" && shownRef.current) {
+          onClose();
+        }
         return;
       }
       if (player.isDriving()) {

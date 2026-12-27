@@ -91,9 +91,13 @@ function rightOnes(
 ): Uint8Array {
   const right = new Uint8Array(count).fill(1);
   right.set(given);
+  // One right or wrong answer among thousands is still one print.
   const dark =
-    Math.round((count * wrong) / Math.max(1, answers)) -
-    given.filter((own) => own === 0).length;
+    clamp(
+      Math.round((count * wrong) / Math.max(1, answers)),
+      Math.min(1, wrong),
+      count - Math.min(1, answers - wrong),
+    ) - given.filter((own) => own === 0).length;
   const waves = Array.from({ length: 7 }, () => {
     const [turn, phase] = [random() * 2 * Math.PI, random() * 7];
     const often = ((0.7 + 0.6 * random()) * 2 * Math.PI) / (PATCH * 2);

@@ -130,7 +130,11 @@ export function planned(walk: Walk, semester: Semester): Beats {
       week.said = lapse.record[0] + 0.3;
       at = lapse.record[2];
       // Those of the last week of all are still on their way then: they are counted a little earlier.
-      week.calm = Math.min(lapse.record[1], at - READ);
+      // But not before its words are there.
+      week.calm = Math.max(
+        week.said + 0.45,
+        Math.min(lapse.record[1], at - READ),
+      );
     }
   } else if (count > first) {
     // So few steps that each of them is seen.
