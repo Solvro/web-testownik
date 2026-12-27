@@ -3,17 +3,16 @@ import { describe, expect, it } from "vitest";
 import { createSemester } from "../story/semester";
 import { people } from "../test-data/reports";
 import {
-  MAX_TRACK_SEGMENTS,
   NO_KEYS,
   carParkedPose,
   createDriveWorld,
   createDriver,
-  createTrackBuffer,
 } from "./drive";
 import { heightAt } from "./field";
 import { CAR, SPRUCE } from "./homes";
 import { viewOf } from "./math";
 import { CAR_TOUCH_PX, createGolemCarrier, hitsCar, pickAt } from "./pick";
+import { createSegments } from "./segments";
 import { createTimeline } from "./timeline";
 import { createWalk } from "./walk";
 
@@ -109,7 +108,7 @@ describe("drive easter egg", () => {
     const driver = createDriver(
       walk,
       createDriveWorld(walk),
-      createTrackBuffer(),
+      createSegments(),
       aspect,
       endCam,
       true,
@@ -157,7 +156,7 @@ describe("drive easter egg", () => {
     const world = createDriveWorld(walk);
 
     const runAt = (stepDt: number, seconds: number) => {
-      const tracks = createTrackBuffer();
+      const tracks = createSegments();
       const driver = createDriver(walk, world, tracks, aspect, endCam, true);
       driver.setKeys({
         up: true,
@@ -180,7 +179,7 @@ describe("drive easter egg", () => {
     expect(Math.abs(at60.heading - at120.heading)).toBeLessThan(0.05);
 
     // Top speed approaches ~12.5 m/s (~45 km/h) and never runs away.
-    const tracks = createTrackBuffer();
+    const tracks = createSegments();
     const driver = createDriver(walk, world, tracks, aspect, endCam, true);
     driver.setKeys({
       up: true,
@@ -200,7 +199,7 @@ describe("drive easter egg", () => {
     const quick = createDriver(
       walk,
       world,
-      createTrackBuffer(),
+      createSegments(),
       aspect,
       endCam,
       true,
@@ -249,7 +248,7 @@ describe("drive easter egg", () => {
     );
     const endCam = timeline.scene(timeline.duration).camera;
     const world = createDriveWorld(walk);
-    const tracks = createTrackBuffer();
+    const tracks = createSegments();
     const driver = createDriver(walk, world, tracks, aspect, endCam, true);
 
     // Driving straight forward leaves the yard through the open driveway gate onto the lane.
@@ -297,7 +296,7 @@ describe("drive easter egg", () => {
     const bumpDriver = createDriver(
       walk,
       world,
-      createTrackBuffer(),
+      createSegments(),
       aspect,
       endCam,
       true,
@@ -322,7 +321,7 @@ describe("drive easter egg", () => {
     const aspect = 1280 / 720;
     const timeline = createTimeline(walk, semester, aspect);
     const endCam = timeline.scene(timeline.duration).camera;
-    const tracks = createTrackBuffer();
+    const tracks = createSegments();
     const world = createDriveWorld(walk);
     const driver = createDriver(walk, world, tracks, aspect, endCam, true);
     driver.setKeys({ ...NO_KEYS, up: true });
@@ -348,7 +347,20 @@ describe("drive easter egg", () => {
     }
   });
 
-  it("bounds tyre tracks after minutes of driving and keeps the car within world bounds", () => {
+  it("drives over the low posts of the hours, not over the high ones", () => {
+    const { hours } = walk.field;
+    const world = createDriveWorld(walk);
+    const stands = (hours?.posts ?? []).map(([x, y]) =>
+      world
+        .query(x, y, 0.1, [])
+        .some((one) => "cx" in one && one.cx === x && one.cy === y),
+    );
+    expect(stands).toEqual(hours?.highs.map((high) => high > 0.45));
+    expect(stands).toContain(true);
+    expect(stands).toContain(false);
+  });
+
+  it("keeps every tyre track of minutes of driving and the car within world bounds", () => {
     const aspect = 390 / 844;
     const timeline = createTimeline(
       walk,
@@ -357,7 +369,7 @@ describe("drive easter egg", () => {
     );
     const endCam = timeline.scene(timeline.duration).camera;
     const world = createDriveWorld(walk);
-    const tracks = createTrackBuffer();
+    const tracks = createSegments();
     const driver = createDriver(walk, world, tracks, aspect, endCam, true);
 
     // Drive out the gate, turn south onto the open snow field, then circle continuously for 3 minutes.
@@ -375,7 +387,8 @@ describe("drive easter egg", () => {
     for (let sec = 0; sec < 180; sec++) {
       driveFor(60, true, false);
     }
-    expect(tracks.count).toBe(MAX_TRACK_SEGMENTS);
+    // Nothing of it goes away again.
+    expect(tracks.count).toBeGreaterThan(10_000);
     const car = driver.car();
     const cam = driver.camera();
     expect(Number.isFinite(car.x)).toBe(true);
@@ -401,7 +414,7 @@ describe("drive easter egg", () => {
     const driver = createDriver(
       walk,
       createDriveWorld(walk),
-      createTrackBuffer(),
+      createSegments(),
       aspect,
       timeline.scene(timeline.duration).camera,
       true,
@@ -439,7 +452,7 @@ describe("drive easter egg", () => {
     );
     const scene = timeline.scene(timeline.duration);
     const world = createDriveWorld(walk);
-    const tracks = createTrackBuffer();
+    const tracks = createSegments();
 
     // Normal flight takes ~1.4 s in and ~1.4 s out.
     const driver = createDriver(

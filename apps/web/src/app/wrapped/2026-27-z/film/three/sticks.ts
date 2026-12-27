@@ -5,6 +5,7 @@ import type { View } from "../math";
 import { clamp } from "../math";
 import { EDGES, FILM, MOONLIT } from "../shaders";
 import { STICK, plant } from "../trees";
+import type { Laid } from "./laid";
 import { createQuadInstancedGeometry, reachOf, setVec3 } from "./shared";
 
 const STICK_THREE_VERTEX = /* glsl */ `
@@ -64,32 +65,6 @@ void main(){
   o=vec4(edges(film(c),vN,uNightly),1.)*a;
 }`;
 
-/** Depth material for casting stick shadows into Three.js's DirectionalLight shadow map. */
-const STICK_DEPTH_VERTEX = /* glsl */ `
-precision highp float;
-in vec4 aA;
-in vec4 aB;
-uniform float uThick;
-uniform float uMinShadowRadius;
-void main(){
-  // Straw stems (aA.w < 0) do not cast thick shadows.
-  if(aA.w<0.){ gl_Position=vec4(2.,2.,2.,1.); return; }
-  vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1);
-  vec4 va=viewMatrix*vec4(aA.xyz,1.);
-  vec4 vb=viewMatrix*vec4(aB.xyz,1.);
-  vec2 d=vb.xy-va.xy; float l=length(d); d=l>1e-4?d/l:vec2(0.,1.);
-  vec2 side=vec2(-d.y,d.x);
-  float r=max(mix(abs(aA.w),abs(aB.w),c.x)*uThick,uMinShadowRadius);
-  vec4 vp=mix(va,vb,c.x);
-  vp.xy+=side*(c.y*2.-1.)*r+d*(c.x*2.-1.)*r*.4;
-  gl_Position=projectionMatrix*vp;
-}`;
-
-const STICK_DEPTH_FRAGMENT = /* glsl */ `
-precision highp float;
-layout(location=0) out vec4 o;
-void main(){ o=vec4(1.); }`;
-
 export function createStickMaterial(simple = false) {
   const fragment = simple
     ? STICK_THREE_FRAGMENT.replace(
@@ -128,18 +103,7 @@ export function createStickMaterial(simple = false) {
     blendDst: THREE.OneMinusSrcAlphaFactor,
   });
 
-  const depthMaterial = new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3,
-    vertexShader: STICK_DEPTH_VERTEX,
-    fragmentShader: STICK_DEPTH_FRAGMENT,
-    uniforms: {
-      uThick: { value: 1 },
-      uMinShadowRadius: { value: 0.018 },
-    },
-    side: THREE.DoubleSide,
-  });
-
-  return { material, depthMaterial };
+  return material;
 }
 
 export function updateStickUniforms(
@@ -168,6 +132,7 @@ export function createThreeSticks(
   trees: Parameters<typeof plant>[0],
   fences: Parameters<typeof plant>[1],
   house: readonly [number, number],
+  laid: Laid,
 ) {
   const { sticks, ranges } = plant(trees, fences, (x, y) => {
     const dx = x - house[0];
@@ -178,12 +143,11 @@ export function createThreeSticks(
   // Separate static tree/fence ranges vs watched hour-post ranges, and keep one Mesh per range
   // so distant trees can thin their twig count cleanly via instanceCount without buffer copies.
   const group = new THREE.Group();
-  const shared = createStickMaterial(false);
+  const material = createStickMaterial(false);
   const items: {
     mesh: THREE.Mesh;
     geometry: THREE.InstancedBufferGeometry;
     material: THREE.ShaderMaterial;
-    depthMaterial: THREE.ShaderMaterial;
     range: (typeof ranges)[number];
   }[] = [];
 
@@ -221,15 +185,13 @@ export function createThreeSticks(
       new THREE.Vector3(tx, ty, th * 0.5),
       th * 1.15,
     );
-    const mat = shared.material.clone();
-    const dMat = shared.depthMaterial.clone();
+    const mat = material.clone();
     const mesh = new THREE.Mesh(geometry, mat);
-    mesh.customDepthMaterial = dMat;
-    mesh.castShadow = true;
     mesh.frustumCulled = true;
     mesh.renderOrder = 20;
     group.add(mesh);
-    items.push({ mesh, geometry, material: mat, depthMaterial: dMat, range });
+    laid.add(geometry, () => Number(mat.uniforms.uThick.value), range.tree);
+    items.push({ mesh, geometry, material: mat, range });
   }
 
   if (fenceSticks.length > 0) {
@@ -245,19 +207,16 @@ export function createThreeSticks(
       new THREE.InterleavedBufferAttribute(interleaved, 4, 4),
     );
     geometry.instanceCount = data.length / STICK;
-    const mat = shared.material.clone();
-    const dMat = shared.depthMaterial.clone();
+    const mat = material.clone();
     const mesh = new THREE.Mesh(geometry, mat);
-    mesh.customDepthMaterial = dMat;
-    mesh.castShadow = true;
     mesh.frustumCulled = false;
     mesh.renderOrder = 18;
     group.add(mesh);
+    laid.add(geometry, () => Number(mat.uniforms.uThick.value));
     items.push({
       mesh,
       geometry,
       material: mat,
-      depthMaterial: dMat,
       range: {
         first: 0,
         count: data.length / STICK,
@@ -268,21 +227,13 @@ export function createThreeSticks(
     });
   }
 
-  shared.material.dispose();
-  shared.depthMaterial.dispose();
+  material.dispose();
 
   return {
     group,
-    update: (
-      scene: Scene,
-      view: View,
-      width: number,
-      height: number,
-      shadowTexelWorld: number,
-    ) => {
+    update: (scene: Scene, view: View, width: number, height: number) => {
       const refTall = Math.sqrt(740_610 * (height / width));
       const pixels = refTall / (reachOf(scene.camera) * view.tanY * 2);
-      const minR = Math.max(0.016, shadowTexelWorld * 0.72);
       for (const item of items) {
         updateStickUniforms(item.material, scene, view, width, height);
         const { tree, count } = item.range;
@@ -290,8 +241,6 @@ export function createThreeSticks(
           tree === null ? 1 : clamp((tree[2] * pixels) / 600, 0.3, 1);
         const thick = 1 + 0.35 * (1 - share);
         item.material.uniforms.uThick.value = thick;
-        item.depthMaterial.uniforms.uThick.value = thick;
-        item.depthMaterial.uniforms.uMinShadowRadius.value = minR;
         item.geometry.instanceCount = Math.ceil(count * share);
       }
     },
@@ -299,7 +248,6 @@ export function createThreeSticks(
       for (const item of items) {
         item.geometry.dispose();
         item.material.dispose();
-        item.depthMaterial.dispose();
       }
     },
   };

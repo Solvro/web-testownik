@@ -12,13 +12,8 @@ import { cn } from "@/lib/utils";
 import { HardestQuestion } from "../components/details";
 import { SEASON } from "../story/captions";
 import { createDrawing, groundUnder, widthAt } from "./draw";
-import type { DriveKeys, DriveWorld, Driver, TrackBuffer } from "./drive";
-import {
-  NO_KEYS,
-  createDriveWorld,
-  createDriver,
-  createTrackBuffer,
-} from "./drive";
+import type { DriveKeys, DriveWorld, Driver } from "./drive";
+import { NO_KEYS, createDriveWorld, createDriver } from "./drive";
 import type { Engine, Scene } from "./engine";
 import { createEngine } from "./engine";
 import { LoadError } from "./gl";
@@ -36,6 +31,8 @@ import {
   rayOf,
 } from "./pick";
 import type { FilmFailure, FilmProps } from "./props";
+import type { Segments } from "./segments";
+import { createSegments } from "./segments";
 import { paint, share, shareWords } from "./share";
 import { createSharpness } from "./sharpness";
 import type { SectionId, Timeline } from "./timeline";
@@ -190,7 +187,7 @@ export function Film({
     y: number;
   } | null>(null);
   const driveKeysRef = useRef<DriveKeys>({ ...NO_KEYS });
-  const tracksRef = useRef<TrackBuffer | null>(null);
+  const tracksRef = useRef<Segments | null>(null);
   const driveWorldRef = useRef<{ walk: unknown; world: DriveWorld } | null>(
     null,
   );
@@ -1022,7 +1019,7 @@ export function Film({
           }
           window.clearTimeout(pictureTimer);
           stage.style.cursor = "";
-          tracksRef.current ??= createTrackBuffer();
+          tracksRef.current ??= createSegments();
           if (driveWorldRef.current?.walk !== walk) {
             driveWorldRef.current = { walk, world: createDriveWorld(walk) };
           }

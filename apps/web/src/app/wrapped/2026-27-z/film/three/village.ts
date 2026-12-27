@@ -8,6 +8,7 @@ import { clamp, smooth } from "../math";
 import { EDGES, FILM, MOONLIT, NOISE } from "../shaders";
 import { STICK } from "../trees";
 import type { Village } from "../village";
+import type { Laid } from "./laid";
 import { createQuadInstancedGeometry, setVec3 } from "./shared";
 import { createStickMaterial, updateStickUniforms } from "./sticks";
 
@@ -189,7 +190,7 @@ function buildHomeGeometry(corners: Float32Array): THREE.BufferGeometry {
   return geometry;
 }
 
-export function createThreeVillage(village: Village) {
+export function createThreeVillage(village: Village, laid: Laid) {
   const { houses, kinds, things, homes, chain } = village;
   const built = [buildHomes(true), buildHomes(false)];
   const count = houses.length / THING;
@@ -342,10 +343,9 @@ export function createThreeVillage(village: Village) {
     new THREE.InterleavedBufferAttribute(stickBuffer, 4, 4),
   );
   stickGeometry.instanceCount = branches + posts;
-  const twigMaterials = createStickMaterial(true);
-  const stickMesh = new THREE.Mesh(stickGeometry, twigMaterials.material);
-  stickMesh.customDepthMaterial = twigMaterials.depthMaterial;
-  stickMesh.castShadow = true;
+  const twigs = createStickMaterial(true);
+  const stickMesh = new THREE.Mesh(stickGeometry, twigs);
+  laid.add(stickGeometry, () => 1.3);
   stickMesh.frustumCulled = false;
   stickMesh.renderOrder = 19;
   group.add(stickMesh);
@@ -498,13 +498,7 @@ export function createThreeVillage(village: Village) {
 
   return {
     group,
-    update: (
-      scene: Scene,
-      view: View,
-      width: number,
-      height: number,
-      shadowTexelWorld: number,
-    ) => {
+    update: (scene: Scene, view: View, width: number, height: number) => {
       // Update window lamps.
       if (scene.lamps !== null) {
         const own = scene.windows * smooth(70, 200, scene.camera.at[2]);
@@ -559,13 +553,8 @@ export function createThreeVillage(village: Village) {
       u.uLit.value = scene.chosen;
       (u.uEdge.value as THREE.Vector4).set(...scene.edge);
 
-      updateStickUniforms(twigMaterials.material, scene, view, width, height);
-      twigMaterials.material.uniforms.uThick.value = 1;
-      twigMaterials.depthMaterial.uniforms.uThick.value = 1.3;
-      twigMaterials.depthMaterial.uniforms.uMinShadowRadius.value = Math.max(
-        0.02,
-        shadowTexelWorld * 0.65,
-      );
+      updateStickUniforms(twigs, scene, view, width, height);
+      twigs.uniforms.uThick.value = 1;
 
       setVec3(smokeMaterial.uniforms.uRight.value as THREE.Vector3, view.right);
       setVec3(smokeMaterial.uniforms.uUp.value as THREE.Vector3, view.up);
@@ -594,8 +583,7 @@ export function createThreeVillage(village: Village) {
       }
       homeMaterial.dispose();
       stickGeometry.dispose();
-      twigMaterials.material.dispose();
-      twigMaterials.depthMaterial.dispose();
+      twigs.dispose();
       smokeGeometry.dispose();
       smokeMaterial.dispose();
       glowGeometry.dispose();
