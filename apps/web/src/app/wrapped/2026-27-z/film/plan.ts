@@ -145,10 +145,10 @@ export function planned(walk: Walk, semester: Semester): Beats {
     semester.minutes > 0
   ) {
     const section = begin("quiz");
-    section.said = at + 0.4;
+    section.said = at + 1;
     spending = [
-      at + 1.3,
-      at + 1.3 + clamp((quiz.seconds / semester.minutes / 60) * 5, 2.3, 3.2),
+      at + 1.5,
+      at + 1.5 + clamp((quiz.seconds / semester.minutes / 60) * 5, 2.3, 3.2),
     ];
     section.calm = spending[1] + 0.2;
     at = section.calm + PEACE;
@@ -156,7 +156,7 @@ export function planned(walk: Walk, semester: Semester): Beats {
   if (walk.field.hours !== null) {
     const hours = begin("hours");
     // The shadows still grow while one looks; by then they have left the place of the words.
-    hours.said = at + 2.4;
+    hours.said = at + 3;
     hours.calm = hours.said + 0.9;
     at = hours.calm + 1.2;
   }
@@ -169,8 +169,8 @@ export function planned(walk: Walk, semester: Semester): Beats {
   let shining: Beats["shining"] = null;
   if (semester.accuracyPercent !== null) {
     const answers = begin("answers");
-    answers.said = at + 1.5;
-    shining = [at + 1.7, at + 4.5];
+    answers.said = at + 1.6;
+    shining = [at + 2, at + 4.9];
     answers.calm = shining[1] + 0.2;
     at = answers.calm + PEACE;
   }

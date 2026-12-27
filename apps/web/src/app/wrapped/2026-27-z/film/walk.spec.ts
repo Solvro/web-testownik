@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { createSemester } from "../story/semester";
-import { people } from "../test-data/reports";
+import { createReport, people } from "../test-data/reports";
 import { asideOf } from "./aside";
+import { GARDEN, alongLane } from "./field";
 import { FIGURE } from "./figures";
 import { createTimeline } from "./timeline";
 import { createWalk } from "./walk";
@@ -151,23 +152,60 @@ describe("the walk", () => {
   );
 
   it.each(films)(
-    "gets dark without a stop, and then has a moon that is not yellow: %s",
+    "gets dark and light slowly, once for things told one after the other: %s",
+    (_, { timeline }) => {
+      const lapse = timeline.sections.find(({ id }) => id === "semester");
+      let nightEnded = -Infinity;
+      let before = timeline.scene(0).night;
+      for (let time = PICTURE; time < timeline.duration; time += PICTURE) {
+        const { night } = timeline.scene(time);
+        // In the time-lapse days and nights fly by.
+        if (
+          lapse === undefined ||
+          time < lapse.from ||
+          time > (lapse.calm + lapse.to) / 2
+        ) {
+          expect(Math.abs(night - before)).toBeLessThan(0.02);
+        }
+        if (before > 0 && night === 0) {
+          nightEnded = time;
+        }
+        if (before === 0 && night > 0) {
+          expect(time - nightEnded).toBeGreaterThan(2);
+        }
+        before = night;
+      }
+    },
+  );
+
+  it.each(films)(
+    "is never darker in the morning than in the night before: %s",
+    (_, { timeline }) => {
+      const quiz = timeline.sections.find(({ id }) => id === "quiz");
+      const hours = timeline.sections.find(({ id }) => id === "hours");
+      if (quiz === undefined || hours === undefined) {
+        return;
+      }
+      const brightness = (time: number) => {
+        const { source, sky, light } = timeline.scene(time);
+        return source[1] * light[2] + sky[1];
+      };
+      const night = brightness(quiz.calm);
+      for (let time = quiz.calm; time < hours.calm; time += PICTURE) {
+        expect(brightness(time)).toBeGreaterThan(night * 0.6);
+      }
+    },
+  );
+
+  it.each(films)(
+    "has a moon that is not yellow and shines only on what counts: %s",
     (_, { timeline }) => {
       const quiz = timeline.sections.find(({ id }) => id === "quiz");
       if (quiz === undefined) {
         return;
       }
-      const brightness = (time: number) => {
-        const { source, sky, light } = timeline.scene(time);
-        return Math.log(source[1] * light[2] + sky[1]);
-      };
-      let time = quiz.from + PICTURE;
-      while (timeline.scene(time).chosen === 0) {
-        expect(brightness(time)).toBeLessThan(brightness(time - PICTURE));
-        time += PICTURE;
-      }
-      expect(time).toBeLessThan(quiz.from + 1.4);
-      const { source, chosen } = timeline.scene(quiz.calm);
+      const { source, chosen, night } = timeline.scene(quiz.calm);
+      expect(night).toBe(1);
       expect(chosen).toBe(1);
       expect(source[0]).toBeLessThan(source[2]);
     },
@@ -193,6 +231,50 @@ describe("the walk", () => {
     },
   );
 
+  it.each([
+    [2, 0],
+    [2, 1],
+    [3, 1],
+    [5, 2],
+    [6, 2],
+    [14, 0],
+  ])(
+    "makes no step longer than a leg can: %i wrong and %i right answers",
+    (wrong, correct) => {
+      const semester = createSemester(people.typical);
+      const { hardest } = semester;
+      if (hardest === null) {
+        throw new Error("no hardest question");
+      }
+      const { count, place } = createWalk({
+        ...semester,
+        hardest: { ...hardest, wrong, correct },
+      });
+      for (let index = 1; index < count; index++) {
+        const [x, y] = place.subarray(index * 4 - 4);
+        const [nextX, nextY] = place.subarray(index * 4);
+        expect(Math.hypot(nextX - x, nextY - y)).toBeLessThan(1.05);
+      }
+    },
+  );
+
+  it.each([1, 3, 10, 40, 300])(
+    "goes past the garden and not through its fence: %i answers",
+    (answers) => {
+      const { field, place, count } = createWalk(
+        createSemester(
+          createReport({ answers, wrong: 0, minutes: 1, hasExtras: false }),
+        ),
+      );
+      const front = GARDEN[1][1];
+      for (let index = 0; index < count; index++) {
+        const [x, y] = place.subarray(index * 4);
+        const along = alongLane(field, [x, y]) - alongLane(field, field.house);
+        expect(along).toBeLessThan(front - 1.5);
+      }
+    },
+  );
+
   it("lets the shadows of the hours grow without a jump", () => {
     const [, { timeline }] =
       films.find(([person]) => person === "typical") ?? films[0];
@@ -203,14 +285,14 @@ describe("the walk", () => {
       time < (hours?.to ?? 0);
       time += PICTURE
     ) {
-      const { light, chosen } = timeline.scene(time);
+      const { light, night } = timeline.scene(time);
       // Until then the moon goes and the sun comes back: where they change places it is dark.
-      if (chosen > 0) {
+      if (night > 0) {
         continue;
       }
       ends.push([light[0] / light[2], light[1] / light[2]]);
     }
-    expect(ends.length).toBeGreaterThan(200);
+    expect(ends.length).toBeGreaterThan(140);
     const speeds = ends
       .slice(1)
       .map(([x, y], index) => [

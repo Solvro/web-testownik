@@ -84,7 +84,7 @@ export function HardestQuestion({
   return (
     <figure className={className}>
       <blockquote>
-        <MarkdownRenderer className="text-[length:inherit] leading-snug wrap-anywhere text-inherit [&_*]:text-inherit [&_p]:my-0">
+        <MarkdownRenderer className="text-[length:inherit] leading-snug wrap-anywhere text-inherit [&_*]:text-inherit [&_p]:my-0 [&_pre]:mx-auto [&_pre]:my-2 [&_pre]:max-h-[14dvh] [&_pre]:w-fit [&_pre]:max-w-full [&_pre]:overflow-hidden [&_pre]:rounded-md [&_pre]:border [&_pre]:border-current/20 [&_pre]:bg-white/40 [&_pre]:px-3 [&_pre]:py-1.5 [&_pre]:text-left [&_pre]:text-[.8em]">
           {hardest.text}
         </MarkdownRenderer>
       </blockquote>

@@ -4,16 +4,18 @@ import Image from "next/image";
 import LogoFull from "@/assets/logo-full.svg";
 
 import { SEASON } from "../story/captions";
-import { STILL } from "../story/still";
+import { STILLS } from "../story/still";
 
 /** A still of the film's opening, with everything where the film shows it too, so that nothing jumps. */
 export function OpeningStill({ children }: { children?: React.ReactNode }) {
   return (
     <>
       <picture>
-        <source media="(orientation: landscape)" srcSet={STILL.desktop} />
+        {STILLS.map(({ src, media }) => (
+          <source key={src} media={media} srcSet={src} />
+        ))}
         <img
-          src={STILL.phone}
+          src={STILLS[0].src}
           alt=""
           fetchPriority="high"
           className="absolute inset-0 size-full object-cover"

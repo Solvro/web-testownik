@@ -12,9 +12,11 @@ export interface Pose {
   pitch: number;
   /** Radians to the left; 0 looks towards +y. */
   yaw: number;
+  /** How much more than with the usual lens one sees, 1 when it is left out. */
+  wide?: number;
 }
 
-export function cameraOf({ x, y, far, pitch, yaw }: Pose): Camera {
+export function cameraOf({ x, y, far, pitch, yaw, wide = 1 }: Pose): Camera {
   const level = far * Math.cos(pitch);
   return {
     at: [
@@ -25,7 +27,7 @@ export function cameraOf({ x, y, far, pitch, yaw }: Pose): Camera {
     yaw,
     pitch,
     roll: 0,
-    fov: FOV,
+    fov: wide === 1 ? FOV : 2 * Math.atan(Math.tan(FOV / 2) * wide),
   };
 }
 
@@ -52,6 +54,13 @@ export function showing(
     pitch,
     yaw: 0,
   };
+}
+
+/** A pose for a picture of one shape as another shape cuts it that is filled with it. */
+export function cut(pose: Pose, shape: number, aspect: number): Pose {
+  const [whole, usual] = [lensOf(shape), lensOf(aspect)];
+  const tanY = aspect < shape ? whole.tanY : whole.tanX / aspect;
+  return { ...pose, wide: tanY / usual.tanY };
 }
 
 /** Where a place on the ground is in the picture, -1 to 1, right and up. */
@@ -271,12 +280,13 @@ export function flight(
       times,
       poses.map((pose) => value(pose)),
     );
-  const [x, y, far, pitch, yaw] = [
+  const [x, y, far, pitch, yaw, wide] = [
     way((pose) => pose.x),
     way((pose) => pose.y),
     way((pose) => Math.log(pose.far)),
     way((pose) => pose.pitch),
     way((pose) => pose.yaw),
+    way((pose) => pose.wide ?? 1),
   ];
   return (time) => {
     const next = clamp(
@@ -300,6 +310,7 @@ export function flight(
       far: Math.exp(far(time)),
       pitch: pitch(time),
       yaw: yaw(time),
+      wide: wide(time),
     };
   };
 }

@@ -113,6 +113,8 @@ export function lapseOf(
     }
   };
   let record: Lapse["record"] = null;
+  /** The turn with the night of the record week: that one needs no clouds before it and after it. */
+  let night = -9;
   if (best !== null) {
     const [since, done] = [
       Math.max(from + 0.1, reach(first + best[0])),
@@ -122,6 +124,7 @@ export function lapseOf(
     if (since - from > 0.4) {
       passing(since);
     }
+    night = times.length - 1;
     times.push(record[2]);
   }
   if (to - LAST - (times.at(-1) ?? from) > 0.5) {
@@ -156,15 +159,19 @@ export function lapseOf(
       const { index, part } = turnAt(time);
       const [a, b, c] = LIGHT;
       const bright =
-        (index === 0 ? 1 : smooth(0, a, part)) *
-        (index === last ? 1 : 1 - smooth(b, c, part));
+        (index === 0 || index === night || index === night + 1
+          ? 1
+          : smooth(0, a, part)) *
+        (index === last || index === night || index === night - 1
+          ? 1
+          : 1 - smooth(b, c, part));
       // Where the sun jumps back, nobody can see it.
       const begun = index === 0 ? hour : HOURS[0];
       const sun =
         index === last
           ? between(lightAt(begun), now, smooth(0, 0.92, part))
-          : part < c
-            ? lightAt(mix(begun, HOURS[1], part / c))
+          : part < c || index === night - 1
+            ? lightAt(mix(begun, HOURS[1], Math.min(1, part / c)))
             : between(lightAt(HOURS[1]), lightAt(HOURS[0]), smooth(c, 1, part));
       const [early, evening] = [
         index === 0 ? 0 : 1 - smooth(a, 0.42, part),

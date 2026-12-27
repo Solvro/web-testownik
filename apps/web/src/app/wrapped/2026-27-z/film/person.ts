@@ -1,4 +1,5 @@
 import type { Scene } from "./engine";
+import { facesInPhoto, squareOf } from "./face";
 import { FIGURE } from "./figures";
 import { createProgram, loadBytes, loadGray, loadPicture } from "./gl";
 import { clamp, mix, smooth } from "./math";
@@ -111,8 +112,6 @@ const SOFT = 50;
 const SUNS = 8;
 /** Side of the profile picture in pixels. */
 const PHOTO = 256;
-/** The part of the picture's square that is the face: people sit a little above the middle. */
-const CROP = { size: 0.7, middle: 0.46 } as const;
 /** Metres of room round a figure: to the sides and up. */
 const ROOM = [1, 2.05] as const;
 
@@ -854,7 +853,12 @@ export async function loadPeople(folder: string) {
     loadGray(folder + PERSON_FILES[1]),
     loadPicture(folder + PERSON_FILES[2]),
   ]);
-  return { people: readPeople(bytes), net, faces };
+  return {
+    people: readPeople(bytes),
+    net,
+    faces,
+    finder: `${folder}facefinder.bin`,
+  };
 }
 
 const inSight = (box: number[]) =>
@@ -876,7 +880,7 @@ const pixels = (box: number[], width: number, height: number, edge: number) => {
 
 export function createPersonPass(
   gl: WebGL2RenderingContext,
-  { people, net, faces }: Awaited<ReturnType<typeof loadPeople>>,
+  { people, net, faces, finder }: Awaited<ReturnType<typeof loadPeople>>,
   /** Where the garden begins: whoever is nearer than this y stands before house, fence and trees. */
   garden: number,
 ) {
@@ -1564,25 +1568,24 @@ export function createPersonPass(
         const canvas = document.createElement("canvas");
         canvas.width = canvas.height = PHOTO;
         const context = canvas.getContext("2d");
-        const side = Math.min(loaded.width, loaded.height);
-        if (context === null || side < 1 || gl.isContextLost()) {
+        if (context === null || gl.isContextLost()) {
+          loaded.close();
           return without();
+        }
+        const { left, top, side } = squareOf(
+          loaded.width,
+          loaded.height,
+          await facesInPhoto(loaded, finder),
+        );
+        if (mine !== asked) {
+          loaded.close();
+          return false;
         }
         // What is transparent lies on white.
         context.fillStyle = "#fff";
         context.fillRect(0, 0, PHOTO, PHOTO);
         context.imageSmoothingQuality = "high";
-        context.drawImage(
-          loaded,
-          loaded.width / 2 - side * CROP.size * 0.5,
-          loaded.height / 2 + side * (CROP.middle - 0.5 - CROP.size * 0.5),
-          side * CROP.size,
-          side * CROP.size,
-          0,
-          0,
-          PHOTO,
-          PHOTO,
-        );
+        context.drawImage(loaded, left, top, side, side, 0, 0, PHOTO, PHOTO);
         loaded.close();
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, photoMap);

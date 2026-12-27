@@ -240,6 +240,20 @@ export function Film({
     const blocks = new Map(parts.map((id) => [id, find(id)]));
     const opening = find("opening");
     const [askedWrong, askedRight] = [find("asked-wrong"), find("asked-right")];
+    /** The first number of the question stands in the middle until there is a second one beside it. */
+    const middle = (alone: boolean) => {
+      const own = askedWrong?.parentElement;
+      const line = own?.parentElement;
+      if (own == null || line == null) {
+        return;
+      }
+      const aside = alone
+        ? line.offsetLeft +
+          line.offsetWidth / 2 -
+          (own.offsetLeft + own.offsetWidth / 2)
+        : 0;
+      own.style.translate = `${Math.round(aside).toString()}px`;
+    };
     const bars = [...(barRef.current?.children ?? [])] as HTMLElement[];
     const labels = [...(hoursRef.current?.children ?? [])] as HTMLElement[];
 
@@ -385,6 +399,7 @@ export function Film({
         write(askedWrong, times(asked.wrong, "źle"));
         show(askedRight, asked.correct > 0 ? 1 : 0);
         write(askedRight, times(asked.correct, "dobrze"));
+        middle(asked.wrong > 0 && asked.correct === 0);
         const hours = sections.find(({ id }) => id === "hours");
         const posts = walk.field.hours?.posts;
         if (hours !== undefined && posts !== undefined) {
@@ -1222,9 +1237,22 @@ export function Film({
                 className="line-clamp-6 text-xl leading-snug font-medium text-balance landscape:line-clamp-4 landscape:max-w-[24rem] landscape:text-2xl [&_figcaption]:hidden [&_img]:mx-auto [&_img]:max-h-[14dvh] [@media(max-height:480px)]:line-clamp-2 [@media(max-height:480px)]:text-xl"
               />
             )}
-            <p className="flex gap-6 text-2xl font-semibold tabular-nums landscape:text-3xl [@media(max-height:480px)]:text-xl">
-              <span data-words="asked-wrong" />
-              <span data-words="asked-right" />
+            <p className="flex flex-wrap justify-center gap-x-6 text-2xl font-semibold tabular-nums landscape:text-3xl [@media(max-height:480px)]:text-xl">
+              {/* Each has the room of its last number from the beginning, so that nothing moves while they count. */}
+              <span className="grid transition-[translate] duration-500 ease-out motion-reduce:transition-none">
+                <span className="invisible [grid-area:1/1]">
+                  {times(semester.hardest.wrong, "źle")}
+                </span>
+                <span data-words="asked-wrong" className="[grid-area:1/1]" />
+              </span>
+              {semester.hardest.correct === 0 ? null : (
+                <span className="grid">
+                  <span className="invisible [grid-area:1/1]">
+                    {times(semester.hardest.correct, "dobrze")}
+                  </span>
+                  <span data-words="asked-right" className="[grid-area:1/1]" />
+                </span>
+              )}
             </p>
           </div>
         )}

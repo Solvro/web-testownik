@@ -186,12 +186,20 @@ function routeOf(
   return { parts, leave, from: foot, to: leave.at(-1) ?? end };
 }
 
+/** With fewer steps than this nobody gets round: they go out of their way and come back to it. */
+const FEWEST_ROUND = 6;
+/** The part of the steps that such a bend takes them on. */
+const FORWARD = 0.8;
+
 /** The circle of the hardest question: how large, and how many times round. */
 function circleOf(wrong: number, size: number) {
+  if (wrong < FEWEST_ROUND) {
+    return { laps: 0, radius: (wrong * STRIDE) / 2 };
+  }
   const around = wrong * STRIDE;
   const most = Math.max(1.35, size * 0.07);
   const laps = Math.max(1, Math.ceil(around / (2 * Math.PI * most)));
-  return { laps, radius: Math.max(0.62, around / (2 * Math.PI * laps)) };
+  return { laps, radius: around / (2 * Math.PI * laps) };
 }
 
 /** To the left and round, from its lowest point back to there. */
@@ -214,6 +222,22 @@ function circle(
     line.y[index] = y + own * Math.sin(angle);
   }
   return line;
+}
+
+/** To the left and back to the way, `wrong` steps long. */
+function bend([x, y]: Point, wrong: number): Line {
+  const long = wrong * STRIDE;
+  const wide = long * FORWARD;
+  const bent = (high: number): Point[] =>
+    Array.from({ length: 25 }, (_, k) => [
+      x + (wide * k) / 24,
+      y + high * Math.sin((Math.PI * k) / 24) ** 2,
+    ]);
+  let high = 0;
+  while (high < long && lengthOf(bent(high)) < long) {
+    high += 0.02;
+  }
+  return resample(bent(high));
 }
 
 const straight = (from: Point, to: Point): Line => resample([from, to]);
@@ -243,14 +267,23 @@ function begin(
   }
   const { laps, radius } = circleOf(wrong, size);
   const [x, y] = [ends[0], ends[1] + radius];
-  const out: Point = [ends[0] + Math.max(0.5, correct) * STRIDE, ends[1]];
+  const after: Point =
+    laps === 0 ? [ends[0] + wrong * STRIDE * FORWARD, ends[1]] : ends;
+  const out: Point = [
+    after[0] + Math.max(laps === 0 ? 0.05 : 0.5, correct) * STRIDE,
+    after[1],
+  ];
   legs.push(
-    { line: circle(x, y, radius, laps, normal), count: wrong, exact: true },
-    { line: straight(ends, out), count: correct, exact: true },
+    {
+      line: laps === 0 ? bend(ends, wrong) : circle(x, y, radius, laps, normal),
+      count: wrong,
+      exact: true,
+    },
+    { line: straight(after, out), count: correct, exact: true },
   );
   return {
     legs,
-    ring: { leg: 1, correct, x, y, radius },
+    ring: { leg: 1, correct, x: (ends[0] + after[0]) / 2, y, radius },
     glyphs: 3,
     ends: out,
   };
@@ -263,8 +296,9 @@ function roomBefore({ hardest }: Semester, size: number): number {
   return wrong === 0
     ? steps + 1.2
     : steps +
+        (wrong < FEWEST_ROUND ? wrong * STRIDE * FORWARD : 0) +
         Math.max(
-          circleOf(wrong, size).radius,
+          wrong < FEWEST_ROUND ? 0 : circleOf(wrong, size).radius,
           Math.min(MOST_OUT, hardest?.correct ?? 0) * STRIDE,
         ) +
         1;

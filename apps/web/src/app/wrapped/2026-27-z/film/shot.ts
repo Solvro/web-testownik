@@ -6,12 +6,15 @@ import { figuresOf } from "./figures";
 import type { Acting } from "./golem";
 import { planGolem } from "./golem";
 import type { Light } from "./light";
-import { MOONWARDS, lightAt, moonIn, nightfall } from "./light";
+import { lightAt } from "./light";
 import { clamp, ease, mix, smooth } from "./math";
+import { nightsOf } from "./nights";
+import { openingOf } from "./opening";
 import { RISES, planned } from "./plan";
 import type { Part, Pose } from "./pose";
 import {
   cameraOf,
+  cut,
   flight,
   following,
   framing,
@@ -35,11 +38,6 @@ const LATE = 22;
 /** Seconds in which a step sinks in, heel first; and at least and at most so many of them at once. */
 const PRESS = 0.32;
 const SINKS = [0.75, 1.2] as const;
-/** The edge of the moonlight is not straight; the same as in GROUND_FRAGMENT. */
-const waveOf = (along: number) =>
-  0.7 * Math.sin(along * 0.31 + 1) +
-  0.4 * Math.sin(along * 0.83 + 2.2) +
-  0.2 * Math.sin(along * 1.9);
 /** Seconds between two places of the camera along the number. */
 const GLIDES = 1.3;
 /** Metres to the top of a head. */
@@ -80,17 +78,7 @@ export function createShot(
 ): Timeline {
   const { ring, line, field, text, all, count: prints, village } = walk;
   const beats = planned(walk, semester);
-  const {
-    sections,
-    look,
-    stepsAt,
-    lapse,
-    spending,
-    shining,
-    late,
-    inside,
-    duration,
-  } = beats;
+  const { sections, look, stepsAt, lapse, late, inside, duration } = beats;
   const tall = aspect < 1;
   const part = tall ? TALL_PART : WIDE_PART;
   const first = [line[0], line[1]] as const;
@@ -124,16 +112,18 @@ export function createShot(
   const words = tall ? -0.28 : aspect > 2 ? -0.32 : -0.4;
 
   // The house, and to its right the free place; the lane stays outside.
+  const { width, height } = openingOf(aspect);
+  const shape = width / height;
   const wideYard = tall ? YARD : [...YARD, [34, -12, 0] as const];
   const opening = framing(
     yard(wideYard),
-    aspect,
+    shape,
     tall
       ? { left: -0.9, right: 0.94, low: -0.2, high: 0.7 }
-      : { left: -0.74, right: 0.9, low: aspect > 2 ? -0.17 : -0.28, high: 0.8 },
+      : { left: -0.74, right: 0.9, low: shape > 2 ? -0.17 : -0.28, high: 0.8 },
     tall ? -38 : -27,
   );
-  hold(0, opening);
+  hold(0, cut(opening, shape, aspect));
 
   // Somebody comes down the lane towards us and looks up.
   people.clear();
@@ -585,7 +575,7 @@ export function createShot(
   key(sectionOf("quiz")?.to ?? 0, 13.6);
   if (hours !== undefined) {
     // The sun goes down while one looks: the shadows grow out of the posts, and only then one sees which one is the longest.
-    key(hours.from + 1.1, 14);
+    key(hours.from + 1.9, 14);
     key(hours.calm, LOW_SUN - 0.02);
     key(hours.to - 0.2, LOW_SUN + 0.07);
   }
@@ -641,157 +631,12 @@ export function createShot(
     return { ...pose, x: pose.x + aside(time), y: pose.y - lift(time) };
   };
 
-  /** The part of all the time that belongs to the first quiz. */
-  const quizShare =
-    semester.quizzes.length === 0
-      ? 1
-      : clamp(
-          semester.quizzes[0].seconds / Math.max(1, semester.minutes * 60),
-          0.02,
-          1,
-        );
-  /** How dark it gets for the prints that count: for those of the record week, and for the part of the first quiz. */
-  const { record } = lapse ?? { record: null };
-  const weekLit = (time: number) =>
-    record === null
-      ? 0
-      : smooth(record[0] - 0.5, record[0] + 0.5, time) *
-        (1 - smooth(record[2] - 0.2, record[2] + 0.7, time));
-  const quiz = sectionOf("quiz");
-  const quizLit = (time: number) =>
-    spending === null || quiz === undefined
-      ? 0
-      : smooth(quiz.from, spending[0] + 0.1, time) *
-        (1 - smooth(quiz.to - 0.1, quiz.to + 1.1, time));
-  /** At the answers it is night already: the moon goes behind something, and comes back. */
-  const shineLit = (time: number) =>
-    answered === undefined
-      ? 0
-      : smooth(answered.from + 0.3, answered.from + 1.3, time) *
-        (1 - smooth(answered.to - 0.2, answered.to + 0.9, time));
-  /** How far only what the edge of the moonlight has passed is lit. */
-  const chosenAt = (time: number) =>
-    Math.max(moonIn(Math.max(weekLit(time), quizLit(time))), shineLit(time));
-
-  /** Metres towards the moon at which its light reaches each print. */
-  const places = Float32Array.from(
-    { length: prints },
-    (_, index) =>
-      line[index * 3] * MOONWARDS[0] + line[index * 3 + 1] * MOONWARDS[1],
+  const { chosenAt, edgeAt, lightsAt, sharedAt, rightAt, lightOf } = nightsOf(
+    walk,
+    semester,
+    beats,
+    count,
   );
-  /** Metres in which the edge of the moonlight goes from dark to bright. */
-  const soft = clamp(
-    (Math.max(...places) - Math.min(...places)) * 0.08,
-    0.6,
-    5,
-  );
-  const reached = places.map(
-    (place, index) =>
-      place -
-      soft *
-        waveOf(
-          (line[index * 3 + 1] * MOONWARDS[0] -
-            line[index * 3] * MOONWARDS[1]) /
-            soft,
-        ),
-  );
-  const isRight = (index: number) => walk.right[index] > 0;
-  const inOrder = reached.toSorted();
-  const rightOnes = reached.filter((_, index) => isRight(index)).toSorted();
-  /** So many prints belong to the first quiz: as many as the moon reaches. */
-  const shared = clamp(Math.round(quizShare * prints), 1, prints);
-  /** From when to when the edge goes over the prints that count, and from where to where. */
-  const sweepOf = (
-    from: number,
-    to: number,
-    begins: number,
-    ends: number,
-    stays = false,
-  ) => {
-    const before = begins - soft - 0.12 * (ends - begins);
-    return (time: number) => {
-      const passed = Math.max(0, (time - from) / (to - from));
-      // Either it goes on over all the snow, or it slows down and stops there.
-      const share = stays ? 1 - (1 - Math.min(1, passed)) ** 1.6 : passed;
-      return { at: mix(before, ends, share), up: 1 - Math.exp(-2 * passed) };
-    };
-  };
-  const ofWeek =
-    walk.week === null
-      ? null
-      : reached.slice(walk.week.from, walk.week.to).toSorted();
-  const sweeps = {
-    week:
-      record === null || ofWeek === null || ofWeek.length === 0
-        ? null
-        : sweepOf(
-            record[0] + 0.4,
-            record[1] + 0.35,
-            ofWeek[0],
-            (ofWeek.at(-1) ?? 0) + soft,
-          ),
-    quiz:
-      spending === null
-        ? null
-        : sweepOf(
-            spending[0] - 0.15,
-            spending[1],
-            inOrder[0],
-            inOrder[shared - 1] + (shared === prints ? soft : soft / 2),
-            true,
-          ),
-    answers:
-      shining === null || rightOnes.length === 0
-        ? null
-        : sweepOf(
-            shining[0] - 0.4,
-            shining[1],
-            inOrder[0],
-            (inOrder.at(-1) ?? 0) + soft,
-          ),
-  };
-  const sweepAt = (time: number) => {
-    const sweep =
-      weekLit(time) > 0
-        ? sweeps.week
-        : quizLit(time) > 0
-          ? sweeps.quiz
-          : sweeps.answers;
-    return sweep?.(time) ?? { at: -1e4, up: 0 };
-  };
-  /** So many of them have at least half of the light. */
-  const passedBy = (sorted: Float32Array, at: number) =>
-    sorted.findLastIndex((place) => place + soft / 2 <= at + 1e-3) + 1;
-  const sharedAt = (time: number) =>
-    sweeps.quiz === null
-      ? 0
-      : Math.min(1, passedBy(inOrder, sweeps.quiz(time).at) / shared);
-  const lights = new Float32Array(prints);
-  /** How much of the moon is in each print; null when nothing is chosen. */
-  const lightsAt = (time: number): Float32Array | null => {
-    const chosen = chosenAt(time);
-    if (chosen <= 0) {
-      return null;
-    }
-    const { at } = sweepAt(time);
-    const now = count(time);
-    const [inWeek, inAnswers] = [
-      weekLit(time) > 0,
-      weekLit(time) <= 0 && quizLit(time) <= 0,
-    ];
-    for (let index = 0; index < prints; index++) {
-      const counts = inWeek
-        ? walk.week !== null &&
-          index >= walk.week.from &&
-          index < walk.week.to &&
-          index < now
-        : !inAnswers || isRight(index);
-      lights[index] = counts
-        ? chosen * smooth(0, soft, at - reached[index])
-        : 0;
-    }
-    return lights;
-  };
 
   /** Weeks since the term began: those of the print that is made. */
   const weekAt = (time: number) =>
@@ -810,10 +655,6 @@ export function createShot(
   const weekly = walk.week;
   const counts = (time: number): Counts => {
     const now = Math.floor(count(time) + 1e-6);
-    const lit =
-      sweeps.answers === null
-        ? 0
-        : passedBy(rightOnes, sweeps.answers(time).at);
     return {
       answers: walk.answers[now],
       week:
@@ -822,12 +663,18 @@ export function createShot(
           : clamp((now - weekly.from) / Math.max(1, weekly.to - weekly.from)),
       asked: {
         wrong: ring === null ? 0 : clamp(now, ring.from, ring.out) - ring.from,
-        correct: ring === null ? 0 : clamp(now, ring.out, ring.to) - ring.out,
+        // With many right ones not each of them is a step.
+        correct:
+          ring === null || ring.to === ring.out
+            ? 0
+            : Math.round(
+                ((semester.hardest?.correct ?? 0) *
+                  (clamp(now, ring.out, ring.to) - ring.out)) /
+                  (ring.to - ring.out),
+              ),
       },
       share: sharedAt(time),
-      right: Math.round(
-        (semester.correct * lit) / Math.max(1, rightOnes.length),
-      ),
+      right: Math.round(semester.correct * rightAt(time)),
       month: monthOf(time),
     };
   };
@@ -921,19 +768,14 @@ export function createShot(
     };
   };
 
-  /** Clear until the time-lapse, and again after it. */
+  /** Clear until the time-lapse, and again after it; at night the moon. */
   const lightNow = (time: number, waits: number): Light => {
     const plain = lightAt(hourAt(time) + waits);
-    let light =
+    const day =
       lapse !== null && time > lapse.from && time < lapse.to
         ? lapse.lightAt(time, hourAt(lapse.from), plain)
         : plain;
-    // For the prints that count it gets night, and the moon rises.
-    const falls = Math.max(weekLit(time), quizLit(time));
-    if (falls > 0) {
-      light = nightfall(light, falls, sweepAt(time).up);
-    }
-    return light;
+    return lightOf(time, hourAt(time), day);
   };
   /** So many of the houses as people of a hundred. */
   const lit = Math.round((HOUSES * (semester.rankBand ?? 100)) / 100);
@@ -993,7 +835,7 @@ export function createShot(
       others: joined(time),
       week: mix(walk.kind[index * 4 + 2], walk.weeks, now >= prints ? 1 : 0),
       chosen: chosenAt(time),
-      edge: [...MOONWARDS, sweepAt(time).at, soft],
+      edge: edgeAt(time),
       lights: lightsAt(time),
       flakes: flakesAt(time),
       clouds: passes

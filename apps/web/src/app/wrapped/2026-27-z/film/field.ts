@@ -125,7 +125,7 @@ export function furnish(
   hours: readonly number[] | null,
   stands = 0,
 ): Field {
-  const random = seedrandom("field");
+  let random = seedrandom("field");
   const normal = () =>
     Math.sqrt(-2 * Math.log(1 - random() * 0.9999)) *
     Math.cos(2 * Math.PI * random());
@@ -133,11 +133,11 @@ export function furnish(
   const wide = Math.max(30, all.right - all.left);
   const place = { lane };
   const top = all.top - lane[1];
-  // So far that its shadow misses the number; to a short walk it is nearer.
+  // So far that its shadow misses the number; to a short walk it is nearer, but nobody walks through its fence.
   const first = stands + 13;
   const stretch = { from: first, to: first - 23 * APART };
   const homeward = Math.max(
-    top + (all.right - all.left < 24 ? 18 : 24),
+    top + (all.right - all.left < 24 ? 22 : 24),
     hours === null ? -Infinity : first + 27,
   );
   const house = onLane(place, homeward, 12.4);
@@ -376,7 +376,9 @@ export function furnish(
     // nor behind the banks, where the snow is thin in places.
     if (sprouts() < 0.3) {
       const right = sprouts() < 0.5 ? -1 : 1;
-      if (right > 0 ? along > 6 || along < -5 : !reserved(along, 2)) {
+      // None behind the words, that are close to the lane when the walk is short.
+      const words = hours === null ? -24 : -5;
+      if (right > 0 ? along > 6 || along < words : !reserved(along, 2)) {
         tuft(
           onLane(place, along, right * (3.1 + 0.9 * sprouts())),
           0.1 + 0.2 * sprouts(),
@@ -465,6 +467,8 @@ export function furnish(
   ) {
     tree(onLane(place, along, -7 - random() * 1.6));
   }
+  // The garden is the same for everybody: the still picture before the film shows it.
+  random = seedrandom("garden");
   for (const [across, along] of [
     [22.6, -10.6],
     [23.2, -3.4],
