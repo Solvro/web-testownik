@@ -1,4 +1,5 @@
 import type { Semester } from "../story/semester";
+import { groundUnder } from "./draw";
 import type { Scene } from "./engine";
 import { ALONG, LOW_SUN, TALLEST, alongLane, inYard, onLane } from "./field";
 import type { Figures } from "./figures";
@@ -6,7 +7,7 @@ import { figuresOf } from "./figures";
 import type { Acting } from "./golem";
 import { planGolem } from "./golem";
 import type { Light } from "./light";
-import { lightAt } from "./light";
+import { MOONWARDS, lightAt } from "./light";
 import { clamp, ease, mix, smooth } from "./math";
 import { nightsOf } from "./nights";
 import { openingOf } from "./opening";
@@ -31,6 +32,13 @@ import type { Walk } from "./walk";
 /** Hour on the opening picture, when the shadow of the house ends above the words, and how far it moves while the film waits. */
 const MORNING = 10.3;
 const DAWDLE = 0.35;
+/** Of the picture. */
+const CORNERS = [
+  [-1, -1],
+  [1, -1],
+  [-1, 1],
+  [1, 1],
+] as const;
 /** From here on the night stays as it is. */
 const NIGHTFALL = 17.4;
 /** When nobody knows an hour, or it is one of the day. */
@@ -636,6 +644,17 @@ export function createShot(
     semester,
     beats,
     count,
+    (time) => {
+      const camera = cameraOf(poseAt(time));
+      return Math.min(
+        ...CORNERS.map((corner) => {
+          const [x, y] = groundUnder(camera, aspect, corner, walk.field) ?? [
+            0, 0,
+          ];
+          return x * MOONWARDS[0] + y * MOONWARDS[1];
+        }),
+      );
+    },
   );
 
   /** Weeks since the term began: those of the print that is made. */

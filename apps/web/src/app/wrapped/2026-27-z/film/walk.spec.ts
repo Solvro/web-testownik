@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createSemester } from "../story/semester";
 import { createReport, people } from "../test-data/reports";
 import { asideOf } from "./aside";
+import { groundUnder } from "./draw";
 import { GARDEN, alongLane } from "./field";
 import { FIGURE } from "./figures";
 import { createTimeline } from "./timeline";
@@ -181,7 +182,7 @@ describe("the walk", () => {
   );
 
   it.each(films)(
-    "is never darker in the morning than in the night before: %s",
+    "goes from the light of the moon to that of the sun, always with shadows: %s",
     (_, { timeline }) => {
       const quiz = timeline.sections.find(({ id }) => id === "quiz");
       const hours = timeline.sections.find(({ id }) => id === "hours");
@@ -190,11 +191,45 @@ describe("the walk", () => {
       }
       const brightness = (time: number) => {
         const { source, sky, light } = timeline.scene(time);
+        // What throws shadows is always more than what does not.
+        expect(source[1] * light[2]).toBeGreaterThan(sky[1] * 2);
         return source[1] * light[2] + sky[1];
       };
       const night = brightness(quiz.calm);
       for (let time = quiz.calm; time < hours.calm; time += PICTURE) {
-        expect(brightness(time)).toBeGreaterThan(night * 0.6);
+        expect(brightness(time)).toBeGreaterThan(night * 0.9);
+      }
+    },
+  );
+
+  it.each(
+    films.flatMap(([person, film]) =>
+      [390 / 844, 1.6].map((aspect) => [person, aspect, film] as const),
+    ),
+  )(
+    "lets the moonlight come in from outside of the picture: %s at %d",
+    (_, aspect, { walk, semester }) => {
+      const timeline = createTimeline(walk, semester, aspect);
+      let chosenBefore = 0;
+      for (let time = 0; time < timeline.duration; time += PICTURE) {
+        const { chosen, edge, camera } = timeline.scene(time);
+        const [x, y, at, soft] = edge;
+        if (chosen > 0 && chosenBefore === 0) {
+          for (const corner of [
+            [-1, -1],
+            [1, -1],
+            [-1, 1],
+            [1, 1],
+          ] as const) {
+            const place = groundUnder(camera, aspect, corner, walk.field);
+            expect(place).not.toBeNull();
+            expect(
+              (place?.[0] ?? 0) * x + (place?.[1] ?? 0) * y,
+            ).toBeGreaterThan(at);
+          }
+        }
+        chosenBefore = chosen;
+        expect(soft).toBeGreaterThan(0);
       }
     },
   );

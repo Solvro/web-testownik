@@ -46,6 +46,8 @@ export function nightsOf(
   semester: Semester,
   { sections, lapse, spending, shining }: Beats,
   count: (time: number) => number,
+  /** Metres towards the moon of the place in the picture that its light reaches first. */
+  nearest: (time: number) => number,
 ) {
   const { count: prints, line, right, week } = walk;
   const sectionOf = (id: string) => sections.find((one) => one.id === id);
@@ -174,14 +176,34 @@ export function nightsOf(
       : "evening";
   const passedOf = ({ when }: Passing, time: number) =>
     Math.max(0, (time - when[0]) / (when[1] - when[0]));
+  /** The edge comes in from outside of the picture: `waveOf` reaches 1.3 times its softness ahead. */
+  const begins = new Map(
+    nights.flatMap(({ dusk, passings }) =>
+      passings.map(({ id, from, to, when, hides }) => {
+        // From when on it could be seen: the camera moves meanwhile.
+        const first = hides?.[0] ?? mix(...dusk, 0.68);
+        const seen = [0, 0.25, 0.5, 0.75, 1].map((share) =>
+          nearest(mix(first, when[0], share)),
+        );
+        return [
+          id,
+          Math.min(from - soft - 0.12 * (to - from), ...seen) - 1.4 * soft,
+        ] as const;
+      }),
+    ),
+  );
   const edgeOf = (passing: Passing, time: number) => {
-    const { from, to, stays } = passing;
+    const { id, to, stays } = passing;
     const passed = passedOf(passing, time);
+    const more = Math.max(0, passed - 1);
+    const share = Math.min(1, passed);
     return mix(
-      from - soft - 0.12 * (to - from),
+      begins.get(id) ?? 0,
       to,
-      // Either it goes on over all the snow, or it slows down and stops there.
-      stays ? 1 - (1 - Math.min(1, passed)) ** 1.6 : passed,
+      // Quicker where nothing is counted yet. Then it goes on over all the snow, or it slows down and stops there.
+      stays
+        ? 1 - (1 - share) ** 1.6
+        : share + 0.4 * share * (1 - share) + 0.6 * more + more ** 2,
     );
   };
   const passingAt = (time: number) => {
@@ -267,10 +289,10 @@ export function nightsOf(
         return day;
       }
       const first = night.passings.at(0);
-      const [, begins] = night.dusk;
+      const [, darkAt] = night.dusk;
       const [up, frees] =
         first === undefined
-          ? [0.5, [begins, begins + 1.5] as const]
+          ? [0.5, [darkAt, darkAt + 1.5] as const]
           : [1 - Math.exp(-2 * passedOf(first, time)), first.frees];
       const half = halfOf(night, time);
       if (night.dawn !== null) {

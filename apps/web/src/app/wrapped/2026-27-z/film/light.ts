@@ -232,20 +232,19 @@ function lifted(light: Light, z: number): Light {
   };
 }
 
-/**
- * So dark it is when there is neither sun nor moon: one takes the place of the other. In the evening
- * it is dark then, and the moon comes up; in the morning the moon shines until the sky is as bright as its light.
- */
-const NEITHER = { evening: [0.8, 0.86], morning: [0.44, 0.52] } as const;
-export type Half = keyof typeof NEITHER;
-/** How much of the light is the moon's. */
+/** So dark it is in the evening when there is neither sun nor moon: one goes down, and then the other comes up. */
+const NEITHER = [0.8, 0.86] as const;
+/** In the morning the light of the moon becomes that of the sun, without a moment between them: no shadow goes away. */
+const FREES = [0.3, 0.95] as const;
+export type Half = "evening" | "morning";
+/** How much of the light is only where the moon has reached. */
 export const moonIn = (dark: number, half: Half) =>
-  smooth(NEITHER[half][0], NEITHER[half][1], dark);
+  half === "evening" ? smooth(...NEITHER, dark) : smooth(...FREES, dark);
 
 /**
  * From that light of a day to the moon's night, `dark` from 0 to 1. Sun, sky and haze sink together, as evenly
  * as the eye sees it, like in one long exposure of a dusk. `up` is how far the moon has
- * come up. The way back in the morning is another one.
+ * come up. In the morning, and where nothing is chosen, one light only becomes the other.
  */
 export function nightfall(
   now: Light,
@@ -253,8 +252,6 @@ export function nightfall(
   up: number,
   half: Half = "evening",
 ): Light {
-  const [sunless, moonless] = NEITHER[half];
-  const dusk = half === "evening";
   const night = lightAt(20);
   // Whatever the colour of that hour: a sunset would only be one more step on the way.
   const noon = lightAt(12);
@@ -270,40 +267,49 @@ export function nightfall(
     sky: plain(now.sky, noon.sky),
     horizon: plain(now.horizon, noon.horizon),
   };
-  // Before the sun comes up the sky is nearly as bright as it will be.
-  const veil = dusk ? dark : clamp((dark - moonless) / (1 - moonless));
   const fades = (from: Vec3, to: Vec3) =>
-    from.map((value, k) => value ** (1 - veil) * to[k] ** veil) as Vec3;
+    from.map((value, k) => value ** (1 - dark) * to[k] ** dark) as Vec3;
   const sky = fades(day.sky, night.sky);
   const common = {
     sky,
     horizon: fades(day.horizon, night.horizon),
     night: dark,
   };
-  if (dark < (sunless + moonless) / 2) {
-    // The sun goes down where the moon will come up: the shadows only get longer, and stay there.
-    const { light } = between(
-      day,
-      { ...day, light: rises(MOON.low) },
-      // In the morning it comes back higher: the day begins where the hour already is.
-      smooth(0, sunless, dark) * (dusk ? 1 : 0.5),
-    );
-    const left = 1 - smooth(dusk ? 0.3 : 0, sunless, dark);
-    return {
-      ...common,
-      light,
-      source: day.source.map(
-        (value, k) =>
-          ((value * day.light[2] * sky[k]) / (light[2] * day.sky[k])) * left,
-      ) as Vec3,
-    };
-  }
   const high = mix(MOON.low, MOON.high, up);
   const moon = lifted(
     { ...night, light: [...MOONWARDS, night.light[2]] },
     Math.sin((high * Math.PI) / 180),
   );
-  const shines = smooth(moonless, dusk ? 1 : 0.64, dark);
+  const flat = ({ source, light }: Light) =>
+    source.map((value) => value * light[2]) as Vec3;
+  if (half === "morning") {
+    const { light } = between(day, moon, smooth(0, 1, dark));
+    return {
+      ...common,
+      light,
+      source: fades(flat(day), flat(moon)).map(
+        (value) => value / light[2],
+      ) as Vec3,
+    };
+  }
+  const [sunless, moonless] = NEITHER;
+  if (dark < (sunless + moonless) / 2) {
+    // The sun goes down where the moon will come up: the shadows only get longer, and stay there.
+    const { light } = between(
+      day,
+      { ...day, light: rises(MOON.low) },
+      smooth(0, sunless, dark),
+    );
+    const left = 1 - smooth(0.3, sunless, dark);
+    return {
+      ...common,
+      light,
+      source: flat(day).map(
+        (value, k) => ((value * sky[k]) / (light[2] * day.sky[k])) * left,
+      ) as Vec3,
+    };
+  }
+  const shines = smooth(moonless, 1, dark);
   return {
     ...common,
     light: moon.light,
