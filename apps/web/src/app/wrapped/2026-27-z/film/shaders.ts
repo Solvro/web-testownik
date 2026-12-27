@@ -295,8 +295,8 @@ void main(){
   float beam=1.;
   if(uLit>0.){
     vec2 lamp=texture(uLights,uv).rg; float inside=clamp(lamp.r,0.,1.);
-    beam=mix(1.,moonAt(vec3(p,0.))*.62+1.8*max(inside,lamp.g*.25),uLit);
-    vis=mix(vis,1.,inside*uLit*mix(.45,.8,smoothstep(.01,.05,px)));
+    beam=mix(1.,moonAt(vec3(p,0.))*.62+mix(3.4,1.8,smoothstep(.008,.03,px))*max(inside,lamp.g*.12),uLit);
+    vis=mix(vis,1.,inside*uLit*.85);
   }
   // 6. what stands between the snow and the light: drifts, trees, the house, people
   // Their shadows are kept as they fall on flat ground: from a bank, look where this ray of light would end.
