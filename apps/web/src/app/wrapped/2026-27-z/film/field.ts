@@ -12,6 +12,8 @@ import type { Box } from "./walk";
 export interface Hours {
   /** The foot of each post, midnight furthest up the lane. */
   posts: Point[];
+  /** How high each of them is. */
+  highs: number[];
 }
 
 /** The place where the film is shot: one field to the right of a lane. Metres. */
@@ -211,10 +213,13 @@ export function furnish(
           posts: hours.map((_, hour) =>
             onLane(place, first - hour * APART, -BESIDE),
           ),
+          highs: hours.map(
+            (share) => Math.max(STUB, TALLEST * share) - CAP / 2,
+          ),
         };
   if (posts !== null && hours !== null) {
     for (const [hour, [x, y]] of posts.posts.entries()) {
-      const high = Math.max(STUB, TALLEST * hours[hour]) - CAP / 2;
+      const high = posts.highs[hour];
       // A cap of snow lies on each: a radius below 0 says so.
       fence.push(
         x,

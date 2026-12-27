@@ -66,7 +66,7 @@ uniform float uBeamReach;
 out vec2 vL;
 void main(){
   vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1);
-  vec2 local=vec2(mix(-4.5,uBeamReach+2.,c.x),mix(-9.,9.,c.y));
+  vec2 local=vec2(mix(-9.,uBeamReach+2.,c.x),mix(-9.,9.,c.y));
   vL=local;
   vec4 wp=modelMatrix*vec4(local,-.01,1.);
   wp.z=max(.015,wp.z);

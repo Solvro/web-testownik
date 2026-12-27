@@ -14,6 +14,7 @@ import { CAR, HALVES, HEDGE, SHED, SPRUCE } from "./homes";
 import type { Point } from "./lines";
 import type { Camera, Vec3 } from "./math";
 import { clamp, ease, mix, smooth } from "./math";
+import type { Segments } from "./segments";
 import type { Walk } from "./walk";
 
 /** Parked car centre in yard metres, heading in yard radians, and base elevation. */
@@ -41,13 +42,13 @@ const SLIDE_DECEL = 2.4;
 const SLIDE_TURN = 2.3;
 const SLIDE_ANGLE = 0.95;
 const SLIDE_GRIP = 1.9;
+/** The car drives over posts that are no higher, metres, and rises so much of their height. */
+const LOW_POST = 0.45;
+const LOW_LIFT = 0.4;
 const TRACK_HALF = 0.112;
 /** A wheel that slides sideways. */
 const SLID_HALF = 0.24;
 const TRACK_STEP = 0.26;
-/** Ring buffer capacity (segments of all four wheels together: about 200 m of driving). */
-export const MAX_TRACK_SEGMENTS = 3200;
-const PIECE = 8;
 const CELL = 16;
 
 const WHEEL_HUBS: readonly (readonly [number, number, number])[] = [
@@ -81,15 +82,6 @@ export interface CarPose {
   speed: number;
   /** 0..1 opacity (1 while driving, fades gently if needed). */
   alpha: number;
-}
-
-export interface TrackBuffer {
-  readonly data: Float32Array;
-  readonly count: number;
-  readonly version: number;
-  readonly capacity: number;
-  push: (x0: number, y0: number, x1: number, y1: number, half: number) => void;
-  clear: () => void;
 }
 
 export interface DriveKeys {
@@ -174,45 +166,6 @@ export function carParkedPose(house: Point): {
 /** Shortest signed angle difference in (-pi, pi]. */
 export function wrapAngle(angle: number): number {
   return Math.atan2(Math.sin(angle), Math.cos(angle));
-}
-
-/** Preallocated ring buffer of tyre track segments in draw.ts piece format. */
-export function createTrackBuffer(capacity = MAX_TRACK_SEGMENTS): TrackBuffer {
-  const data = new Float32Array(capacity * PIECE);
-  let write = 0;
-  let count = 0;
-  let version = 0;
-  return {
-    data,
-    capacity,
-    get count() {
-      return count;
-    },
-    get version() {
-      return version;
-    },
-    push: (x0, y0, x1, y1, half) => {
-      const at = write * PIECE;
-      data[at] = x0;
-      data[at + 1] = y0;
-      data[at + 2] = x1;
-      data[at + 3] = y1;
-      data[at + 4] = half;
-      data[at + 5] = 0;
-      data[at + 6] = 0;
-      data[at + 7] = 0;
-      write = (write + 1) % capacity;
-      if (count < capacity) {
-        count++;
-      }
-      version++;
-    },
-    clear: () => {
-      write = 0;
-      count = 0;
-      version++;
-    },
-  };
 }
 
 /** Builds static 2D colliders and a uniform spatial grid for the whole snowy world. */
@@ -342,8 +295,10 @@ export function createDriveWorld(walk: Walk): DriveWorld {
     previousFence = pt;
   }
   if (field.hours !== null) {
-    for (const [px, py] of field.hours.posts) {
-      addCircle(px, py, 0.32, false);
+    for (const [hour, [px, py]] of field.hours.posts.entries()) {
+      if (field.hours.highs[hour] > LOW_POST) {
+        addCircle(px, py, 0.32, false);
+      }
     }
   }
 
@@ -706,7 +661,7 @@ export interface Driver {
 export function createDriver(
   walk: Walk,
   world: DriveWorld,
-  tracks: TrackBuffer,
+  tracks: Segments,
   aspect: number,
   fromCamera: Camera,
   reducedMotion: boolean,
@@ -1046,7 +1001,17 @@ export function createDriver(
     const zRight = heightAt(walk.field, [x + fs * 0.8, y - fc * 0.8]);
     const groundPitch = Math.atan2(zRear - zFront, 2.8);
     const groundRoll = Math.atan2(zLeft - zRight, 1.6);
-    z = mix(z, Math.max(CAR_Z, zCenter + CAR_Z), 1 - Math.exp(-dt * 14));
+    const { hours } = walk.field;
+    const over =
+      hours?.posts.reduce((most, [px, py], hour) => {
+        const [dx, dy] = [px - x, py - y];
+        const isUnder =
+          hours.highs[hour] <= LOW_POST &&
+          Math.abs(dx * fc + dy * fs) < 1.6 &&
+          Math.abs(dy * fc - dx * fs) < 1;
+        return isUnder ? Math.max(most, hours.highs[hour] * LOW_LIFT) : most;
+      }, 0) ?? 0;
+    z = mix(z, Math.max(CAR_Z, zCenter + CAR_Z) + over, 1 - Math.exp(-dt * 14));
 
     // Wheel spin and suspension lean.
     const nowFore = vx * fc + vy * fs;
@@ -1268,14 +1233,14 @@ void main(){
     }
   }
   vec3 col=vec3(.48,.42,.29)*light*uHeadlight;
-  // Soft red taillight glow on snow behind the car.
+  // Soft red taillight glow on snow behind the car: it runs out long before the picture of it ends.
   if(vL.x<-1.65){
     float rx=-1.95-vL.x;
     float red=0.;
     for(int s=-1;s<=1;s+=2){
       float dy=vL.y-float(s)*.52;
       float spread=.45+max(rx,0.)*.36;
-      red+=exp(-pow(dy/spread,2.)*1.6)*smoothstep(-.25,.25,rx)*exp(-max(rx,0.)*.78);
+      red+=exp(-pow(dy/spread,2.)*1.6)*smoothstep(-.25,.25,rx)*exp(-max(rx,0.)*.78)*smoothstep(6.5,1.,rx);
     }
     col+=vec3(.32,.044,.022)*red*uHeadlight*(.48+.82*uBrake);
   }

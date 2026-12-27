@@ -18,21 +18,12 @@ import { heightAt } from "./field";
 import type { Point } from "./lines";
 import type { Camera } from "./math";
 import { clamp, viewOf } from "./math";
+import type { Segments } from "./segments";
+import { createSegments } from "./segments";
 import { NOISE } from "./shaders";
 
-/** Both ends of a piece of a stroke, half its width, and three that are not used. */
-const PIECE = 8;
 /** A groove with its edge and crumbs reaches so many halves of its width. */
 const REACH = 2.3;
-/** So many pieces at most: after that the oldest strokes go. */
-const MOST = 24_000;
-
-interface Stroke {
-  half: number;
-  points: Point[];
-  pieces: number[];
-}
-
 export interface Drawing {
   /** Adds points to the stroke that is being drawn; the first ones begin it, so wide in metres. */
   draw: (points: readonly Point[], width: number) => void;
@@ -42,91 +33,78 @@ export interface Drawing {
   readonly empty: boolean;
   /** Another number after every change. */
   readonly version: number;
-  readonly strokes: readonly Stroke[];
+  readonly pieces: Segments;
 }
 
-/** Straight pieces, short enough for a smooth bend: through the middles between the points. */
-function piecesOf(points: readonly Point[], half: number): number[] {
-  const pieces: number[] = [];
-  let [x, y] = points[0];
-  const to = (nx: number, ny: number) => {
-    pieces.push(x, y, nx, ny, half, 0, 0, 0);
-    [x, y] = [nx, ny];
-  };
-  if (points.length === 1) {
-    to(x, y);
-    return pieces;
-  }
-  for (let k = 1; k < points.length - 1; k++) {
-    const [cx, cy] = points[k];
-    const [ex, ey] = [(cx + points[k + 1][0]) / 2, (cy + points[k + 1][1]) / 2];
-    const [sx, sy] = [x, y];
-    // Only where it bends it needs more than one.
-    const bends = Math.hypot(sx - 2 * cx + ex, sy - 2 * cy + ey);
-    const parts = clamp(Math.ceil(Math.sqrt(bends / (half * 0.06))), 1, 16);
-    for (let part = 1; part <= parts; part++) {
-      const t = part / parts;
-      const [a, b, c] = [(1 - t) ** 2, 2 * t * (1 - t), t * t];
-      to(a * sx + b * cx + c * ex, a * sy + b * cy + c * ey);
-    }
-  }
-  const [endX, endY] = points.at(-1) ?? [x, y];
-  to(endX, endY);
-  return pieces;
+interface Stroke {
+  half: number;
+  /** Where the bends that are done end, and the last point: the way there is only pencilled. */
+  pen: Point;
+  last: Point;
+  /** Has only its first point so far. */
+  fresh: boolean;
 }
 
 export function createDrawing(): Drawing {
-  let strokes: Stroke[] = [];
+  const pieces = createSegments();
   let open: Stroke | null = null;
-  let version = 0;
+  /** Straight pieces, short enough for a smooth bend: through the middles between the points. */
+  const bend = (stroke: Stroke, next: Point) => {
+    const { half, last } = stroke;
+    const [sx, sy] = stroke.pen;
+    const [cx, cy] = last;
+    const [ex, ey] = [(cx + next[0]) / 2, (cy + next[1]) / 2];
+    // Only where it bends it needs more than one.
+    const bends = Math.hypot(sx - 2 * cx + ex, sy - 2 * cy + ey);
+    const parts = clamp(Math.ceil(Math.sqrt(bends / (half * 0.06))), 1, 16);
+    let [x, y] = stroke.pen;
+    for (let part = 1; part <= parts; part++) {
+      const t = part / parts;
+      const [a, b, c] = [(1 - t) ** 2, 2 * t * (1 - t), t * t];
+      const [nx, ny] = [a * sx + b * cx + c * ex, a * sy + b * cy + c * ey];
+      pieces.push(x, y, nx, ny, half);
+      [x, y] = [nx, ny];
+    }
+    stroke.pen = [x, y];
+  };
   return {
     draw: (points, width) => {
-      if (points.length === 0) {
-        return;
-      }
-      const stroke = open ?? { half: width / 2, points: [], pieces: [] };
-      if (open === null) {
-        strokes.push(stroke);
-        open = stroke;
-      }
-      for (const point of points) {
-        const before = stroke.points.at(-1);
+      for (const [x, y] of points) {
+        if (open === null) {
+          open = { half: width / 2, pen: [x, y], last: [x, y], fresh: true };
+          pieces.pencil(x, y, x, y, open.half);
+          continue;
+        }
         // A finger that rests trembles.
         if (
-          before === undefined ||
-          Math.hypot(point[0] - before[0], point[1] - before[1]) >
-            stroke.half * 0.12
+          Math.hypot(x - open.last[0], y - open.last[1]) <=
+          open.half * 0.12
         ) {
-          stroke.points.push([point[0], point[1]]);
+          continue;
         }
+        if (!open.fresh) {
+          bend(open, [x, y]);
+        }
+        open.fresh = false;
+        open.last = [x, y];
+        pieces.pencil(open.pen[0], open.pen[1], x, y, open.half);
       }
-      stroke.pieces = piecesOf(stroke.points, stroke.half);
-      while (
-        strokes.length > 1 &&
-        strokes.reduce((sum, { pieces }) => sum + pieces.length / PIECE, 0) >
-          MOST
-      ) {
-        strokes.shift();
-      }
-      version++;
     },
     lift: () => {
+      pieces.settle();
       open = null;
     },
     clear: () => {
-      strokes = [];
+      pieces.clear();
       open = null;
-      version++;
     },
     get empty() {
-      return strokes.length === 0;
+      return pieces.count === 0;
     },
     get version() {
-      return version;
+      return pieces.version;
     },
-    get strokes() {
-      return strokes;
-    },
+    pieces,
   };
 }
 
@@ -206,9 +184,3 @@ void main(){
   float h=mix(max(rim,0.)+crumb,floor_,a), press=max(a,edge*.75);
   o=vec4(h,a*.92,(.35+.4*a)*press,press);
 }`;
-
-export interface TrackSegments {
-  readonly data: Float32Array;
-  readonly count: number;
-  readonly version: number;
-}
