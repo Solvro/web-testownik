@@ -3,6 +3,7 @@ import { ALONG, BANK, alongLane, besideLane, inYard, onLane } from "./field";
 import type { Point } from "./lines";
 import { STEP, curve, resample } from "./lines";
 import { clamp, mix } from "./math";
+import { DOOR, FOOT, STAIRS } from "./porch";
 import type { Prints } from "./press";
 import { steps, treadDown } from "./press";
 
@@ -32,7 +33,7 @@ export const MOST_OTHERS = 40;
 const PASSING = 2.3;
 const STRIDE = 0.86;
 /** On the way home the steps are so long. */
-const HOMEWARD = 0.8;
+const HOMEWARD = 0.74;
 /** Metres below the posts: where the first one is at the beginning; and from there to the last one. */
 const AHEAD = 12.5;
 const COLUMN = [3, 26] as const;
@@ -181,31 +182,39 @@ export function goHome(
   const gateCurve = resample(
     curve(gateEntry, upLane, inYard(house, -5, -9), acrossYard, 0.55),
   );
+  // Between the car and the stairs, and then straight up to the door.
   const doorCurve = resample(
     curve(
-      inYard(house, -3.2, -8.6),
+      inYard(house, -3, -8.9),
       acrossYard,
-      inYard(house, 0.45, -5.7),
+      inYard(house, DOOR, FOOT - 0.3),
       upLane,
-      0.55,
+      0.5,
     ),
   );
   const toPoints = (
     line: { x: Float32Array; y: Float32Array },
     skip = 1,
   ): Point[] => Array.from(line.x, (x, k): Point => [x, line.y[k]]).slice(skip);
-  return steps(
+  const snow = steps(
     [
-      // The first step as long as the others.
-      ...toPoints(bend, Math.round(HOMEWARD / STEP)),
+      // The first step as long as the others: its print is half a step after this.
+      ...toPoints(bend, Math.round(HOMEWARD / 2 / STEP)),
       ...lane,
       ...toPoints(gateCurve),
-      inYard(house, -3.2, -8.6),
+      inYard(house, -3, -8.9),
       ...toPoints(doorCurve),
-      // Through the door: from there on the house hides them.
-      inYard(house, 0.45, -3.6),
+      inYard(house, DOOR, FOOT + HOMEWARD / 2),
     ],
     HOMEWARD,
     normal,
   );
+  // One boot on each stair, and through the door: from there on the house hides them.
+  let side = snow.at(-1) ?? 1;
+  const up = STAIRS.flatMap((place) => {
+    side = -side;
+    const [x, y] = inYard(house, DOOR + 0.1 * side, place);
+    return [x, y, upLane - side * 0.09, side];
+  });
+  return Float32Array.from([...snow, ...up]);
 }

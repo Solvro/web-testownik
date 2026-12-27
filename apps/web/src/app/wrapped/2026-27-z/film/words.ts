@@ -163,7 +163,7 @@ export function factOf(
     }
     case "rank": {
       return rankBand === null
-        ? null
+        ? { above: "Jesteś częścią", figure: "Testownika", unit: "" }
         : {
             above: "Jesteś wśród",
             figure: `${rankBand.toString()}%`,

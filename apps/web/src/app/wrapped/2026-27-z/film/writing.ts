@@ -501,7 +501,7 @@ export function write(
   };
 }
 
-/** Only a few steps: off the lane, across a corner of the field and back to the lane. */
+/** Only a few steps: off the lane, across a corner of the field and, when they last so long, back to the lane. */
 export function stroll(semester: Semester, normal: Random): Way {
   const { answers } = semester;
   const start: Point = [0, 0];
@@ -527,7 +527,18 @@ export function stroll(semester: Semester, normal: Random): Way {
     while (along < 60 && lengthOf(bendTo(along)) < metres) {
       along += 0.25;
     }
-    const line = bendTo(along);
+    const back = bendTo(along);
+    // Too few to get back: they end in the field, none of them longer than the others.
+    const line =
+      lengthOf(back) < metres * 1.1
+        ? back
+        : curve(
+            ends,
+            0,
+            [ends[0] + metres * 0.95, ends[1] + metres * 0.28],
+            0.56,
+            0.4,
+          );
     legs.push({ line: resample(line), count: left });
   }
   return { legs, ring, glyphs };

@@ -25,6 +25,8 @@ const BENDS = 0.6;
 const HOME = [1.55, 2.5] as const;
 /** Seconds in which the camera goes up until the whole village is in the picture. */
 export const RISES = 2.8;
+/** Seconds from there until they are behind their door. */
+const HOMECOMING = 4.6;
 /** Seconds with everything said before the next section. */
 const PEACE = 1.7;
 
@@ -41,7 +43,7 @@ export interface Beats {
   shining: [number, number] | null;
   /** When the lights of the others begin to go out, and the last one is out. */
   late: [number, number] | null;
-  /** Through the door. */
+  /** Behind the door. */
   inside: number;
   duration: number;
 }
@@ -174,20 +176,23 @@ export function planned(walk: Walk, semester: Semester): Beats {
     answers.calm = shining[1] + 0.2;
     at = answers.calm + PEACE;
   }
-  const evening = at;
   let late: Beats["late"] = null;
-  if (semester.rankBand !== null) {
-    const rank = begin("rank");
+  const rank = begin("rank");
+  if (semester.rankBand === null) {
+    // All windows stay lit.
+    rank.said = at + RISES + 0.3;
+    rank.calm = rank.said + 0.9;
+  } else {
     // The camera is there, and all windows are lit long enough to see what the village looks like.
     late = [at + RISES + 1.1, at + RISES + 3.4];
     rank.said = late[1] - 0.2;
     rank.calm = late[1] + 0.4;
-    at = rank.calm + PEACE;
   }
+  at = rank.calm + PEACE;
   const night = begin("night");
-  // They come home when it gets dark, however far the number is from the house.
+  // They come home when the camera is back from the village, and one sees them go up to the door.
   const leaves = lapse?.to ?? starts + single / COUNTED + round;
-  const least = semester.rankBand === null ? night.from + 1.6 : evening + 1.7;
+  const least = night.from + HOMECOMING;
   const inside = Math.max(least, leaves + homeward / HOME[1]);
   night.said = night.from + 2.5;
   night.calm = Math.max(night.said + 0.8, inside + 1.2);

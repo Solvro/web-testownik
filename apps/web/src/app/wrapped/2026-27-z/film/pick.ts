@@ -2,6 +2,7 @@
  * Pointer picking, building wall clipping, and golem pickup/drop interaction.
  */
 import { groundUnder } from "./draw";
+import { carParkedPose } from "./drive";
 import type { Scene } from "./engine";
 import { ALONG, inYard } from "./field";
 import type { Figures } from "./figures";
@@ -22,10 +23,11 @@ import { clamp, mix, smooth, viewOf } from "./math";
 import type { Village } from "./village";
 import type { Walk } from "./walk";
 
-export type PickKind = "golem" | "blocked" | "snow";
+export type PickKind = "golem" | "car" | "blocked" | "snow";
 
-/** Minimum interactive hit size for the golem, in CSS pixels. */
+/** Minimum interactive hit size for the golem and parked car, in CSS pixels. */
 export const GOLEM_TOUCH_PX = 44;
+export const CAR_TOUCH_PX = 44;
 /** Height in metres at which the carried golem hangs above free snow. */
 const LIFT = 0.85;
 /** Golem height and half-width in metres, matching golem.ts. */
@@ -329,6 +331,71 @@ export function hitsGolem(
   return blocker === null;
 }
 
+/** Projects our parked car's 3D box onto the viewport and checks whether `localPx` hits it (>= 44 px). */
+export function hitsCar(
+  camera: Camera,
+  aspect: number,
+  viewport: Viewport,
+  localPx: readonly [number, number],
+  house: Point,
+): boolean {
+  const { x, y, z, heading } = carParkedPose(house);
+  const view = viewOf(camera, aspect);
+  const ch = Math.cos(heading);
+  const sh = Math.sin(heading);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const lx of [-2, 2]) {
+    for (const ly of [-0.88, 0.88]) {
+      for (const lz of [0, 1.62]) {
+        const vx = x + lx * ch - ly * sh - camera.at[0];
+        const vy = y + lx * sh + ly * ch - camera.at[1];
+        const vz = z + lz - camera.at[2];
+        const deep =
+          vx * view.forward[0] + vy * view.forward[1] + vz * view.forward[2];
+        if (deep <= 0.5) {
+          return false;
+        }
+        const across =
+          vx * view.right[0] + vy * view.right[1] + vz * view.right[2];
+        const above = vx * view.up[0] + vy * view.up[1] + vz * view.up[2];
+        const px = (across / deep / view.tanX / 2 + 0.5) * viewport.width;
+        const py = (0.5 - above / deep / view.tanY / 2) * viewport.height;
+        minX = Math.min(minX, px);
+        maxX = Math.max(maxX, px);
+        minY = Math.min(minY, py);
+        maxY = Math.max(maxY, py);
+      }
+    }
+  }
+  if (maxX - minX < 8 && maxY - minY < 8) {
+    return false;
+  }
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  const halfW = Math.max((maxX - minX) / 2 + 6, CAR_TOUCH_PX / 2);
+  const halfH = Math.max((maxY - minY) / 2 + 6, CAR_TOUCH_PX / 2);
+  if (Math.abs(localPx[0] - cx) > halfW || Math.abs(localPx[1] - cy) > halfH) {
+    return false;
+  }
+  // Ensure the house or shed does not block the parked car from the camera.
+  const target: Vec3 = [x, y, z + 0.85];
+  const dx = target[0] - camera.at[0];
+  const dy = target[1] - camera.at[1];
+  const dz = target[2] - camera.at[2];
+  const reach = Math.hypot(dx, dy, dz);
+  const direction: Vec3 = [dx / reach, dy / reach, dz / reach];
+  for (const solid of SOLIDS.slice(0, 7)) {
+    const t = raySolidHit(camera.at, direction, house, solid);
+    if (t !== null && t < reach - 0.5) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Whether a 2D ground point lies inside a building, shed, firewood or car footprint. */
 export function inBuilding2D(
   point: Point,
@@ -500,11 +567,15 @@ export function pickAt(
   aspect: number,
   viewport: Viewport,
   localPx: readonly [number, number],
+  allowCar = false,
 ): PickKind {
   const { house } = walk.field;
   const { at } = golemState(scene.golem);
   if (hitsGolem(scene.camera, aspect, viewport, localPx, at, house)) {
     return "golem";
+  }
+  if (allowCar && hitsCar(scene.camera, aspect, viewport, localPx, house)) {
+    return "car";
   }
   const ndc = pxToNdc(viewport, localPx);
   const { from, direction } = rayOf(scene.camera, aspect, ndc);
@@ -639,6 +710,52 @@ export function createGolemCarrier(house: Point) {
     };
   };
 
+  /** Nudges the golem aside in a playful hop when bumped by the car. */
+  const bump = (
+    acting: Acting,
+    nowSec: number,
+    pushX: number,
+    pushY: number,
+  ) => {
+    const { at, turn } = golemState(acting);
+    if (carry === null) {
+      laid = [
+        [
+          acting.plan.way,
+          goneOn(acting.plan.way, acting.time - acting.plan.start),
+        ],
+      ];
+    } else if (carry.mode === "dropped" && carry.way !== undefined) {
+      laid = [
+        ...laid,
+        [carry.way, goneOn(carry.way, nowSec - carry.at - carry.fall)],
+      ];
+    }
+    ownerPlan = acting.plan;
+    const target: Point = [at[0] + pushX * 3.2, at[1] + pushY * 3.2];
+    const landCell = nearestFreeCell(house, target);
+    const land = inYard(house, landCell[0], landCell[1]);
+    drops++;
+    const way = planDropWay(
+      house,
+      landCell,
+      turn,
+      `bump-${drops.toString()}-${landCell[0].toString()},${landCell[1].toString()}`,
+    );
+    carry = {
+      mode: "dropped",
+      at: nowSec,
+      now: nowSec,
+      from: [at[0], at[1], Math.max(at[2], 0.45)],
+      turn,
+      swing: [0.32, 0.24],
+      land,
+      fall: 0.52,
+      way,
+      laid,
+    };
+  };
+
   const apply = (acting: Acting, nowSec: number): Acting => {
     if (carry === null) {
       return acting;
@@ -672,6 +789,7 @@ export function createGolemCarrier(house: Point) {
     grab,
     drag,
     release,
+    bump,
     apply,
     isCarried: () => carry?.mode === "carried",
     isActive: (nowSec: number) => {

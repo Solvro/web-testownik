@@ -3,6 +3,8 @@ import seedrandom from "seedrandom";
 import { asideOf } from "./aside";
 import type { Drawing } from "./draw";
 import { createDrawingPass } from "./draw";
+import type { CarPose, TrackBuffer } from "./drive";
+import { createDrivePass } from "./drive";
 import { ALONG, inYard } from "./field";
 import type { Figures } from "./figures";
 import { createProgram, loadGray, loadMesh, loadPicture } from "./gl";
@@ -13,6 +15,7 @@ import { createPaws, landOf, trailsOf } from "./land";
 import type { Camera, Vec3, View } from "./math";
 import { clamp, smooth, viewOf } from "./math";
 import { createPersonPass, loadPeople } from "./person";
+import { yardOf } from "./porch";
 import type { Prints } from "./press";
 import {
   CAST_FRAGMENT,
@@ -73,6 +76,8 @@ export interface Scene {
   night: number;
   /** How bright the windows of the house are, 0 to 1. */
   windows: number;
+  /** How far its door is open, 0 to 1. */
+  door: number;
   /** The same for the other houses, each on its own. */
   lamps: Float32Array | null;
   /** Everyone who walks in the field. */
@@ -80,6 +85,10 @@ export interface Scene {
   golem: Acting;
   haze: number;
   grain: number;
+  /** Moving car while driving; absent during the normal film. */
+  drive?: CarPose | null;
+  /** Persistent tyre tracks pressed into the snow. */
+  tracks?: TrackBuffer | null;
 }
 
 /** The film so many seconds from now. */
@@ -94,6 +103,14 @@ const RENEW = 0.32;
 /** So many metres a second for each metre of height: a faster shadow would be seen twice between two maps. */
 const RUNS = 0.015;
 /** What is highest and furthest out of house, shed and car: across, along, up. */
+/** The same for the stairs before the door and the roof over them. */
+const PORCH_CORNERS = [-1.5, 2.6].flatMap((across) =>
+  [-7.2, -4.8].flatMap((along) =>
+    [0, 3.7].map((high) => [across, along, high] as const),
+  ),
+);
+/** From that height nobody sees who is on the stairs. */
+const FAR_UP = 150;
 const HOME_CORNERS = [
   [-4.6, -6, 2.6],
   [4.6, -6, 2.6],
@@ -487,6 +504,7 @@ export async function createEngine(
     gl,
     people,
     inYard(walk.field.house, 0, -18)[1],
+    walk.field.house,
   );
   skin.close();
   const weather = createWeather(gl);
@@ -567,7 +585,8 @@ export async function createEngine(
   // The house as a mesh, and its plain solids for the shadow.
   const houseArray = gl.createVertexArray();
   gl.bindVertexArray(houseArray);
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  const housePointsBuffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, housePointsBuffer);
   gl.bufferData(gl.ARRAY_BUFFER, mesh.points, gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 4, gl.SHORT, false, 12, 0);
@@ -582,6 +601,17 @@ export async function createEngine(
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 4, gl.SHORT, false, 8, 0);
   gl.bindVertexArray(null);
+  let drivePass: ReturnType<typeof createDrivePass> | null = null;
+  const ensureDrivePass = () => {
+    drivePass ??= createDrivePass(
+      gl,
+      mesh,
+      paintMap,
+      bakedMap,
+      housePointsBuffer,
+    );
+    return drivePass;
+  };
   const CAST = 512;
   const castMaps = [0, 1, 2, 3].map(() => {
     const map = texture(gl.TEXTURE_2D, gl.CLAMP_TO_EDGE, false);
@@ -799,8 +829,18 @@ export async function createEngine(
     return any;
   };
 
+  let lastLoomKey = "";
+  let lastLoomBox: Bounds = [0, 0, 1, 1];
   /** The shadow of the house, into a picture just as large as that. */
-  const drawLoom = ([lx, ly, lz]: Vec3, soft: number): Bounds => {
+  const drawLoom = (
+    [lx, ly, lz]: Vec3,
+    soft: number,
+    driving = false,
+  ): Bounds => {
+    const key = `${lx.toFixed(4)} ${ly.toFixed(4)} ${lz.toFixed(4)} ${soft.toFixed(4)} ${driving ? "1" : "0"}`;
+    if (driving && key === lastLoomKey) {
+      return lastLoomBox;
+    }
     const bounds = [1e9, 1e9, -1e9, -1e9];
     for (let k = 0; k < mesh.solids.length; k += 4) {
       const [a, b, high] = mesh.solids.subarray(k, k + 3).map((value) => value);
@@ -835,10 +875,17 @@ export async function createEngine(
     locate(loom.at);
     gl.enable(gl.BLEND);
     gl.blendEquation(gl.MAX);
-    gl.bindVertexArray(solidArray);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, mesh.solids.length / 4, 16);
+    if (driving && drivePass !== null) {
+      gl.bindVertexArray(drivePass.solidOnlyArray);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, drivePass.solidOnlyCount, 16);
+    } else {
+      gl.bindVertexArray(solidArray);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, mesh.solids.length / 4, 16);
+    }
     gl.blendEquation(gl.FUNC_ADD);
     gl.disable(gl.BLEND);
+    lastLoomKey = key;
+    lastLoomBox = place;
     return place;
   };
 
@@ -863,8 +910,8 @@ export async function createEngine(
     canvas.height > canvas.width ? [512, 1024] : [1024, 512];
   const SHADE_PARTS: ((shade: Shade, scene: Scene, view: View) => void)[] = [
     // The shadow of the house, and of drifts and banks.
-    (shade, { light, night, windows }) => {
-      shade.castBox = drawLoom(light, 0.0085 + 0.03 * night);
+    (shade, { light, night, windows, drive }) => {
+      shade.castBox = drawLoom(light, 0.0085 + 0.03 * night, drive != null);
       const [width, tall] = shadeSize();
       const into = shade.of(width, tall);
       shade.map = into.map;
@@ -961,6 +1008,35 @@ export async function createEngine(
     if (since !== 0) {
       ended = { x, y, time };
     }
+    if (scene.drive != null) {
+      const view = viewOf(scene.camera, canvas.width / canvas.height);
+      const needed = groundOf(scene.camera, view, 1.02);
+      const driveKey = JSON.stringify([
+        "drive",
+        scene.light.map((value) => value.toFixed(3)),
+        scene.windows,
+        scene.clouds,
+      ]);
+      const covered =
+        fits &&
+        now.key === driveKey &&
+        now.map !== null &&
+        needed[0] - needed[2] >= now.box[0] - now.box[2] &&
+        needed[0] + needed[2] <= now.box[0] + now.box[2] &&
+        needed[1] - needed[3] >= now.box[1] - now.box[3] &&
+        needed[1] + needed[3] <= now.box[1] + now.box[3];
+      shadeShare = 1;
+      nextView = null;
+      if (!covered) {
+        const planned = plan(now, scene, 1.55);
+        while (now.done < SHADE_PARTS.length) {
+          drawPart(now, planned);
+        }
+        now.key = driveKey;
+      }
+      now.scene = scene;
+      return;
+    }
     if (
       later === null ||
       now.scene === null ||
@@ -1050,6 +1126,9 @@ export async function createEngine(
     gl.clear(gl.COLOR_BUFFER_BIT);
     person.shadow(scene, view, mask);
     golem.shadow(scene, view);
+    if (scene.drive != null && drivePass !== null) {
+      drivePass.drawCarShadow(scene, view, scene.drive);
+    }
     // The shadows that show the hours grow with the sun, as evenly as that goes down.
     gl.bindFramebuffer(gl.FRAMEBUFFER, mask.target);
     gl.viewport(0, 0, width, tall);
@@ -1148,12 +1227,17 @@ export async function createEngine(
     }
     return homeMap;
   };
-  /** Left, bottom, width and height of the house in the picture, in pixels; null when it is out of sight. */
-  const homeIn = (view: View, { at: eye }: Camera) => {
+  const frontOf = sized(gl.RGBA8);
+  /** Left, bottom, width and height of these places of the yard in the picture, in pixels; null when they are out of sight. */
+  const cornersIn = (
+    corners: readonly (readonly [number, number, number] | number[])[],
+    view: View,
+    { at: eye }: Camera,
+  ): Bounds | null => {
     const { width, height: tall } = canvas;
     const bounds = [1e9, 1e9, -1e9, -1e9];
     let anyFront = false;
-    for (const [across, along, high] of HOME_CORNERS) {
+    for (const [across, along, high] of corners) {
       const from: Vec3 = [
         field.house[0] + across * ALONG[1] + along * ALONG[0] - eye[0],
         field.house[1] + along * ALONG[1] - across * ALONG[0] - eye[1],
@@ -1175,38 +1259,63 @@ export async function createEngine(
     const under = Math.max(0, Math.floor(bounds[1]) - 2);
     const right = Math.min(width, Math.ceil(bounds[2]) + 2);
     const above = Math.min(tall, Math.ceil(bounds[3]) + 2);
-    const own: Bounds | null =
-      anyFront && right > left && above > under
-        ? [left, under, right - left, above - under]
-        : null;
+    return anyFront && right > left && above > under
+      ? [left, under, right - left, above - under]
+      : null;
+  };
+  /** The same for the house and all others. */
+  const homeIn = (view: View, camera: Camera, drive: CarPose | null = null) => {
+    const { width, height: tall } = canvas;
+    const { at: eye } = camera;
+    const own = cornersIn(HOME_CORNERS, view, camera);
     // The other houses are in the same picture: that is as large as all of them.
-    const more = village?.seen(view, eye) ?? null;
-    if (more === null) {
+    const more = village?.seen(view, eye, drive !== null) ?? null;
+    const carBox =
+      drive !== null && drivePass !== null
+        ? drivePass.carBounds(view, eye, drive, width, tall)
+        : null;
+    // While driving, fences/trees/posts also render depth-tested inside homeSmooth across the whole viewport.
+    if (drive !== null) {
+      return {
+        box: [0, 0, width, tall] as Bounds,
+        hasOwn: own !== null,
+        hasVillage: more !== null,
+        hasCar: carBox !== null,
+      };
+    }
+    if (more === null && carBox === null) {
       return own === null
         ? null
-        : { box: own, hasOwn: true, hasVillage: false };
+        : { box: own, hasOwn: true, hasVillage: false, hasCar: false };
     }
-    const x0 = Math.min(
-      own?.[0] ?? width,
-      Math.max(0, Math.floor((more[0] * 0.5 + 0.5) * width)),
-    );
-    const y0 = Math.min(
-      own?.[1] ?? tall,
-      Math.max(0, Math.floor((more[1] * 0.5 + 0.5) * tall)),
-    );
-    const x1 = Math.max(
-      own === null ? 0 : own[0] + own[2],
-      Math.min(width, Math.ceil((more[2] * 0.5 + 0.5) * width)),
-    );
-    const y1 = Math.max(
-      own === null ? 0 : own[1] + own[3],
-      Math.min(tall, Math.ceil((more[3] * 0.5 + 0.5) * tall)),
-    );
+    let x0 = own?.[0] ?? width;
+    let y0 = own?.[1] ?? tall;
+    let x1 = own === null ? 0 : own[0] + own[2];
+    let y1 = own === null ? 0 : own[1] + own[3];
+    if (more !== null) {
+      x0 = Math.min(x0, Math.max(0, Math.floor((more[0] * 0.5 + 0.5) * width)));
+      y0 = Math.min(y0, Math.max(0, Math.floor((more[1] * 0.5 + 0.5) * tall)));
+      x1 = Math.max(
+        x1,
+        Math.min(width, Math.ceil((more[2] * 0.5 + 0.5) * width)),
+      );
+      y1 = Math.max(
+        y1,
+        Math.min(tall, Math.ceil((more[3] * 0.5 + 0.5) * tall)),
+      );
+    }
+    if (carBox !== null) {
+      x0 = Math.min(x0, carBox[0]);
+      y0 = Math.min(y0, carBox[1]);
+      x1 = Math.max(x1, carBox[0] + carBox[2]);
+      y1 = Math.max(y1, carBox[1] + carBox[3]);
+    }
     return x1 > x0 && y1 > y0
       ? {
           box: [x0, y0, x1 - x0, y1 - y0] as Bounds,
           hasOwn: own !== null,
-          hasVillage: true,
+          hasVillage: more !== null,
+          hasCar: carBox !== null,
         }
       : null;
   };
@@ -1216,10 +1325,14 @@ export async function createEngine(
     [left, under, across, high]: Bounds,
     hasOwn: boolean,
     hasVillage: boolean,
+    hasCar: boolean,
+    /** Only what hides somebody so many metres along the yard, in a picture of its own. */
+    front: number | null = null,
   ) => {
     const { program, at } = home;
     const { width, height: tall } = canvas;
-    const room = homeRoom(across, high);
+    const whole = homeRoom(across, high);
+    const room = front === null ? whole : frontOf(whole.width, whole.height);
     gl.bindFramebuffer(gl.FRAMEBUFFER, homeSmooth);
     gl.viewport(-left, -under, width, tall);
     gl.enable(gl.SCISSOR_TEST);
@@ -1244,6 +1357,8 @@ export async function createEngine(
       gl.uniform2f(at.uCorner, left, under);
       gl.uniform3fv(at.uHorizon, scene.horizon);
       gl.uniform1f(at.uWindows, scene.windows);
+      gl.uniform1f(at.uDoor, scene.door);
+      gl.uniform1f(at.uFront, front ?? 1e3);
       gl.uniform1f(at.uHaze, scene.haze);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, paintMap);
@@ -1252,8 +1367,23 @@ export async function createEngine(
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, bakedMap);
       gl.uniform1i(at.uBaked, 1);
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindVertexArray(houseArray);
-      gl.drawElements(gl.TRIANGLES, mesh.corners.length, gl.UNSIGNED_SHORT, 0);
+      if (scene.drive != null && drivePass !== null) {
+        gl.bindVertexArray(drivePass.houseOnlyArray);
+        gl.drawElements(
+          gl.TRIANGLES,
+          drivePass.houseOnlyCount,
+          gl.UNSIGNED_SHORT,
+          0,
+        );
+      } else {
+        gl.bindVertexArray(houseArray);
+        gl.drawElements(
+          gl.TRIANGLES,
+          mesh.corners.length,
+          gl.UNSIGNED_SHORT,
+          0,
+        );
+      }
     }
     if (hasVillage) {
       village?.draw((own) => {
@@ -1263,6 +1393,48 @@ export async function createEngine(
         gl.uniform1f(own.uHaze, scene.haze);
         gl.uniform1f(own.uTime, scene.time);
       });
+    }
+    if (hasCar && scene.drive != null && drivePass !== null) {
+      const fading = scene.drive.alpha < 0.999;
+      if (fading) {
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      }
+      drivePass.drawCar(scene, scene.drive, left, under, (own) => {
+        lit(own, scene, view);
+      });
+      if (fading) {
+        gl.disable(gl.BLEND);
+      }
+    }
+    if (scene.drive != null) {
+      // Depth-test field trees, fences and 24 hour posts against the house, village and driving car.
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.useProgram(stick.program);
+      lit(stick.at, scene, view);
+      locate(stick.at);
+      gl.activeTexture(gl.TEXTURE5);
+      gl.bindTexture(gl.TEXTURE_2D, ground.heights);
+      gl.uniform1i(stick.at.uZ, 5);
+      gl.activeTexture(gl.TEXTURE0);
+      const refTall = Math.sqrt(740_610 * (canvas.height / canvas.width));
+      const pixels = refTall / (reachOf(scene.camera) * view.tanY * 2);
+      drawSticks(stick.at.uThick, pixels, ({ tree }) => {
+        if (tree === null) {
+          return true;
+        }
+        const [x, y, treeHigh] = tree;
+        return inSight(view, [
+          x - treeHigh * 0.6,
+          y - treeHigh * 0.5,
+          x + treeHigh * 0.6,
+          y + treeHigh * 1.4,
+        ]);
+      });
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
     }
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.SCISSOR_TEST);
@@ -1326,7 +1498,7 @@ export async function createEngine(
     if (houseRests) {
       return housed;
     }
-    const found = homeIn(view, scene.camera);
+    const found = homeIn(view, scene.camera, scene.drive ?? null);
     housed =
       found === null
         ? null
@@ -1337,6 +1509,7 @@ export async function createEngine(
               found.box,
               found.hasOwn,
               found.hasVillage,
+              found.hasCar,
             ),
             place: found.box,
             spots,
@@ -1345,15 +1518,59 @@ export async function createEngine(
     return housed;
   };
 
+  /** Somebody goes up to the door: they stand before the house, but under the roof over its stairs. */
+  const porchOf = (scene: Scene, view: View) => {
+    const { count, data } = scene.figures;
+    if (count === 0 || scene.drive != null || scene.camera.at[2] > FAR_UP) {
+      return null;
+    }
+    const [across, along] = yardOf(field.house, [data[0], data[1]]);
+    if (Math.abs(across) > 4 || along < -9.4 || along > -2) {
+      return null;
+    }
+    const place = cornersIn(PORCH_CORNERS, view, scene.camera);
+    return {
+      cover:
+        place === null
+          ? null
+          : {
+              map: drawHouse(scene, view, place, true, false, false, along),
+              place,
+            },
+    };
+  };
+
   /** Everything that stands on the snow, from the back to the front. */
   const drawThings = (
     scene: Scene,
     view: View,
     house: { map: WebGLTexture; place: Bounds } | null,
+    porch: ReturnType<typeof porchOf>,
   ) => {
-    person.draw(false);
+    if (porch === null) {
+      person.draw(false);
+    }
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    if (scene.drive != null && house !== null) {
+      // Trees, fences and posts were already depth-tested inside house.map while driving.
+      golem.draw(scene, view, true);
+      const [left, under, across, high] = house.place;
+      gl.viewport(left, under, across, high);
+      gl.useProgram(lay.program);
+      gl.bindTexture(gl.TEXTURE_2D, house.map);
+      gl.uniform1i(lay.at.uMap, 0);
+      gl.uniform2f(lay.at.uCorner, left, under);
+      gl.bindVertexArray(empty);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      if (golem.place() !== null) {
+        golem.draw(scene, view, false);
+      }
+      gl.disable(gl.BLEND);
+      person.draw(true);
+      return;
+    }
     gl.useProgram(stick.program);
     lit(stick.at, scene, view);
     locate(stick.at);
@@ -1399,15 +1616,31 @@ export async function createEngine(
         pixels,
         (range) => hidden(range) && before(range),
       );
-      const [left, under, across, high] = house.place;
-      gl.viewport(left, under, across, high);
-      gl.useProgram(lay.program);
-      gl.bindTexture(gl.TEXTURE_2D, house.map);
-      gl.uniform1i(lay.at.uMap, 0);
-      gl.uniform2f(lay.at.uCorner, left, under);
-      gl.bindVertexArray(empty);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      gl.viewport(0, 0, canvas.width, canvas.height);
+      const layOver = ({
+        map,
+        place,
+      }: {
+        map: WebGLTexture;
+        place: Bounds;
+      }) => {
+        const [left, under, across, high] = place;
+        gl.viewport(left, under, across, high);
+        gl.useProgram(lay.program);
+        gl.bindTexture(gl.TEXTURE_2D, map);
+        gl.uniform1i(lay.at.uMap, 0);
+        gl.uniform2f(lay.at.uCorner, left, under);
+        gl.bindVertexArray(empty);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.viewport(0, 0, canvas.width, canvas.height);
+      };
+      layOver(house);
+      if (porch !== null) {
+        person.draw(false);
+        gl.enable(gl.BLEND);
+        if (porch.cover !== null) {
+          layOver(porch.cover);
+        }
+      }
       gl.useProgram(stick.program);
     }
     drawSticks(
@@ -1455,6 +1688,7 @@ export async function createEngine(
 
   let trodden = "";
   let lastDrew = -1;
+  let lastTracks = -1;
   let drawnMap: WebGLTexture | null = null;
   let drawnReach = 0;
   let heightEmpty = false;
@@ -1500,6 +1734,9 @@ export async function createEngine(
    * `later` gives the scene some seconds from now when the film plays on.
    */
   const render = (scene: Scene, _fine = false, later: Later | null = null) => {
+    if (scene.drive != null) {
+      ensureDrivePass();
+    }
     const follows = later !== null;
     const { width, height: tall } = canvas;
     const aspect = width / tall;
@@ -1514,16 +1751,20 @@ export async function createEngine(
     );
     const walked = [scene.now, scene.steps, scene.others, scene.week].join(" ");
     const drew = drawing.version;
+    const tracks = scene.tracks ?? null;
+    const trackVersion = tracks === null ? -1 : tracks.version;
     const sameContent =
       map.map === drawnMap &&
       walked === trodden &&
       drew === lastDrew &&
+      trackVersion === lastTracks &&
       Math.abs(reach - drawnReach) <= drawnReach * 0.025 &&
       coversView(scene.camera, view);
     const renews = !sameContent;
     if (renews) {
       trodden = walked;
       lastDrew = drew;
+      lastTracks = trackVersion;
       drawnMap = map.map;
       drawnReach = reach;
       projection = view.ground;
@@ -1532,12 +1773,20 @@ export async function createEngine(
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       const drewPrints = drawPrints(scene, view);
-      drawDrawing(drawing, map, scene.camera, view, {
-        over: OVER,
-        pixel: (reach * view.tanY * 2) / refTall,
-        deep: 1 + 0.5 * clamp((reach - 8) / 60),
-      });
-      const nowEmpty = !drewPrints && drawing.empty;
+      drawDrawing(
+        drawing,
+        map,
+        scene.camera,
+        view,
+        {
+          over: OVER,
+          pixel: (reach * view.tanY * 2) / refTall,
+          deep: 1 + 0.5 * clamp((reach - 8) / 60),
+        },
+        tracks,
+      );
+      const nowEmpty =
+        !drewPrints && drawing.empty && !(tracks !== null && tracks.count > 0);
       if (!nowEmpty || !heightEmpty) {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, map.map);
@@ -1564,6 +1813,7 @@ export async function createEngine(
     drawShade(scene, later, renews);
 
     const house = houseOf(scene, view, follows);
+    const porch = house === null ? null : porchOf(scene, view);
     person.prepare(scene, view);
     const frontPerson = person.frontSheet();
 
@@ -1639,7 +1889,10 @@ export async function createEngine(
         lit(own, scene, view);
       });
     }
-    drawThings(scene, view, house);
+    if (scene.drive != null && drivePass !== null) {
+      drivePass.drawBeams(scene, view, scene.drive);
+    }
+    drawThings(scene, view, house, porch);
     weather.draw(scene, view);
   };
 

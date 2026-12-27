@@ -215,6 +215,12 @@ interface Target {
   height: number;
 }
 
+export interface TrackSegments {
+  readonly data: Float32Array;
+  readonly count: number;
+  readonly version: number;
+}
+
 /** The part of the engine that puts a drawing into the picture of heights. */
 export function createDrawingPass(gl: WebGL2RenderingContext) {
   let made: {
@@ -224,10 +230,18 @@ export function createDrawingPass(gl: WebGL2RenderingContext) {
     empty: WebGLVertexArrayObject;
     buffer: WebGLBuffer;
   } | null = null;
+  let trackVao: {
+    array: WebGLVertexArrayObject;
+    buffer: WebGLBuffer;
+    bytes: number;
+  } | null = null;
   let far: Target | null = null;
   let shown = -1;
   let from: Drawing | null = null;
   let count = 0;
+  let shownTracks = -1;
+  let fromTracks: TrackSegments | null = null;
+  let trackCount = 0;
 
   const make = () => {
     const [array, empty, buffer] = [
@@ -286,13 +300,19 @@ export function createDrawingPass(gl: WebGL2RenderingContext) {
     { at: eye }: Camera,
     view: View,
     { over, pixel, deep }: { over: number; pixel: number; deep: number },
+    tracks: TrackSegments | null = null,
   ) => {
-    if (drawing.empty) {
+    const hasTracks = tracks !== null && tracks.count > 0;
+    if (drawing.empty && !hasTracks) {
       return;
     }
     made ??= make();
     const { near, groove, array, empty, buffer } = made;
-    if (shown !== drawing.version || from !== drawing) {
+    if (drawing.empty) {
+      count = 0;
+      shown = drawing.version;
+      from = drawing;
+    } else if (shown !== drawing.version || from !== drawing) {
       const pieces = Float32Array.from(
         drawing.strokes.flatMap((stroke) => stroke.pieces),
       );
@@ -301,6 +321,43 @@ export function createDrawingPass(gl: WebGL2RenderingContext) {
       count = pieces.length / PIECE;
       shown = drawing.version;
       from = drawing;
+    }
+    if (!hasTracks) {
+      trackCount = 0;
+    } else if (shownTracks !== tracks.version || fromTracks !== tracks) {
+      if (trackVao === null) {
+        const tArray = gl.createVertexArray();
+        const tBuffer = gl.createBuffer();
+        gl.bindVertexArray(tArray);
+        gl.bindBuffer(gl.ARRAY_BUFFER, tBuffer);
+        for (const slot of [0, 1]) {
+          gl.enableVertexAttribArray(slot);
+          gl.vertexAttribPointer(
+            slot,
+            4,
+            gl.FLOAT,
+            false,
+            PIECE * 4,
+            slot * 16,
+          );
+          gl.vertexAttribDivisor(slot, 1);
+        }
+        gl.bindVertexArray(null);
+        trackVao = { array: tArray, buffer: tBuffer, bytes: 0 };
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, trackVao.buffer);
+      if (trackVao.bytes < tracks.data.byteLength) {
+        gl.bufferData(gl.ARRAY_BUFFER, tracks.data.byteLength, gl.DYNAMIC_DRAW);
+        trackVao.bytes = tracks.data.byteLength;
+      }
+      gl.bufferSubData(
+        gl.ARRAY_BUFFER,
+        0,
+        tracks.data.subarray(0, tracks.count * PIECE),
+      );
+      trackCount = tracks.count;
+      shownTracks = tracks.version;
+      fromTracks = tracks;
     }
     const { map, target } = room(into.width, into.height);
     gl.bindFramebuffer(gl.FRAMEBUFFER, target);
@@ -312,8 +369,14 @@ export function createDrawingPass(gl: WebGL2RenderingContext) {
     gl.uniform1f(near.at.uOver, over);
     gl.enable(gl.BLEND);
     gl.blendEquation(gl.MIN);
-    gl.bindVertexArray(array);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+    if (count > 0) {
+      gl.bindVertexArray(array);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+    }
+    if (trackCount > 0 && trackVao !== null) {
+      gl.bindVertexArray(trackVao.array);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, trackCount);
+    }
     gl.blendEquation(gl.FUNC_ADD);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, into.target);

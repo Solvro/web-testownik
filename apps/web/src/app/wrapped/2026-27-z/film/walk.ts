@@ -254,7 +254,7 @@ export function createWalk(semester: Semester): Walk {
     week: weekOf(),
     lapse,
     field,
-    village: semester.rankBand === null ? null : settle(field),
+    village: settle(field),
     others:
       creator === null
         ? null

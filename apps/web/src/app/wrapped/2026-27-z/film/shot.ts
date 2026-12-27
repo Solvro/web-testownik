@@ -12,6 +12,7 @@ import { clamp, ease, mix, smooth } from "./math";
 import { nightsOf } from "./nights";
 import { openingOf } from "./opening";
 import { RISES, planned } from "./plan";
+import { STAIRS } from "./porch";
 import type { Part, Pose } from "./pose";
 import {
   cameraOf,
@@ -722,6 +723,11 @@ export function createShot(
     );
   };
 
+  /** It opens before the lowest stair, and closes behind them. */
+  const opens = prints + walk.home.length / 4 - STAIRS.length - 1;
+  const doorAt = (time: number) =>
+    ease(opens - 0.9, opens + 0.9, stepsAt(time)) *
+    (1 - ease(inside + 0.35, inside + 1.1, time));
   const speedAt = (time: number) =>
     (stepsAt(time + 0.05) - stepsAt(time - 0.05)) / 0.1;
   /** The others go on through the night, faster and faster, until nobody is on the lane. */
@@ -872,6 +878,7 @@ export function createShot(
         ease(inside - 0.2, inside + 0.8, time),
         rank === undefined ? 0 : ease(rank.from - 0.6, rank.from + 0.8, time),
       ),
+      door: doorAt(time),
       lamps: lampsAt(time),
       figures: figuresAt(time),
       golem: golemAt(time, idle, over),

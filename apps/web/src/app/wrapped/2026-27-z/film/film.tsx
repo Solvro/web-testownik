@@ -12,9 +12,12 @@ import { cn } from "@/lib/utils";
 import { HardestQuestion } from "../components/details";
 import { SEASON } from "../story/captions";
 import { createDrawing, groundUnder, widthAt } from "./draw";
+import type { DriveKeys, DriveWorld, Driver, TrackBuffer } from "./drive";
+import { createDriveWorld, createDriver, createTrackBuffer } from "./drive";
 import type { Engine, Scene } from "./engine";
 import { createEngine } from "./engine";
 import { LoadError } from "./gl";
+import { golemState } from "./golem";
 import type { Point } from "./lines";
 import { clamp, ease, mix, viewOf } from "./math";
 import type { PickKind } from "./pick";
@@ -98,6 +101,12 @@ interface Player {
   share: (text: string) => void;
   /** The picture at this address is the face of the one who walks. */
   face: (photo: string | null) => void;
+  enterDrive: () => void;
+  exitDrive: () => void;
+  isDriving: () => boolean;
+  driveKeys: (keys: DriveKeys) => void;
+  driveTouch: (throttle: number, steer: number) => void;
+  driveTouchEnd: () => void;
 }
 
 const colour = (value: readonly number[]) => `rgb(${value.join(" ")})`;
@@ -162,11 +171,29 @@ export function Film({
     held: boolean;
     drawing: boolean;
     carrying: boolean;
+    car: boolean;
     blocked: boolean;
     from: readonly [number, number];
   } | null>(null);
+  const driveTouchRef = useRef<{
+    id: number;
+    x: number;
+    y: number;
+  } | null>(null);
+  const driveKeysRef = useRef<DriveKeys>({
+    up: false,
+    down: false,
+    left: false,
+    right: false,
+    brake: false,
+  });
+  const tracksRef = useRef<TrackBuffer | null>(null);
+  const driveWorldRef = useRef<{ walk: unknown; world: DriveWorld } | null>(
+    null,
+  );
   /** Whether somebody has drawn in the snow. */
   const [drawn, setDrawn] = useState(false);
+  const [driving, setDriving] = useState(false);
   /** It is still there when the graphics were lost. */
   const drawing = useMemo(() => createDrawing(), []);
   const [ready, setReady] = useState(false);
@@ -231,6 +258,7 @@ export function Film({
       }
       lostAtRef.current = whereNow();
       stage.style.backgroundColor = byNight(SNOW, DUSK, night);
+      setDriving(false);
       setCanvases((value) => value + 1);
     };
     canvas.addEventListener("webglcontextlost", lose);
@@ -436,23 +464,64 @@ export function Film({
       };
       resize();
       const carrier = createGolemCarrier(walk.field.house);
+      let driver: Driver | null = null;
       let lens: Scene["camera"] | null = null;
       let lastScene: Scene | null = null;
       let strokeEnd: Point | null = null;
       let strokeStopped = false;
       let reportedReady = false;
+      const canPickCar = () =>
+        driver === null && time >= duration && !running && run === null;
+      const fadeCanvas = (ms = 420) => {
+        const fade = fadeRef.current;
+        const context = fade?.getContext("2d");
+        if (fade != null && context != null) {
+          fade.width = canvas.width;
+          fade.height = canvas.height;
+          if (lastScene !== null) {
+            engine.render(lastScene, still);
+          }
+          context.drawImage(canvas, 0, 0);
+          for (const animation of fade.getAnimations()) {
+            animation.cancel();
+          }
+          fade.animate([{ opacity: 1 }, { opacity: 0 }], {
+            duration: ms,
+            easing: "ease-in-out",
+          });
+        }
+      };
       const draw = () => {
-        if (calm !== time >= timeline.climbs) {
+        if (calm !== (driver === null && time >= timeline.climbs)) {
           calm = !calm;
           resize();
           dirty = false;
         }
         const nowSec = performance.now() / 1000;
         const raw = timeline.scene(time, idle, after);
-        const scene: Scene = {
-          ...raw,
-          golem: carrier.apply(raw.golem, nowSec),
-        };
+        const tracks =
+          tracksRef.current !== null && tracksRef.current.count > 0
+            ? tracksRef.current
+            : null;
+        const scene: Scene =
+          driver === null
+            ? tracks === null
+              ? {
+                  ...raw,
+                  golem: carrier.apply(raw.golem, nowSec),
+                }
+              : {
+                  ...raw,
+                  golem: carrier.apply(raw.golem, nowSec),
+                  tracks,
+                }
+            : {
+                ...raw,
+                camera: driver.camera(),
+                golem: carrier.apply(raw.golem, nowSec),
+                drive: driver.car(),
+                tracks,
+              };
         lastScene = scene;
         lens = scene.camera;
         const waits = time === 0;
@@ -460,7 +529,10 @@ export function Film({
         engine.render(
           scene,
           still,
-          (running || waits || acts) && !jumped && run === null
+          driver === null &&
+            (running || waits || acts) &&
+            !jumped &&
+            run === null
             ? (seconds) => {
                 const nextRaw = timeline.scene(
                   waits || acts ? time : time + seconds,
@@ -470,6 +542,7 @@ export function Film({
                 return {
                   ...nextRaw,
                   golem: carrier.apply(nextRaw.golem, nowSec + seconds),
+                  ...(tracks === null ? {} : { tracks }),
                 };
               }
             : null,
@@ -483,6 +556,9 @@ export function Film({
         }
         jumped = false;
         place(scene);
+        if (driver !== null) {
+          show(wordsRef.current, driver.uiOpacity());
+        }
         if (partRef.current !== null) {
           partRef.current.value = indexAt(time).toString();
         }
@@ -499,7 +575,35 @@ export function Film({
       const tick = (now: number) => {
         frame = requestAnimationFrame(tick);
         const late = Math.max(0, now - before);
-        if (run !== null) {
+        if (driver !== null) {
+          if (!document.hidden) {
+            slow = Math.max(0, slow + (late > 24 && late < 120 ? 1 : -0.5));
+            if (slow > 24 && quality > 0.6) {
+              quality *= 0.85;
+              slow = 0;
+              resize();
+            }
+            const dtSec = Math.min(0.08, late / 1000);
+            if (after < timeline.after && !calmly.matches) {
+              after = Math.min(timeline.after, after + dtSec);
+            }
+            const gPos =
+              lastScene === null ? null : golemState(lastScene.golem).at;
+            driver.step(dtSec, aspect, gPos, (pushX, pushY) => {
+              if (lastScene !== null) {
+                carrier.bump(lastScene.golem, now / 1000, pushX, pushY);
+              }
+            });
+            if (!driver.active) {
+              driver = null;
+              setDriving(false);
+              show(wordsRef.current, 1);
+              jumped = true;
+              prepare();
+            }
+            dirty = true;
+          }
+        } else if (run !== null) {
           const part = clamp((now - run.began) / 1000 / run.lasts);
           // Evenly, only not from a standstill.
           time = mix(
@@ -554,7 +658,12 @@ export function Film({
           dirty = false;
           moved = now;
           draw();
-        } else if (!still && !running && now - moved > STILL_AFTER) {
+        } else if (
+          !still &&
+          !running &&
+          driver === null &&
+          now - moved > STILL_AFTER
+        ) {
           still = true;
           resize();
           dirty = false;
@@ -563,6 +672,11 @@ export function Film({
       };
       /** To a moment; for a video also so long after the opening or the end was reached. */
       const seek = (seconds: number, waited = 0, stayed = 0) => {
+        if (driver !== null) {
+          driver = null;
+          setDriving(false);
+          show(wordsRef.current, 1);
+        }
         if (Math.abs(seconds - time) > 0.5) {
           carrier.reset();
         }
@@ -619,6 +733,9 @@ export function Film({
         runTo(to, to < duration, lasts);
       };
       const begin = () => {
+        if (tracksRef.current !== null && tracksRef.current.count > 0) {
+          tracksRef.current.clear();
+        }
         if (calmly.matches) {
           jump(0);
           return;
@@ -679,6 +796,18 @@ export function Film({
       /** Whoever goes to another tab finds the film where they left it, and lets it go on themselves. */
       const leave = () => {
         if (!document.hidden) {
+          return;
+        }
+        if (driver !== null) {
+          driver.clearInputs();
+          driveKeysRef.current = {
+            up: false,
+            down: false,
+            left: false,
+            right: false,
+            brake: false,
+          };
+          driveTouchRef.current = null;
           return;
         }
         resume = false;
@@ -804,9 +933,14 @@ export function Film({
             aspect,
             { width: rect.width, height: rect.height },
             [x - rect.left, y - rect.top],
+            canPickCar(),
           );
         },
         hover: ([x, y]) => {
+          if (driver !== null) {
+            stage.style.cursor = "";
+            return;
+          }
           if (carrier.isCarried()) {
             stage.style.cursor = "grabbing";
             return;
@@ -822,8 +956,10 @@ export function Film({
             aspect,
             { width: rect.width, height: rect.height },
             [x - rect.left, y - rect.top],
+            canPickCar(),
           );
-          stage.style.cursor = kind === "golem" ? "grab" : "";
+          stage.style.cursor =
+            kind === "golem" ? "grab" : kind === "car" ? "pointer" : "";
         },
         grab: ([x, y]) => {
           if (lastScene === null || lens === null) {
@@ -887,6 +1023,82 @@ export function Film({
           }
         },
         face,
+        enterDrive: () => {
+          if (!canPickCar() || lastScene === null) {
+            return;
+          }
+          window.clearTimeout(pictureTimer);
+          stage.style.cursor = "";
+          tracksRef.current ??= createTrackBuffer();
+          if (driveWorldRef.current?.walk !== walk) {
+            driveWorldRef.current = { walk, world: createDriveWorld(walk) };
+          }
+          const reduced = calmly.matches;
+          if (reduced) {
+            fadeCanvas(420);
+          }
+          driver = createDriver(
+            walk,
+            driveWorldRef.current.world,
+            tracksRef.current,
+            aspect,
+            lastScene.camera,
+            reduced,
+          );
+          driveKeysRef.current = {
+            up: false,
+            down: false,
+            left: false,
+            right: false,
+            brake: false,
+          };
+          driveTouchRef.current = null;
+          setDriving(true);
+          before = performance.now();
+          dirty = true;
+        },
+        exitDrive: () => {
+          if (
+            driver === null ||
+            driver.phase === "leaving" ||
+            driver.phase === "done"
+          ) {
+            return;
+          }
+          driveKeysRef.current = {
+            up: false,
+            down: false,
+            left: false,
+            right: false,
+            brake: false,
+          };
+          driveTouchRef.current = null;
+          const endCam = timeline.scene(duration, idle, after).camera;
+          const reduced = calmly.matches;
+          if (reduced) {
+            fadeCanvas(420);
+          }
+          driver.leave(endCam, reduced);
+          if (!driver.active) {
+            driver = null;
+            setDriving(false);
+            show(wordsRef.current, 1);
+            jumped = true;
+            prepare();
+          }
+          before = performance.now();
+          dirty = true;
+        },
+        isDriving: () => driver !== null,
+        driveKeys: (next) => {
+          driver?.setKeys(next);
+        },
+        driveTouch: (throttle, steer) => {
+          driver?.setTouch(throttle, steer);
+        },
+        driveTouchEnd: () => {
+          driver?.clearInputs();
+        },
       };
       const close = expose({
         ready: true,
@@ -905,6 +1117,16 @@ export function Film({
           engine,
           get timeline() {
             return timeline;
+          },
+          get drive() {
+            return driver === null
+              ? null
+              : {
+                  phase: driver.phase,
+                  car: driver.car(),
+                  camera: driver.camera(),
+                  tracks: tracksRef.current?.count ?? 0,
+                };
           },
         },
       });
@@ -964,12 +1186,44 @@ export function Film({
   }, [photo]);
 
   useEffect(() => {
+    const keyField = (code: string, key: string): keyof DriveKeys | null => {
+      if (code === "ArrowUp" || code === "KeyW" || key === "ArrowUp") {
+        return "up";
+      }
+      if (code === "ArrowDown" || code === "KeyS" || key === "ArrowDown") {
+        return "down";
+      }
+      if (code === "ArrowLeft" || code === "KeyA" || key === "ArrowLeft") {
+        return "left";
+      }
+      if (code === "ArrowRight" || code === "KeyD" || key === "ArrowRight") {
+        return "right";
+      }
+      if (code === "Space" || key === " ") {
+        return "brake";
+      }
+      return null;
+    };
     const press = (event: KeyboardEvent) => {
-      const { target, key } = event;
+      const { target, key, code } = event;
       const player = playerRef.current;
       const onControl =
         target instanceof Element && target.closest("button,input,a") !== null;
       if (player === null || event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+      if (player.isDriving()) {
+        if (key === "Escape") {
+          player.exitDrive();
+          event.preventDefault();
+          return;
+        }
+        const field = keyField(code, key);
+        if (field !== null) {
+          driveKeysRef.current[field] = true;
+          player.driveKeys(driveKeysRef.current);
+          event.preventDefault();
+        }
         return;
       }
       if (key === "Escape") {
@@ -983,19 +1237,65 @@ export function Film({
       }
       event.preventDefault();
     };
+    const releaseKey = (event: KeyboardEvent) => {
+      const player = playerRef.current;
+      if (player?.isDriving() !== true) {
+        return;
+      }
+      const field = keyField(event.code, event.key);
+      if (field !== null) {
+        driveKeysRef.current[field] = false;
+        player.driveKeys(driveKeysRef.current);
+      }
+    };
+    const clearDrive = () => {
+      driveKeysRef.current = {
+        up: false,
+        down: false,
+        left: false,
+        right: false,
+        brake: false,
+      };
+      driveTouchRef.current = null;
+      if (playerRef.current?.isDriving() === true) {
+        playerRef.current.driveTouchEnd();
+      }
+    };
     window.addEventListener("keydown", press);
+    window.addEventListener("keyup", releaseKey);
+    window.addEventListener("blur", clearDrive);
     return () => {
       window.removeEventListener("keydown", press);
+      window.removeEventListener("keyup", releaseKey);
+      window.removeEventListener("blur", clearDrive);
     };
   }, [onClose]);
 
   const letGo = (event: React.PointerEvent<HTMLElement>, taps: boolean) => {
+    const driveTouch = driveTouchRef.current;
+    if (driveTouch !== null && driveTouch.id === event.pointerId) {
+      driveTouchRef.current = null;
+      playerRef.current?.driveTouchEnd();
+      return;
+    }
     const touch = touchRef.current;
     touchRef.current = null;
     if (touch === null) {
       return;
     }
     window.clearTimeout(touch.timer);
+    if (touch.car) {
+      if (
+        taps &&
+        Math.hypot(
+          event.clientX - touch.from[0],
+          event.clientY - touch.from[1],
+        ) < 18
+      ) {
+        playerRef.current?.enterDrive();
+      }
+      return;
+    }
     if (touch.carrying) {
       playerRef.current?.dropGolem(
         taps ? [event.clientX, event.clientY] : null,
@@ -1026,6 +1326,9 @@ export function Film({
     "flex flex-wrap items-baseline justify-center gap-x-2.5 leading-none";
   const large =
     "text-[2.9rem] font-semibold tabular-nums landscape:text-[3.6rem] [@media(max-height:480px)]:text-[2.1rem]";
+  /** A word in the place of a number. */
+  const name =
+    "text-[2.2rem] font-semibold landscape:text-[3.2rem] [@media(max-height:480px)]:text-[1.9rem]";
   const unit =
     "text-2xl leading-tight font-medium landscape:text-3xl [@media(max-height:480px)]:text-xl";
   const logo = "h-9 w-auto landscape:h-11 [@media(max-height:480px)]:h-7";
@@ -1048,6 +1351,15 @@ export function Film({
           return;
         }
         event.currentTarget.setPointerCapture(event.pointerId);
+        if (playerRef.current?.isDriving() === true) {
+          driveTouchRef.current = {
+            id: event.pointerId,
+            x: event.clientX,
+            y: event.clientY,
+          };
+          playerRef.current.driveTouch(0, 0);
+          return;
+        }
         const from = [event.clientX, event.clientY] as const;
         const kind = playerRef.current?.pick(from) ?? "snow";
         if (kind === "golem") {
@@ -1057,7 +1369,20 @@ export function Film({
             held: false,
             drawing: false,
             carrying: true,
+            car: false,
             blocked: false,
+            from,
+            timer: 0,
+          };
+          return;
+        }
+        if (kind === "car") {
+          touchRef.current = {
+            held: false,
+            drawing: false,
+            carrying: false,
+            car: true,
+            blocked: true,
             from,
             timer: 0,
           };
@@ -1067,6 +1392,7 @@ export function Film({
           held: false,
           drawing: false,
           carrying: false,
+          car: false,
           blocked: kind === "blocked",
           from,
           timer: window.setTimeout(() => {
@@ -1077,11 +1403,27 @@ export function Film({
         touchRef.current = touch;
       }}
       onPointerMove={(event) => {
-        const touch = touchRef.current;
         const player = playerRef.current;
         if (player === null) {
           return;
         }
+        const driveTouch = driveTouchRef.current;
+        if (driveTouch !== null) {
+          if (driveTouch.id === event.pointerId) {
+            const dx = event.clientX - driveTouch.x;
+            const dy = driveTouch.y - event.clientY;
+            const axis = (delta: number) => {
+              const mag = Math.max(0, Math.abs(delta) - 8) / 52;
+              return Math.sign(delta) * clamp(mag, 0, 1);
+            };
+            player.driveTouch(axis(dy), axis(dx));
+          }
+          return;
+        }
+        if (player.isDriving()) {
+          return;
+        }
+        const touch = touchRef.current;
         if (touch === null) {
           if (event.pointerType !== "touch") {
             player.hover([event.clientX, event.clientY]);
@@ -1173,7 +1515,10 @@ export function Film({
 
       <div
         ref={wordsRef}
-        className="absolute inset-x-[6%] top-[64%] bottom-[max(1rem,env(safe-area-inset-bottom))] grid content-start justify-items-center text-center landscape:top-[70%] [@media(max-height:480px)]:top-[66%]"
+        className={cn(
+          "absolute inset-x-[6%] top-[64%] bottom-[max(1rem,env(safe-area-inset-bottom))] grid content-start justify-items-center text-center landscape:top-[70%] [@media(max-height:480px)]:top-[66%]",
+          driving && "pointer-events-none",
+        )}
       >
         {FACTS.filter((id) => parts.includes(id)).map((id) => {
           const fact = factOf(id, semester, whole, hideNames);
@@ -1200,7 +1545,12 @@ export function Film({
                 </span>
               )}
               <span className={figure}>
-                <span data-figure="" className={large}>
+                <span
+                  data-figure=""
+                  className={
+                    id === "rank" && semester.rankBand === null ? name : large
+                  }
+                >
                   {fact.figure}
                 </span>
                 {fact.unit === "" ? null : (
@@ -1355,7 +1705,7 @@ export function Film({
         <div
           className={cn(
             "relative transition-opacity duration-300 focus-within:[&_[data-bars]]:outline-2",
-            begun ? "opacity-100" : "invisible opacity-0",
+            begun && !driving ? "opacity-100" : "invisible opacity-0",
           )}
         >
           <div
@@ -1388,7 +1738,7 @@ export function Film({
           />
         </div>
         <div className="flex justify-end">
-          {drawn ? (
+          {drawn && !driving ? (
             <button
               type="button"
               className={cn(quiet, "mr-auto px-1 text-lg font-medium")}
@@ -1399,7 +1749,7 @@ export function Film({
               Wyczyść
             </button>
           ) : null}
-          {begun ? (
+          {begun && !driving ? (
             <button
               type="button"
               className={round}
@@ -1418,8 +1768,14 @@ export function Film({
           <button
             type="button"
             className={round}
-            aria-label="Zamknij"
-            onClick={onClose}
+            aria-label={driving ? "Wyjdź z auta" : "Zamknij"}
+            onClick={() => {
+              if (playerRef.current?.isDriving() === true) {
+                playerRef.current.exitDrive();
+              } else {
+                onClose();
+              }
+            }}
           >
             <X className="size-5" />
           </button>

@@ -1,8 +1,9 @@
-import { ALONG, heightAt } from "./field";
+import { ALONG } from "./field";
 import { clamp, mix, smooth } from "./math";
 import type { Visitor } from "./people";
 import { MOST_OTHERS } from "./people";
 import { NEAR } from "./plan";
+import { climbAt, groundAt } from "./porch";
 import type { Walk } from "./walk";
 import { LEAVES } from "./writing";
 
@@ -155,7 +156,7 @@ export function figuresOf(walk: Walk) {
   const turns = new Float32Array(MOST * 2);
   let count = 0;
   const first = [line[0], line[1]] as const;
-  const ground = (x: number, y: number) => heightAt(field, [x, y]);
+  const ground = (x: number, y: number) => groundAt(field, [x, y]);
   const homeTrack = trackOf(home);
   // The way home goes on with the other foot.
   const flipHome =
@@ -197,7 +198,7 @@ export function figuresOf(walk: Walk) {
     data.set(
       [
         ...middle,
-        ground(...middle),
+        climbAt(field, [middle[0], middle[1]]),
         yaw,
         here[0],
         here[1],

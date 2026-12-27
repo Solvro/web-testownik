@@ -5,10 +5,11 @@ import { createReport, people } from "../test-data/reports";
 import { asideOf } from "./aside";
 import { groundUnder } from "./draw";
 import { GARDEN, alongLane } from "./field";
-import { FIGURE } from "./figures";
+import { FIGURE, figuresOf } from "./figures";
+import { yardOf } from "./porch";
 import { createTimeline } from "./timeline";
 import { createWalk } from "./walk";
-import { factOf } from "./words";
+import { factOf, finished } from "./words";
 
 const films = Object.entries(people).map(([person, report]) => {
   const semester = createSemester(report);
@@ -356,5 +357,66 @@ describe("the walk", () => {
         Math.hypot(x - speeds[index][0], y - speeds[index][1]),
       ).toBeLessThan(0.4);
     }
+  });
+
+  const [, { semester: some }] = films[0];
+  it.each([1, 2, 3, 5, 8, 10, 12, 20, 40, 87, 96, 400])(
+    "makes no step longer than a person does: %d answers",
+    (count) => {
+      const walk = createWalk({
+        ...some,
+        answers: count,
+        correct: count,
+        wrong: 0,
+        hardest: null,
+      });
+      const { stepAt } = figuresOf(walk);
+      const steps = walk.count + walk.home.length / 4;
+      for (let index = -8; index < steps; index++) {
+        const [x, y] = stepAt(index).foot;
+        const [fromX, fromY] = stepAt(index - 1).foot;
+        expect(Math.hypot(x - fromX, y - fromY)).toBeLessThan(1.05);
+      }
+    },
+  );
+
+  it.each(films)(
+    "shows them on the stairs, and lets them in through an open door: %s",
+    (_, { walk, timeline }) => {
+      const night = timeline.sections.find(({ id }) => id === "night");
+      const heights = new Set<number>();
+      for (
+        let time = night?.from ?? 0;
+        time < timeline.duration;
+        time += PICTURE
+      ) {
+        const { figures, door } = timeline.scene(time);
+        if (figures.count === 0) {
+          continue;
+        }
+        const { data } = figures;
+        const [, along] = yardOf(walk.field.house, [data[0], data[1]]);
+        const [, stands] = yardOf(walk.field.house, [data[4], data[5]]);
+        if (stands > -6.7 && stands < -5.2) {
+          heights.add(Math.round(data[6] * 100));
+        }
+        if (along > -5.6 && along < -4.9) {
+          expect(door).toBe(1);
+        }
+      }
+      expect(heights.size).toBe(2);
+      expect(timeline.scene(timeline.duration).door).toBe(0);
+      expect(timeline.scene(timeline.duration).figures.count).toBe(0);
+    },
+  );
+
+  it.each(films)("ends among all the houses: %s", (_, { semester, walk }) => {
+    expect(walk.village).not.toBeNull();
+    const fact = factOf("rank", semester, finished(semester), false);
+    expect([fact?.above, fact?.figure].join(" ")).toBe(
+      semester.rankBand === null
+        ? "Jesteś częścią Testownika"
+        : `Jesteś wśród ${semester.rankBand.toString()}%`,
+    );
   });
 });

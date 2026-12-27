@@ -444,16 +444,21 @@ void main(){ ivec4 t=ivec4(vTurn), n=ivec4(0,1,2,3); a=vec4(equal(t,n)); b=vec4(
 export const HOUSE_VERTEX = /* glsl */ `
 precision highp float;
 layout(location=0) in vec4 aAt; layout(location=1) in vec2 aOn;
-uniform vec3 uCam, uRight, uUp, uForward; uniform vec2 uTan; out vec2 vOn; out float vLamp, vFar; out vec3 vW;
+uniform vec3 uCam, uRight, uUp, uForward; uniform vec2 uTan; uniform float uDoor; out vec2 vOn; out float vLamp, vFar; out vec3 vW, vIn;
 ${PLACE}
 void main(){
-  vec3 a=aAt.xyz*${UNIT}, v=vec3(uHouse+ASIDE*a.x+ALONG*a.y,a.z)-uCam; float z=dot(v,uForward);
+  vec3 a=aAt.xyz*${UNIT};
+  // The door turns round its right edge, towards the stairs.
+  if(uDoor>0.&&all(lessThan(abs(a-vec3(.45,-5.13,1.575)),vec3(.54,.056,1.09)))){ float s=sin(uDoor*1.75), c=cos(uDoor*1.75); vec2 q=a.xy-vec2(.98,-5.18); a.xy=vec2(.98,-5.18)+vec2(q.x*c-q.y*s,q.x*s+q.y*c); }
+  vIn=a;
+  vec3 v=vec3(uHouse+ASIDE*a.x+ALONG*a.y,a.z)-uCam; float z=dot(v,uForward);
   gl_Position=vec4(dot(v,uRight)/uTan.x,dot(v,uUp)/uTan.y,z-4.,z); vOn=aOn; vLamp=aAt.w; vFar=length(v); vW=v+uCam;
 }`;
 
 export const HOUSE_FRAGMENT = /* glsl */ `
 precision highp float; precision highp sampler2DArray;
-in vec2 vOn; in float vLamp, vFar; in vec3 vW; layout(location=0) out vec4 o;
+in vec2 vOn; in float vLamp, vFar; in vec3 vW, vIn; layout(location=0) out vec4 o;
+uniform float uDoor, uFront;
 uniform sampler2D uPaint; uniform sampler2DArray uBaked; uniform vec2 uTurn, uSize, uCorner;
 uniform vec3 uLight, uSource, uSky, uHorizon; uniform float uExposure, uNightly, uWindows, uHaze;
 ${FILM}
@@ -461,10 +466,18 @@ ${EDGES}
 ${MOONLIT}
 float baked(float k){ float v=texture(uBaked,vec3(vOn,k)).r; return v*v*1.4; }
 void main(){
+  // Only what hides somebody who is so far on the way to the door: the little roof, and what is nearer.
+  if(uFront<100.&&vIn.z<2.3&&(vIn.z<.36||vIn.y>uFront)) discard;
   vec3 paint=texture(uPaint,vOn).rgb; paint*=paint;
   // The moon is weak, and there is haze round it.
   float sun=mix(baked(uTurn.x),baked(uTurn.x+1.),uTurn.y); sun=mix(sun,sun*.45+uLight.z*.55,uNightly);
   vec3 c=paint*(uSource*litAt(vW)*sun+uSky*baked(0.))+vLamp*uWindows*vec3(1.75,1.02,.44);
+  if(uDoor>0.){
+    vec3 warm=vec3(1.75,1.02,.44)*uWindows;
+    // Behind the open door there is light, and it falls on the stairs.
+    if(abs(vIn.x-.45)<.53&&abs(vIn.y+5.14)<.012&&abs(vIn.z-1.575)<1.075) c=warm*mix(.45,1.,smoothstep(.5,1.7,vIn.z));
+    else if(vIn.z<.34&&vIn.y<-5.1&&vIn.y>-7.) c+=paint*warm*uDoor*1.6*exp((vIn.y+5.1)*1.1)*(1.-smoothstep(.45,1.1,abs(vIn.x-.45)));
+  }
   c=mix(c,uHorizon,1.-exp(-vFar*uHaze));
   o=vec4(edges(film(c),(gl_FragCoord.xy+uCorner)/uSize*2.-1.,uNightly),1.);
 }`;

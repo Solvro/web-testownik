@@ -1079,6 +1079,7 @@ export function createVillagePass(
   const seen = (
     view: View,
     eye: Vec3,
+    driving = false,
   ): [number, number, number, number] | null => {
     const g = view.ground;
     const { right, up, forward, tanX, tanY } = view;
@@ -1127,7 +1128,9 @@ export function createVillagePass(
         bounds[3] = Math.max(bounds[3], Math.min(1, v1));
       }
     }
-    high = g[2] * ownX + g[5] * ownY + g[8] > FAR || nearest > 95;
+    high = driving
+      ? nearest > 95
+      : g[2] * ownX + g[5] * ownY + g[8] > FAR || nearest > 95;
     return bounds[0] > bounds[2] ? null : bounds;
   };
 

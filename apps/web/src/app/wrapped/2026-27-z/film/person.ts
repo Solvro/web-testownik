@@ -883,6 +883,8 @@ export function createPersonPass(
   { people, net, faces, finder }: Awaited<ReturnType<typeof loadPeople>>,
   /** Where the garden begins: whoever is nearer than this y stands before house, fence and trees. */
   garden: number,
+  /** Where the house is: who is behind its door cannot be seen. */
+  house: readonly [number, number],
 ) {
   const { head, mesh } = people;
   const pose = createPoser(people);
@@ -1456,6 +1458,7 @@ export function createPersonPass(
       gl.uniform1f(at.uExposure, 1);
       gl.uniform1f(at.uHaze, scene.haze);
       gl.uniform1f(at.uPhotographed, hasPhoto ? 1 : 0);
+      gl.uniform2f(at.uHouse, house[0], house[1]);
       bind(rowMap, 0, at.uRows);
       bind(netMap, 1, at.uNet);
       bind(faceMap, 2, at.uFaces);

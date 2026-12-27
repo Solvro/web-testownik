@@ -1,3 +1,4 @@
+import { ALONG } from "./field";
 import { EDGES, FILM } from "./golem";
 import { MOONLIT } from "./shaders";
 
@@ -57,6 +58,7 @@ ${EDGES}
 ${MOONLIT}
 float hash(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
 float puff(vec3 p){ vec3 i=floor(p), f=p-i; f=f*f*(3.-2.*f); return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+1.),f.x),f.y),f.z); }
+uniform vec2 uHouse; const vec2 ALONG=vec2(${ALONG[0].toFixed(4)},${ALONG[1].toFixed(4)});
 /** How much of this place is covered: less than all of it only between the hairs of the fur. */
 uniform float uSoft; float hair=1.;
 void paint();
@@ -67,7 +69,10 @@ void paint(){
   // The other side of the trousers: they stand a little back, as a whole.
   if(s==2&&!gl_FrontFacing) discard;
   // What has sunk into the snow cannot be seen.
-  float sunk=vAt.z-vGround; if(sunk<.006) discard;
+  float sunk=vAt.z-vGround;
+  // On the stairs before the door nothing sinks, and behind it is the house.
+  vec2 yard=vec2(dot(vAt.xy-uHouse,vec2(ALONG.y,-ALONG.x)),dot(vAt.xy-uHouse,ALONG)); bool climbs=abs(yard.x-.45)<1.2&&yard.y>-6.95&&yard.y<0.;
+  if(climbs?yard.y>-5.15:sunk<.006) discard;
   vec3 r=vAt-uCam, dir=normalize(r), n=normalize(vNormal); bool back=!gl_FrontFacing&&s!=13, skin=s==10; if(back) n=-n;
   if(s==11){
     // The profile picture inside a slightly frosted hood window: fine hexagonal ice crystals growing in from the rim, a breath of haze, clear face in the middle.
