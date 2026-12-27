@@ -1081,9 +1081,14 @@ export function Film({
             player.hold(true);
           }
         }
-        const moves = event.nativeEvent
-          .getCoalescedEvents()
-          .map(({ clientX, clientY }) => [clientX, clientY] as const);
+        // Older browsers do not have it, nor do pages without https.
+        const between =
+          "getCoalescedEvents" in event.nativeEvent
+            ? event.nativeEvent.getCoalescedEvents()
+            : [];
+        const moves = between.map(
+          ({ clientX, clientY }) => [clientX, clientY] as const,
+        );
         player.draw(
           [
             ...(begins ? [from] : []),
