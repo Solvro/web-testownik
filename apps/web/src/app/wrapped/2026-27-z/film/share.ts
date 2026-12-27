@@ -56,6 +56,11 @@ export async function paint(
   });
 }
 
+/** Closed again, or tapped twice: then the first one is still open. */
+const isAnswered = (error: unknown) =>
+  error instanceof DOMException &&
+  (error.name === "AbortError" || error.name === "InvalidStateError");
+
 /** Must run inside the tap: phones forget it after the first wait. */
 export async function share(blob: Blob, text: string): Promise<void> {
   const files = [new File([blob], FILE_NAME, { type: "image/png" })];
@@ -66,7 +71,7 @@ export async function share(blob: Blob, text: string): Promise<void> {
       await navigator.share({ files, text });
       return;
     } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
+      if (isAnswered(error)) {
         return;
       }
     }
@@ -91,7 +96,7 @@ export async function shareWords(text: string): Promise<void> {
       await open.call(navigator, { text });
       return;
     } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
+      if (isAnswered(error)) {
         return;
       }
     }

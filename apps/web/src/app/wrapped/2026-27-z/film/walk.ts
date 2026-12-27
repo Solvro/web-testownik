@@ -113,6 +113,11 @@ function rightOnes(
   for (const { index } of order.slice(0, Math.max(0, dark))) {
     right[index] = 0;
   }
+  // With hardly any right answers some of the given ones are too many.
+  for (let index = 0, over = dark - order.length; over > 0; index++) {
+    over -= right[index];
+    right[index] = 0;
+  }
   return right;
 }
 

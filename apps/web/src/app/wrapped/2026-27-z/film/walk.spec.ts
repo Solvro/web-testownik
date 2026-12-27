@@ -332,6 +332,22 @@ describe("the walk", () => {
     },
   );
 
+  it("never goes back when the best week is the first one", () => {
+    const data = createReport({ answers: 40, wrong: 8, minutes: 40 });
+    data.hardest_question = null;
+    // 7 answers in the first of 22 weeks, and one or two in each of the others.
+    if (data.activity != null) {
+      data.activity.total = data.activity.total.map((_, index) => {
+        const [week, hour] = [Math.floor(index / 24), index % 24];
+        return hour > 0 ? 0 : week === 0 ? 7 : week <= 12 ? 2 : 1;
+      });
+    }
+    const semester = createSemester(data);
+    const { sections } = createTimeline(createWalk(semester), semester, 1);
+    const week = sections.find(({ id }) => id === "week");
+    expect(week?.calm).toBeGreaterThan(week?.from ?? Infinity);
+  });
+
   it("lets the shadows of the hours grow without a jump", () => {
     const [, { timeline }] =
       films.find(([person]) => person === "typical") ?? films[0];

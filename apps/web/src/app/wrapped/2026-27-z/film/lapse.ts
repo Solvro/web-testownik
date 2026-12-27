@@ -14,6 +14,8 @@ const LASTS = [3.6, 7.5] as const;
 /** Seconds of the week with most answers; there they are at most so fast, as a share of the rest. */
 const RECORD = [2, 2.6] as const;
 const CALMER = 0.55;
+/** Prints that are made in this time, even if the week had fewer left. */
+const FEWEST = 3;
 /** Seconds that its number can still be read. */
 const READS = 1.1;
 /** Seconds of a turn of the sun, and of the last one. */
@@ -71,10 +73,12 @@ export function lapseOf(
   // Steps at a walk: before it begins, and at its end.
   const [slow, late] = [from + 0.3 - starts, 1];
   const [before, after] = [slow * out, late * home];
+  const begins = week === null ? 0 : Math.max(before, week.from - first);
   const best =
     week === null || week.to <= first
       ? null
-      : ([Math.max(before, week.from - first), week.to - first] as const);
+      : // An early one is partly made before the time-lapse begins.
+        ([begins, Math.max(begins + FEWEST, week.to - first)] as const);
   const length = count - first;
   const others = Math.max(
     1,

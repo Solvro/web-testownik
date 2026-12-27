@@ -213,12 +213,14 @@ export function Film({
     running: boolean;
   } | null>(null);
   const lossesRef = useRef(0);
+  const shownRef = useRef(false);
   const fail = useEffectEvent((reason: FilmFailure) => {
     onFail(reason);
   });
   const reportProgress = useEffectEvent((progress: number) => {
-    // After lost graphics the film goes on where it was, without its opening.
-    if (canvases === 0) {
+    // Once it was there, it goes on after lost graphics without its opening.
+    if (!shownRef.current) {
+      shownRef.current = progress >= 1;
       onProgress?.(progress);
     }
   });
@@ -582,7 +584,7 @@ export function Film({
           show(wordsRef.current, driver.uiOpacity());
         }
         if (partRef.current !== null) {
-          partRef.current.value = indexAt(time).toString();
+          partRef.current.value = indexAt(run?.to ?? time).toString();
         }
       };
       const setRunning = (value: boolean) => {
@@ -1164,12 +1166,15 @@ export function Film({
     const waited = canvases > 0 ? onScreen() : Promise.resolve();
     const started = waited.then(async () => (stopped ? undefined : start()));
     started.catch((error: unknown) => {
-      if (stopped) {
+      const gl = canvas.getContext("webgl2");
+      // What fails because the graphics are lost comes before the event that says so.
+      if (!stopped && gl?.isContextLost() === true) {
+        lose();
         return;
       }
-      // What fails because the graphics are lost comes before the event that says so.
-      if (canvas.getContext("webgl2")?.isContextLost() === true) {
-        lose();
+      lost = true;
+      gl?.getExtension("WEBGL_lose_context")?.loseContext();
+      if (stopped) {
         return;
       }
       console.error("film:", error);
@@ -1430,7 +1435,7 @@ export function Film({
           }
           return;
         }
-        if (player.isDriving()) {
+        if (player.isDriving() || !event.isPrimary) {
           return;
         }
         const touch = touchRef.current;

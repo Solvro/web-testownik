@@ -9,8 +9,9 @@ const LEAST = 0.6;
 const LATE = 24;
 /** Milliseconds in time before it asks for more, and after which nobody goes back on it. */
 const WAITS = 2500;
-/** Milliseconds of a picture when there are only 30 a second. */
+/** Milliseconds of a picture when there are only 30 a second, and when it is late even then. */
 const LOCKED = 31;
+const LOCKED_LATE = 40;
 
 export function createSharpness() {
   let quality = 1;
@@ -22,28 +23,33 @@ export function createSharpness() {
   let [sum, count] = [0, 0];
   /** How long a picture took when it first asked for less. */
   let first = 0;
-  let useless = false;
+  let locked = false;
   return {
     get quality() {
       return quality;
     },
     /** A picture that took so many milliseconds; whether the size has to change. */
     took: (ms: number, most: number): boolean => {
-      if (ms >= 120 || useless) {
+      if (ms >= 120) {
         // Something else kept it waiting.
         return false;
       }
-      const late = ms > most;
+      const late = ms > (locked ? Math.max(most, LOCKED_LATE) : most);
       raised += ms;
       slow = Math.max(0, slow + (late ? 1 : -0.5));
       [sum, count] = slow === 0 ? [0, 0] : [sum + ms, count + 1];
       fine = late ? Math.max(0, fine - 250) : fine + ms;
       if (slow > LATE && quality <= LEAST) {
         // A phone that saves power shows 30 pictures a second, however small they are.
-        useless = sum / count > LOCKED && sum / count > first * 0.95;
-        quality = useless ? 1 : quality;
+        const found =
+          !locked && sum / count > LOCKED && sum / count > first * 0.95;
+        if (found) {
+          locked = true;
+          quality = 1;
+        }
         slow = 0;
-        return useless;
+        [sum, count] = [0, 0];
+        return found;
       }
       if (slow > LATE) {
         first = quality === 1 ? sum / count : first;
@@ -52,6 +58,7 @@ export function createSharpness() {
         }
         quality *= LESS;
         slow = 0;
+        [sum, count] = [0, 0];
         fine = 0;
         return true;
       }
