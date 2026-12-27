@@ -16,13 +16,7 @@ const MarkdownRenderer = dynamic(async () =>
 );
 
 /** Up to five quizzes, the longest first, with bars that compare their time. */
-export function QuizList({
-  quizzes,
-  hideNames,
-}: {
-  quizzes: Semester["quizzes"];
-  hideNames: boolean;
-}) {
+export function QuizList({ quizzes }: { quizzes: Semester["quizzes"] }) {
   const longest = Math.max(...quizzes.map(({ seconds }) => seconds));
   return (
     <ol className="grid gap-5">
@@ -32,9 +26,9 @@ export function QuizList({
         <li key={index}>
           <p
             className="line-clamp-2 text-lg leading-snug wrap-anywhere"
-            title={hideNames ? undefined : name}
+            title={name}
           >
-            {hideNames ? `Quiz ${(index + 1).toString()}` : name}
+            {name}
           </p>
           <p className="mt-1 flex items-center gap-3">
             <span

@@ -63,7 +63,6 @@ export function Story({ data }: { data: WrappedStoryData }) {
   const [choice, setChoice] = useState<"film" | "page" | null>(null);
   const [failure, setFailure] = useState<FilmFailure | null>(null);
   const [film, setFilm] = useState<{ Film: typeof FilmComponent } | null>(null);
-  const [hideNames, setHideNames] = useState(false);
 
   const showFilm =
     failure === null &&
@@ -96,8 +95,6 @@ export function Story({ data }: { data: WrappedStoryData }) {
         shareText={text}
         notice={failure === null ? undefined : FAILURES[failure]}
         focusOnOpen={choice === "page" || failure !== null}
-        hideNames={hideNames}
-        onHideNames={setHideNames}
         onWatch={
           failure === "missing"
             ? null
@@ -126,7 +123,7 @@ export function Story({ data }: { data: WrappedStoryData }) {
               {...loading}
               semester={semester}
               shareText={text}
-              hideNames={hideNames}
+              hideNames={false}
               photo={photo === "" ? null : samePhoto(photo)}
               onNumbers={openNumbers}
               onClose={closeStory}

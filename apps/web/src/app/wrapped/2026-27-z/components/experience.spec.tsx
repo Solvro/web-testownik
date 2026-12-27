@@ -235,15 +235,6 @@ describe("the page with all numbers", () => {
     expect(within(hours).getAllByText(/^\d+% odpowiedzi$/)).toHaveLength(24);
   });
 
-  it("hides the names of quizzes", async () => {
-    await open(report(people.typical));
-    expect(await screen.findByText("Fizyka 1")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("switch", { name: "Ukryj nazwy quizów" }));
-    expect(screen.queryByText("Fizyka 1")).not.toBeInTheDocument();
-    expect(screen.queryByText(/Analiza/)).not.toBeInTheDocument();
-    expect(screen.getByText("Quiz 2")).toBeInTheDocument();
-  });
-
   it("never shows a question without its picture", async () => {
     const data = structuredClone(people.typical);
     if (data.hardest_question != null) {
@@ -317,7 +308,7 @@ describe("the film", () => {
     expect(
       screen.getByRole("heading", { name: "Semestr zimowy 2026/27" }),
     ).toHaveFocus();
-    fireEvent.click(screen.getByRole("button", { name: "Obejrzyj film" }));
+    fireEvent.click(screen.getByRole("button", { name: "Obejrzyj" }));
     expect(screen.getByText("film")).toBeInTheDocument();
   });
 
@@ -344,9 +335,7 @@ describe("the film", () => {
   it("waits to be asked when motion is reduced", async () => {
     motion.reduced = true;
     await open(report(people.typical));
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Obejrzyj film" }),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "Obejrzyj" }));
     expect(await screen.findByText("film")).toBeInTheDocument();
   });
 
@@ -357,7 +346,7 @@ describe("the film", () => {
       await screen.findByText("Ta przeglądarka nie może pokazać filmu."),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Obejrzyj film" }),
+      screen.queryByRole("button", { name: "Obejrzyj" }),
     ).not.toBeInTheDocument();
   });
 
@@ -368,7 +357,7 @@ describe("the film", () => {
       await screen.findByText("Nie udało się wczytać filmu."),
     ).toBeInTheDocument();
     film.isBroken = false;
-    fireEvent.click(screen.getByRole("button", { name: "Obejrzyj film" }));
+    fireEvent.click(screen.getByRole("button", { name: "Obejrzyj" }));
     expect(await screen.findByText("film")).toBeInTheDocument();
   });
 
@@ -383,15 +372,5 @@ describe("the film", () => {
       film.props?.onFail(reason);
     });
     expect(screen.getByRole("status")).toHaveTextContent(notice);
-  });
-
-  it("hides the names that the page hides", async () => {
-    await open(report(people.typical));
-    await screen.findByText("film");
-    expect(film.props?.hideNames).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Wszystkie liczby" }));
-    fireEvent.click(screen.getByRole("switch", { name: "Ukryj nazwy quizów" }));
-    fireEvent.click(screen.getByRole("button", { name: "Obejrzyj film" }));
-    expect(film.props?.hideNames).toBe(true);
   });
 });

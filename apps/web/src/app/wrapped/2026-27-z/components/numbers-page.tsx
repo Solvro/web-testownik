@@ -21,7 +21,6 @@ import { hourTotal, weekDays, weekTotal } from "../story/semester";
 import type { Column } from "./column-chart";
 import { ColumnChart } from "./column-chart";
 import { HardestQuestion, QuizList } from "./details";
-import { HideNames } from "./hide-names";
 import { Landscape } from "./landscape";
 import { Prints } from "./prints";
 
@@ -189,8 +188,6 @@ export function NumbersPage({
   shareText,
   notice,
   focusOnOpen,
-  hideNames,
-  onHideNames,
   onWatch,
 }: {
   semester: Semester;
@@ -199,8 +196,6 @@ export function NumbersPage({
   notice?: string;
   /** For people who come from the film: the button they pressed is gone. */
   focusOnOpen: boolean;
-  hideNames: boolean;
-  onHideNames: (hidden: boolean) => void;
   /** Null when this browser cannot play the film. */
   onWatch: (() => void) | null;
 }) {
@@ -259,7 +254,7 @@ export function NumbersPage({
                 onClick={onWatch}
               >
                 <PlayIcon />
-                Obejrzyj film
+                Obejrzyj
               </Button>
             )}
             <Button
@@ -338,10 +333,7 @@ export function NumbersPage({
 
           {quizzes.length > 0 ? (
             <Section title="Najwięcej czasu">
-              <QuizList quizzes={quizzes} hideNames={hideNames} />
-              <div className="mt-6">
-                <HideNames checked={hideNames} onChange={onHideNames} />
-              </div>
+              <QuizList quizzes={quizzes} />
             </Section>
           ) : null}
 
@@ -349,7 +341,7 @@ export function NumbersPage({
             <Section title="Najtrudniejsze pytanie">
               <HardestQuestion
                 hardest={hardest}
-                hideNames={hideNames}
+                hideNames={false}
                 className="text-xl"
               />
               <p className="mt-6 flex flex-wrap gap-x-6 text-2xl font-semibold">
