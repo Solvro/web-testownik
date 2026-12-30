@@ -126,18 +126,20 @@ function QuizPageContent({ quizId }: { quizId: string }): React.JSX.Element {
     hasAiAccess &&
     !(quiz.user_settings?.ai_disabled ?? false);
 
-  /* eslint-disable react-you-might-not-need-an-effect/no-adjust-state-on-prop-change */
-  useEffect(() => {
+  // Adjusted during render: an effect here schedules a second render per
+  // question, which trips React's update depth limit on rapid skipping.
+  const questionId = currentQuestion?.id;
+  const [aiQuestionId, setAiQuestionId] = useState(questionId);
+  const [aiQuestionChecked, setAiQuestionChecked] = useState(questionChecked);
+  if (questionId !== aiQuestionId) {
+    setAiQuestionId(questionId);
     setShowAiExplain(false);
     setAnswerHints([]);
-  }, [currentQuestion?.id]);
-  /* eslint-enable react-you-might-not-need-an-effect/no-adjust-state-on-prop-change */
-
-  /* eslint-disable react-you-might-not-need-an-effect/no-adjust-state-on-prop-change */
-  useEffect(() => {
+  }
+  if (questionChecked !== aiQuestionChecked) {
+    setAiQuestionChecked(questionChecked);
     setShowAiExplain(false);
-  }, [questionChecked]);
-  /* eslint-enable react-you-might-not-need-an-effect/no-adjust-state-on-prop-change */
+  }
 
   const handleToggleBrainrot = () => {
     startTransition(() => {
@@ -171,6 +173,11 @@ function QuizPageContent({ quizId }: { quizId: string }): React.JSX.Element {
     isHistoryQuestion,
     togglePreviousQuestion: () => {
       handleQuizActivity(togglePreviousQuestion);
+    },
+    toggleTimerPause: () => {
+      if (!isQuizFinished) {
+        timerStore.toggleManualPause();
+      }
     },
   });
 
@@ -327,6 +334,7 @@ function QuizPageContent({ quizId }: { quizId: string }): React.JSX.Element {
                 masteredCount={masteredCount}
                 totalQuestions={totalQuestions}
                 timerStore={timerStore}
+                isQuizFinished={isQuizFinished}
                 resetProgress={resetProgress}
                 isFocusModeActive={isFocusModeActive}
                 toggleFocusMode={toggleFocusMode}

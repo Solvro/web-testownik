@@ -353,30 +353,35 @@ export function useQuizContinuity({
     const baseId = `${quizId}_${userId}`.replaceAll("/", "");
     try {
       const hostPeer = new Peer(baseId, { config: RTC_CONFIG });
+      // Tracked before it opens, so gracefulClose destroys it. A leftover host
+      // makes the next peer join its own tab, and answers echo endlessly.
+      peerRef.current = hostPeer;
       hostPeer.on("open", () => {
-        if (isDisconnectedRef.current || !isMountedRef.current) {
+        if (peerRef.current !== hostPeer) {
           hostPeer.destroy();
           return;
         }
-        peerRef.current = hostPeer;
         setIsHost(true);
         isInitializingRef.current = false;
       });
       hostPeer.on("connection", handleHostConnection);
       hostPeer.on("error", (error: unknown) => {
+        if (peerRef.current !== hostPeer) {
+          return;
+        }
         const peerError = error as { type?: string };
         if (peerError.type === "unavailable-id") {
           const clientPeer = new Peer({ config: RTC_CONFIG });
+          peerRef.current = clientPeer;
           clientPeer.on("open", () => {
-            if (isDisconnectedRef.current || !isMountedRef.current) {
+            if (peerRef.current !== clientPeer) {
               clientPeer.destroy();
               return;
             }
-            peerRef.current = clientPeer;
             setIsHost(false);
             connectToPeer(clientPeer, baseId)
               .then((conn) => {
-                if (!isMountedRef.current) {
+                if (peerRef.current !== clientPeer) {
                   conn.close();
                   return;
                 }

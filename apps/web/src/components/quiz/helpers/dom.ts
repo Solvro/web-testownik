@@ -7,5 +7,7 @@ export function isInputElement(target: HTMLElement): boolean {
 }
 
 export function isModalOpen(): boolean {
-  return Boolean(document.querySelector('[role="dialog"]'));
+  return Boolean(
+    document.querySelector('[role="dialog"], [role="alertdialog"]'),
+  );
 }

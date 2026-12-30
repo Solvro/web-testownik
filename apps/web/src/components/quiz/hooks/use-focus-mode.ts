@@ -72,7 +72,7 @@ function triggerFocusAlert(
   }
 
   isAlertOpenRef.current = true;
-  timerStore.pause();
+  timerStore.pause("focus");
   playFocusAlertSound(audioRef);
   showFocusAlert(type);
 }
@@ -120,7 +120,7 @@ export function useFocusMode(timerStore: TimerStore) {
     if (!isFocusModeActive) {
       return;
     }
-    timerStore.resume();
+    timerStore.resume("focus");
     startInactivityCountdown(
       timerStore,
       inactivityTimerRef,
@@ -135,7 +135,7 @@ export function useFocusMode(timerStore: TimerStore) {
     setIsFocusModeActive(nextState);
     if (nextState) {
       unlockFocusAlertSound(audioRef);
-      timerStore.resume();
+      timerStore.resume("focus");
     }
   };
 
@@ -177,7 +177,7 @@ export function useFocusMode(timerStore: TimerStore) {
     isAlertOpenRef.current = false;
     setIsFocusModeActive(false);
     clearInactivityCountdown(inactivityTimerRef);
-    timerStore.resume();
+    timerStore.resume("focus");
   };
 
   useEffect(() => {

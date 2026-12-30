@@ -338,6 +338,7 @@ function PreviewQuizInfoCard({
       masteredCount={view.masteredCount}
       totalQuestions={view.totalQuestions}
       timerStore={session.timer}
+      isQuizFinished={false}
       resetProgress={session.reset}
       isFocusModeActive={session.state.focusMode}
       toggleFocusMode={screen.toggleFocusMode}
