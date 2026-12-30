@@ -73,6 +73,38 @@ describe("the walk", () => {
     },
   );
 
+  it.each(films.filter(([, { walk }]) => walk.others !== null))(
+    "lets the others walk on through the village, none of them through who waits: %s",
+    (_, { walk, timeline }) => {
+      const from = timeline.sections.find(({ id }) => id === "others")?.to ?? 0;
+      let before = new Map<number, readonly [number, number]>();
+      for (let time = from; time < timeline.duration; time += 0.05) {
+        const { figures } = timeline.scene(time);
+        const all = Array.from({ length: figures.count }, (_none, index) =>
+          figures.data.slice(index * FIGURE, (index + 1) * FIGURE),
+        );
+        const owner = all.find((figure) => figure[11] === 0);
+        const others = all.filter((figure) => figure[11] !== 0);
+        // Whole, and all of them, until nobody sees them any more.
+        expect(others).toHaveLength(walk.others?.people.length ?? 0);
+        const now = new Map<number, readonly [number, number]>();
+        for (const figure of others) {
+          const [x, y] = figure;
+          expect(figure[23]).toBe(1);
+          if (owner !== undefined) {
+            expect(Math.hypot(x - owner[0], y - owner[1])).toBeGreaterThan(1);
+          }
+          now.set(figure[11], [x, y]);
+        }
+        for (const [own, [x, y]] of now) {
+          const [x0, y0] = before.get(own) ?? [x, y];
+          expect(Math.hypot(x - x0, y - y0)).toBeLessThan(2);
+        }
+        before = now;
+      }
+    },
+  );
+
   it.each(films)(
     "leaves as large a part of the prints dark as answers were wrong: %s",
     (_, { semester, walk, timeline }) => {
@@ -413,10 +445,11 @@ describe("the walk", () => {
         time += PICTURE
       ) {
         const { figures, door } = timeline.scene(time);
-        if (figures.count === 0) {
+        const { count, data } = figures;
+        // Only the owner of the number, who comes before the others.
+        if (count === 0 || data[11] !== 0) {
           continue;
         }
-        const { data } = figures;
         const [, along] = yardOf(walk.field.house, [data[0], data[1]]);
         const [, stands] = yardOf(walk.field.house, [data[4], data[5]]);
         if (stands > -6.7 && stands < -5.2) {
@@ -428,7 +461,8 @@ describe("the walk", () => {
       }
       expect(heights.size).toBe(2);
       expect(timeline.scene(timeline.duration).door).toBe(0);
-      expect(timeline.scene(timeline.duration).figures.count).toBe(0);
+      const { count, data } = timeline.scene(timeline.duration).figures;
+      expect(count === 0 || data[11] !== 0).toBe(true);
     },
   );
 

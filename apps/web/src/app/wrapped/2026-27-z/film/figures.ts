@@ -391,10 +391,10 @@ export function figuresOf(walk: Walk) {
     add(stepsAt(time), speedAt(time));
   };
   /** Someone on a way of their own, `now` seconds after it began. They are there from its first step to its last. */
-  const visit = (visitor: Visitor, now: number, seen = 1) => {
+  const visit = (visitor: Visitor, now: number) => {
     const { place: steps, when } = visitor;
     const end = when.length - 1;
-    if (seen <= 0 || now >= when[end - 1] || now <= when[1]) {
+    if (now >= when[end - 1] || now <= when[1]) {
       return;
     }
     let stands = 1;
@@ -453,7 +453,6 @@ export function figuresOf(walk: Walk) {
     walks(last, here, next, middle, yaw, inside, {
       size: 0.92 + 0.12 * own,
       own,
-      seen,
       lead,
       lean,
     });

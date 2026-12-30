@@ -33,7 +33,7 @@ void main(){
   vec4 clip=mix(ca,cb,c.x);
   gl_Position=vec4((at/k)*clip.w,clip.z,clip.w);
   vN=at/k; vAt=vec2((c.y*2.-1.)*w,mix(aA.z,aB.z,c.x)); vThick=r;
-  vW=mix(aA.xyz,aB.xyz,c.x); vKind=aB.w<0.?1.:aA.w<0.?2.:0.;
+  vW=mix(aA.xyz,aB.xyz,c.x); vKind=aA.w<0.?1.:0.;
   vec3 axis=normalize(aB.xyz-aA.xyz), eye=normalize(uCam-aA.xyz);
   vAside=normalize(cross(axis,eye)); vFront=cross(vAside,axis);
   if(dot(vFront,eye)<0.) vFront=-vFront;
@@ -60,7 +60,7 @@ void main(){
   float x=clamp(vAt.x/max(vThick,.5),-1.,1.)*min(1.,vThick);
   vec3 n=vAside*x+vFront*sqrt(1.-x*x);
   float lies=smoothstep(.62,.9,n.z)*smoothstep(.35,1.2,vThick)*.8;
-  vec3 stuff=vKind==1.?vec3(.90,.93,.96):vKind==2.?vec3(.42,.31,.17):mix(vec3(.105,.085,.070),vec3(.86,.90,.94),lies);
+  vec3 stuff=vKind==1.?vec3(.42,.31,.17):mix(vec3(.105,.085,.070),vec3(.86,.90,.94),lies);
   vec3 c=stuff*(uSource*litAt(vW)*max(dot(n,uLight),0.)*.9+uSky*(.5+.5*n.z));
   o=vec4(edges(film(c),vN,uNightly),1.)*a;
 }`;
@@ -68,7 +68,7 @@ void main(){
 export function createStickMaterial(simple = false) {
   const fragment = simple
     ? STICK_THREE_FRAGMENT.replace(
-        "float lies=smoothstep(.62,.9,n.z)*smoothstep(.35,1.2,vThick)*.8;\n  vec3 stuff=vKind==1.?vec3(.90,.93,.96):vKind==2.?vec3(.42,.31,.17):mix(vec3(.105,.085,.070),vec3(.86,.90,.94),lies);",
+        "float lies=smoothstep(.62,.9,n.z)*smoothstep(.35,1.2,vThick)*.8;\n  vec3 stuff=vKind==1.?vec3(.42,.31,.17):mix(vec3(.105,.085,.070),vec3(.86,.90,.94),lies);",
         "vec3 stuff=mix(vec3(.105,.085,.070),vec3(.86,.90,.94),smoothstep(.5,.9,n.z)*.55);",
       )
     : STICK_THREE_FRAGMENT;
@@ -140,7 +140,7 @@ export function createThreeSticks(
     return Math.abs(dx) < 7 && dy > 0 && dy < 14;
   });
 
-  // Separate static tree/fence ranges vs watched hour-post ranges, and keep one Mesh per range
+  // One mesh for each tree and one for all fences,
   // so distant trees can thin their twig count cleanly via instanceCount without buffer copies.
   const group = new THREE.Group();
   const material = createStickMaterial(false);
@@ -154,14 +154,17 @@ export function createThreeSticks(
   // Share one GPU buffer across all ranges by slicing subarrays into per-range interleaved buffers
   // (or group all fences into one mesh and each tree into its own mesh for per-tree LOD).
   const fenceSticks: number[] = [];
+  /** Of the hour posts only the shadows: they are drawn in posts.ts. */
+  const shadowSticks: number[] = [];
   for (const range of ranges) {
     if (range.tree === null) {
       const slice = sticks.subarray(
         range.first * STICK,
         (range.first + range.count) * STICK,
       );
+      const into = range.watched ? shadowSticks : fenceSticks;
       for (const value of slice) {
-        fenceSticks.push(value);
+        into.push(value);
       }
       continue;
     }
@@ -194,8 +197,8 @@ export function createThreeSticks(
     items.push({ mesh, geometry, material: mat, range });
   }
 
-  if (fenceSticks.length > 0) {
-    const data = Float32Array.from(fenceSticks);
+  const together = (all: number[]) => {
+    const data = Float32Array.from(all);
     const geometry = createQuadInstancedGeometry();
     const interleaved = new THREE.InstancedInterleavedBuffer(data, STICK, 1);
     geometry.setAttribute(
@@ -207,6 +210,14 @@ export function createThreeSticks(
       new THREE.InterleavedBufferAttribute(interleaved, 4, 4),
     );
     geometry.instanceCount = data.length / STICK;
+    return geometry;
+  };
+  const shadows = shadowSticks.length > 0 ? together(shadowSticks) : null;
+  if (shadows !== null) {
+    laid.add(shadows, () => 1);
+  }
+  if (fenceSticks.length > 0) {
+    const geometry = together(fenceSticks);
     const mat = material.clone();
     const mesh = new THREE.Mesh(geometry, mat);
     mesh.frustumCulled = false;
@@ -219,7 +230,7 @@ export function createThreeSticks(
       material: mat,
       range: {
         first: 0,
-        count: data.length / STICK,
+        count: fenceSticks.length / STICK,
         tree: null,
         behind: false,
         watched: false,
@@ -245,6 +256,7 @@ export function createThreeSticks(
       }
     },
     dispose: () => {
+      shadows?.dispose();
       for (const item of items) {
         item.geometry.dispose();
         item.material.dispose();
