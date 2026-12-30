@@ -52,9 +52,9 @@ export const TALLEST = 1.25;
 /** So far beyond the lane that the shadow of its bank ends before them. */
 const BESIDE = 6.7;
 const STUB = 0.1;
-/** Half as thick as a post, and the snow on it. */
-const THICK = 0.19;
-const CAP = 0.1;
+/** Half as thick as a post, and how high the snow lies on it. */
+export const THICK = 0.19;
+export const CAP = 0.13;
 /** Young trees before the garden: to the right of the house, along the lane from it, height. */
 const YOUNG = [
   [-5.4, -16.2, 1.8],
@@ -220,7 +220,7 @@ export function furnish(
   if (posts !== null && hours !== null) {
     for (const [hour, [x, y]] of posts.posts.entries()) {
       const high = posts.highs[hour];
-      // A cap of snow lies on each: a radius below 0 says so.
+      // Only for their shadows, with the round cap of snow; they themselves are in three/posts.ts.
       fence.push(
         x,
         y,
@@ -230,14 +230,14 @@ export function furnish(
         y,
         high,
         THICK,
-        x - 0.1,
+        x,
         y,
         high,
-        CAP,
-        x + 0.1,
+        THICK * 1.15,
+        x,
         y,
-        high,
-        -CAP,
+        high + CAP,
+        THICK * 0.5,
       );
     }
     built(false, true);

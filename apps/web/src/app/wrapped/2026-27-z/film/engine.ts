@@ -18,6 +18,7 @@ import { createThreeGround } from "./three/ground";
 import { createThreeHouse } from "./three/house";
 import { createLaid } from "./three/laid";
 import { createThreePeople } from "./three/person";
+import { createThreePosts } from "./three/posts";
 import { createThreePrints } from "./three/prints";
 import type { Bounds } from "./three/shared";
 import {
@@ -404,6 +405,11 @@ export async function createEngine(
   );
   worldScene.add(sticksPass.group);
 
+  const postsPass = field.hours === null ? null : createThreePosts(field.hours);
+  if (postsPass !== null) {
+    worldScene.add(postsPass.mesh);
+  }
+
   const grassPass = createThreeGrass(field.grass, field.lane, ground.heights);
   worldScene.add(grassPass.mesh);
 
@@ -714,6 +720,7 @@ export async function createEngine(
     drivePass.update(scene, width, tall);
     villagePass?.update(scene, view, width, tall);
     sticksPass.update(scene, view, width, tall);
+    postsPass?.update(scene, width, tall);
     grassPass.update(scene, view, width, tall);
     peoplePass.update(scene, view, width, tall);
     weatherPass.updateFlakes(scene, view);
@@ -799,6 +806,7 @@ export async function createEngine(
       house.dispose();
       villagePass?.dispose();
       sticksPass.dispose();
+      postsPass?.dispose();
       laid.dispose();
       grassPass.dispose();
       peoplePass.dispose();

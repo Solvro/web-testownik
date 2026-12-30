@@ -49,6 +49,11 @@ const PRESS = 0.32;
 const SINKS = [0.75, 1.2] as const;
 /** Seconds between two places of the camera along the number. */
 const GLIDES = 1.3;
+/** So many times as fast the others go on when their part is over, and seconds until they do. */
+const FASTER = 1.6;
+const HURRIES = 4;
+/** So many seconds of their way they get done while one looks from high above: at the end the lane is empty. */
+const SPARED = 26;
 /** Metres to the top of a head. */
 const HIGH = 1.75;
 /** Metres of the number that one sees beside the one who writes, and degrees that the camera looks less steeply there. */
@@ -750,16 +755,21 @@ export function createShot(
     (1 - ease(inside + 0.35, inside + 1.1, time));
   const speedAt = (time: number) =>
     (stepsAt(time + 0.05) - stepsAt(time - 0.05)) / 0.1;
-  /** The others go on through the night, faster and faster, until nobody is on the lane. */
+  /** The others go on up the lane, a little faster than they came, and through the village. */
   const leavesAt = others === undefined ? 0 : others.to;
-  const wanderAt = (time: number) =>
-    time < leavesAt
-      ? time - (others?.from ?? 0)
-      : leavesAt -
-        (others?.from ?? 0) +
-        (time - leavesAt) +
-        0.9 * (time - leavesAt) ** 2;
-  const figuresAt = (time: number): Figures => {
+  const wanderAt = (time: number) => {
+    const goes = Math.max(0, time - leavesAt);
+    const hurries = Math.min(goes, HURRIES);
+    return (
+      time -
+      (others?.from ?? 0) +
+      (FASTER - 1) * (goes - hurries + hurries ** 2 / (2 * HURRIES)) +
+      (rank === undefined
+        ? 0
+        : SPARED * smooth(rank.from + RISES, rank.to, time))
+    );
+  };
+  const figuresAt = (time: number, over: number): Figures => {
     people.clear();
     if (time > 0 && time < inside + 0.6) {
       if (lapse !== null && time > lapse.from && time < lapse.to) {
@@ -774,9 +784,8 @@ export function createShot(
       }
     }
     if (others !== undefined && walk.others !== null) {
-      const seen = 1 - smooth(leavesAt + 1.6, leavesAt + 3, time);
       for (const person of walk.others.people) {
-        people.visit(person, wanderAt(time), seen);
+        people.visit(person, wanderAt(time + over));
       }
     }
     return people.all();
@@ -902,7 +911,7 @@ export function createShot(
       // By the steps of that time, not by the speed: when the walk gets faster, no print may rise again.
       press: clamp(now - count(time - PRESS), ...SINKS),
       steps: stepsAt(time),
-      others: joined(time),
+      others: joined(time + over),
       week: mix(walk.kind[index * 4 + 2], walk.weeks, now >= prints ? 1 : 0),
       chosen: chosenAt(time),
       edge: edgeAt(time),
@@ -925,7 +934,7 @@ export function createShot(
       ),
       door: doorAt(time),
       lamps: lampsAt(time),
-      figures: figuresAt(time),
+      figures: figuresAt(time, over),
       golem: golemAt(time, idle, over),
       haze: mix(4.5e-4, 2e-4, darkness),
       grain: mix(0.02, 0.034, darkness),

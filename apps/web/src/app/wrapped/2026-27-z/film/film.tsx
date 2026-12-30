@@ -539,6 +539,8 @@ export function Film({
                 ...raw,
                 camera: driver.camera(),
                 golem: carrier.apply(raw.golem, nowSec),
+                // Nobody walks where one drives.
+                figures: { ...raw.figures, count: 0 },
                 drive: driver.car(),
                 tracks,
               };

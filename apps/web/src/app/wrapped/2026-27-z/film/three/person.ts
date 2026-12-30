@@ -10,11 +10,15 @@ import type { PersonScene, loadPeople } from "../person";
 import { createPoser, outfitOf } from "../person";
 import { BONES } from "../person-shaders";
 import { MOONLIT } from "../shaders";
-import { createDummyTexture, setVec3 } from "./shared";
+import type { Bounds } from "./shared";
+import { createDummyTexture, inSight, setVec3 } from "./shared";
 
 const POINT = 24;
 const NEAR = 70;
 const PHOTO = 256;
+/** Metres to the top of a head, and to the end of a stretched arm or leg. */
+const HIGH = 2;
+const ROOM = 2.5;
 const TURN = Math.PI * 2;
 const wrapped = (angle: number) => angle - TURN * Math.round(angle / TURN);
 
@@ -635,6 +639,18 @@ export function createThreePeople(
           (y - eye[1]) * forward[1] +
           (z + 0.9 - eye[2]) * forward[2];
         if (deep < -2) {
+          continue;
+        }
+        // Neither they nor their shadow are in the picture.
+        const long = (HIGH * size) / Math.max(0.05, scene.light[2]);
+        const [toX, toY] = [-scene.light[0] * long, -scene.light[1] * long];
+        const box = [
+          Math.min(x, x + toX) - ROOM,
+          Math.min(y, y + toY) - ROOM,
+          Math.max(x, x + toX) + ROOM,
+          Math.max(y, y + toY) + ROOM,
+        ] as Bounds;
+        if (outfitOf(own) !== 0 && !inSight(view, box)) {
           continue;
         }
         const outfit = outfitOf(own);
