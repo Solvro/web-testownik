@@ -23,6 +23,7 @@ import { HeroBadges } from "./hero-badges";
 import { HeroFade } from "./hero-fade";
 import { HeroPhone } from "./hero-phone";
 import { HeroScrollHint } from "./hero-scroll-hint";
+import { InstallBanner } from "./install-banner";
 
 /*
  * Plain `lazy` rather than `next/dynamic`: with `ssr: false` the latter forces
@@ -179,6 +180,7 @@ export function Hero({
    */
   const staticHero = (
     <div className="lp-hero-grid relative px-4 pt-[6.5rem] pb-8 lg:absolute lg:inset-0 lg:p-0">
+      <InstallBanner />
       {isDesktop ? null : alerts}
       <HeroContent
         visual={
