@@ -7,7 +7,11 @@ import type { QuizService } from "@/services/quiz.service";
 import { STORAGE_KEYS } from "@/services/types";
 import type { LegacyQuiz } from "@/types/quiz-legacy";
 
-import { migrateLegacyQuiz, normalizeQuestionTypeFields } from "./migration";
+import {
+  migrateLegacyQuiz,
+  normalizeAnswerOrder,
+  normalizeQuestionTypeFields,
+} from "./migration";
 
 export interface LegacyGuestQuizMigrationResult {
   migratedCount: number;
@@ -49,7 +53,10 @@ function normalizeQuizForSubmission(quiz: Quiz) {
       image_upload: question.image_upload ?? null,
       image_width: question.image_width ?? null,
       image_height: question.image_height ?? null,
-      answers: question.answers.map((answer: Answer) => ({
+      answers: normalizeAnswerOrder(
+        normalizeQuestionTypeFields(question).type,
+        question.answers,
+      ).map((answer: Answer) => ({
         id: answer.id,
         order: answer.order,
         text: answer.text,

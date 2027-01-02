@@ -51,7 +51,9 @@ function createTimerStore(initial: number) {
       if (isPaused) {
         return;
       }
-      const newTime = Math.floor((Date.now() - startTime) / 1000);
+      // A peer's start time can lie ahead of this device's clock; the API
+      // rejects a negative time along with the answer sent with it.
+      const newTime = Math.max(0, Math.floor((Date.now() - startTime) / 1000));
       if (newTime !== studyTime) {
         studyTime = newTime;
         notifyListeners();

@@ -6,6 +6,11 @@ export function isInputElement(target: HTMLElement): boolean {
   );
 }
 
+/** Whether a dialog or a menu is open, which then owns the keyboard. */
 export function isModalOpen(): boolean {
-  return Boolean(document.querySelector('[role="dialog"]'));
+  return Boolean(
+    document.querySelector(
+      '[role="dialog"], [role="alertdialog"], [role="menu"]',
+    ),
+  );
 }

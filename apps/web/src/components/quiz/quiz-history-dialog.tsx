@@ -1,3 +1,4 @@
+import { gradeResponse, typedResponse } from "@testownik/core/quiz/grading";
 import type { AnswerRecord, Quiz } from "@testownik/core/quiz/types";
 import React from "react";
 
@@ -60,6 +61,7 @@ export function QuizHistoryDialog({
                   if (question == null) {
                     return null;
                   }
+                  const typed = typedResponse(answer.selected_answers);
 
                   return (
                     <AccordionItem
@@ -98,6 +100,25 @@ export function QuizHistoryDialog({
                           height={question.image_height}
                           className="mb-4 max-h-40 w-fit max-w-full rounded object-contain"
                         />
+                        {answer.selected_answers.length === 0 ? (
+                          <p className="text-muted-foreground mb-2 text-sm italic">
+                            {answer.was_correct && !gradeResponse(question, [])
+                              ? "Fiszka oceniona jako znana"
+                              : "Bez odpowiedzi"}
+                          </p>
+                        ) : null}
+                        {question.type === "open" && typed !== "" ? (
+                          <p
+                            className={cn(
+                              "mb-2 text-sm",
+                              answer.was_correct
+                                ? "text-green-600 dark:text-green-400"
+                                : "text-red-600 dark:text-red-400",
+                            )}
+                          >
+                            Wpisano: {typed}
+                          </p>
+                        ) : null}
                         {question.answers.map((ans) => {
                           return (
                             <div
@@ -105,7 +126,9 @@ export function QuizHistoryDialog({
                               className={cn(
                                 "mb-2 flex flex-col gap-1",
                                 computeAnswerVariantText(
-                                  answer.selected_answers.includes(ans.id),
+                                  question.type === "open"
+                                    ? answer.was_correct
+                                    : answer.selected_answers.includes(ans.id),
                                   true,
                                   ans.is_correct,
                                 ),

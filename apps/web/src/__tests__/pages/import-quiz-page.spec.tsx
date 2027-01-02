@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import JSZip from "jszip";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -53,6 +54,24 @@ const setup = async () => {
     uploadJsonFile,
   };
 };
+
+/** Imports a ZIP of text files from the tab for older question banks. */
+async function importZip(files: Record<string, string>) {
+  const zip = new JSZip();
+  for (const [name, content] of Object.entries(files)) {
+    zip.file(name, content);
+  }
+  const { user, clickImport } = await setup();
+  await user.click(screen.getByRole("tab", { name: /stara wersja/i }));
+  await user.upload(
+    screen.getByLabelText(/zip/i),
+    new File([await zip.generateAsync({ type: "arraybuffer" })], "q.zip", {
+      type: "application/zip",
+    }),
+  );
+  await user.type(screen.getByLabelText("Nazwa"), "Stara baza");
+  await clickImport();
+}
 
 describe("ImportQuizPage", () => {
   describe("json import", () => {
@@ -257,6 +276,45 @@ describe("ImportQuizPage", () => {
             "i",
           ),
         }),
+      ).toBeVisible();
+    });
+  });
+
+  describe("text file import", () => {
+    const gaps =
+      "Y221\nStolicą Polski jest {wybór 1}, a Niemiec {wybór 2}.\nKraków;;Warszawa\nBerlin;;Monachium";
+
+    it("names the files it skipped, except those macOS adds", async () => {
+      await importZip({
+        "baza/001.txt": "X010\nIle to 2 + 2?\n3\n4\n5",
+        "baza/002.txt": gaps,
+        "__MACOSX/baza/._001.txt": "junk",
+      });
+      expect(
+        await screen.findByRole("heading", { name: /zaimportowany/ }),
+      ).toBeVisible();
+      expect(
+        screen.getByText(
+          "Pominięto 1 plik: 002.txt. Pytania z lukami (typ Y) nie są obsługiwane.",
+        ),
+      ).toBeVisible();
+    });
+
+    it("says nothing when every file was read", async () => {
+      await importZip({ "001.txt": "X010\nIle to 2 + 2?\n3\n4\n5" });
+      expect(
+        await screen.findByRole("heading", { name: /zaimportowany/ }),
+      ).toBeVisible();
+      expect(screen.queryByText(/Pominięto/)).not.toBeInTheDocument();
+    });
+
+    it("explains an import without any question", async () => {
+      await importZip({ "002.txt": gaps });
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Pokaż szczegóły" }),
+      );
+      expect(
+        await screen.findByText(/Pominięto 1 plik: 002.txt/),
       ).toBeVisible();
     });
   });

@@ -105,7 +105,7 @@ async function chooseAllQuestions(
   label: "Jednokrotny wybór" | "Wielokrotny wybór",
 ) {
   await user.click(screen.getByRole("button", { name: "Opcje quizu" }));
-  const trigger = await screen.findByRole("menuitem", { name: "Typ wyboru" });
+  const trigger = await screen.findByRole("menuitem", { name: "Typ pytania" });
   // The submenu opens from the keyboard like a real menu.
   trigger.focus();
   await user.keyboard("{ArrowRight}");
@@ -871,6 +871,28 @@ describe("Quiz editor", () => {
     expect(questionOptions(1)).toHaveTextContent("Wielokrotny wybór");
   });
 
+  it("offers the answers back which a type change removed", async () => {
+    const user = userEvent.setup();
+    render(
+      <QuizEditor
+        mode="edit"
+        initialQuiz={quizFixture(1)}
+        onSave={saveMock()}
+      />,
+    );
+    await chooseInQuestionMenu(user, 1, "Otwarte");
+    expect(screen.getByDisplayValue("Poprawna 1")).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("Błędna 1")).not.toBeInTheDocument();
+    const [message, options] = vi.mocked(toast).mock.calls[0];
+    expect(message).toBe("Zmiana typu usunęła 1 odpowiedź");
+
+    act(() => {
+      (options?.action as ToastAction).onClick();
+    });
+    expect(screen.getByDisplayValue("Błędna 1")).toBeInTheDocument();
+    expect(questionOptions(1)).toHaveTextContent("Jednokrotny wybór");
+  });
+
   it("turns Markdown off for one question or for all of them", async () => {
     const user = userEvent.setup();
     const onSave = saveMock();
@@ -1108,7 +1130,9 @@ describe("Quiz editor", () => {
       screen.getByRole("img", { name: "Kilka poprawnych odpowiedzi" }),
     ).toBeInTheDocument();
     const [message, options] = vi.mocked(toast).mock.calls[0];
-    expect(message).toBe("Ustawiono jednokrotny wybór we wszystkich pytaniach");
+    expect(message).toBe(
+      "Ustawiono typ „Jednokrotny wybór” we wszystkich pytaniach",
+    );
     expect(options?.description).toBe(
       "1 pytanie ma kilka poprawnych odpowiedzi. Popraw je przed zapisem.",
     );
